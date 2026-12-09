@@ -59,7 +59,7 @@ let win = null;
 let lyricsWin = null;
 let baseURL = '';
 let lyricsLocked = false;
-let libraryWatch = { root: '', watcher: null, timer: null };
+let libraryWatch = { root: '', watcher: null, watchers: [], dirs: new Set(), timer: null };
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -178,6 +178,51 @@ function stopLibraryWatch() {
     try { libraryWatch.watcher.close(); } catch (e) { /* ignore */ }
     libraryWatch.watcher = null;
   }
+  for (const w of libraryWatch.watchers || []) {
+    try { (w.w || w).close(); } catch (e) { /* ignore */ }
+  }
+  libraryWatch.watchers = [];
+  libraryWatch.dirs = new Set();
+}
+
+function listWatchDirs(root, depth = 0, out = []) {
+  if (depth > 12) return out;
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch (e) { return out; }
+  out.push(root);
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+    listWatchDirs(path.join(root, entry.name), depth + 1, out);
+  }
+  return out;
+}
+
+function attachLibraryWatchers(root, notify) {
+  if (process.platform === 'win32' || process.platform === 'darwin') return 1;
+  const dirs = listWatchDirs(root);
+  const want = new Set(dirs);
+  for (const dir of dirs) {
+    if (libraryWatch.dirs.has(dir)) continue;
+    try {
+      const w = fs.watch(dir, { persistent: true }, () => {
+        notify();
+        // 新建子目录时补挂监听；稍等一下让目录真正落盘
+        setTimeout(() => attachLibraryWatchers(root, notify), 300);
+      });
+      w.on('error', () => notify());
+      libraryWatch.watchers.push({ w, dir });
+      libraryWatch.dirs.add(dir);
+    } catch (e) { /* 单个目录挂不上不影响其它目录 */ }
+  }
+  // 删掉的目录：关闭旧 watcher，避免句柄泄漏
+  libraryWatch.watchers = libraryWatch.watchers.filter(item => {
+    if (want.has(item.dir)) return true;
+    try { item.w.close(); } catch (e) { /* ignore */ }
+    libraryWatch.dirs.delete(item.dir);
+    return false;
+  });
+  return libraryWatch.watchers.length;
 }
 
 function startLibraryWatch(root) {
@@ -191,10 +236,14 @@ function startLibraryWatch(root) {
     }, 900);
   };
   try {
-    const opts = process.platform === 'win32' || process.platform === 'darwin' ? { recursive: true } : {};
-    libraryWatch.watcher = fs.watch(root, opts, notify);
-    libraryWatch.watcher.on('error', () => notify());
-    return { ok: true, root, recursive: !!opts.recursive };
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      libraryWatch.watcher = fs.watch(root, { recursive: true }, notify);
+      libraryWatch.watcher.on('error', () => notify());
+      return { ok: true, root, recursive: true, dirs: 1 };
+    }
+    const count = attachLibraryWatchers(root, notify);
+    if (!count) return { ok: false, error: '没有可监听的子目录（检查权限）' };
+    return { ok: true, root, recursive: true, dirs: count };
   } catch (e) {
     return { ok: false, error: e.message || '无法监听这个文件夹' };
   }
@@ -373,6 +422,27 @@ ipcMain.handle('app:check-update', async () => {
     };
   } catch (e) {
     return { ok: false, current, error: e.message === 'fetch failed' ? '连不上 GitHub，检查网络或代理' : (e.message || '检查更新失败') };
+  }
+});
+
+ipcMain.handle('webdav:request', async (_e, payload = {}) => {
+  const url = typeof payload.url === 'string' ? payload.url : '';
+  const method = String(payload.method || 'GET').toUpperCase();
+  if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'WebDAV 地址必须是 http(s) 链接' };
+  const headers = payload.headers && typeof payload.headers === 'object' ? payload.headers : {};
+  const body = typeof payload.body === 'string' ? payload.body : undefined;
+  try {
+    const res = await fetch(url, { method, headers, body, redirect: 'follow', signal: AbortSignal.timeout(45000) });
+    const text = await res.text();
+    return {
+      ok: true,
+      status: res.status,
+      statusText: res.statusText,
+      text: text.slice(0, 2 * 1024 * 1024),
+      headers: Object.fromEntries(res.headers.entries())
+    };
+  } catch (e) {
+    return { ok: false, error: e.message === 'fetch failed' ? '连不上 WebDAV，检查地址与网络' : (e.message || 'WebDAV 请求失败') };
   }
 });
 

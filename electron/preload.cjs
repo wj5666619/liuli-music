@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   writeTags: (filePath, tags) => ipcRenderer.invoke('tags:write', { path: filePath, tags }),
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('app:check-update'),
+  webdavRequest: payload => ipcRenderer.invoke('webdav:request', payload),
   chooseFolder: () => ipcRenderer.invoke('library:choose'),
   scanFolder: folder => ipcRenderer.invoke('library:scan', { folder }),
   readFolderFiles: (folder, paths) => ipcRenderer.invoke('library:read', { folder, paths }),

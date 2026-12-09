@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.3.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.3.0)
-- macOS（Apple Silicon）与 Linux 包：[Releases v0.3.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.3.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.4.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.4.0)
+- macOS（Apple Silicon）与 Linux 包：[Releases v0.4.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.4.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -49,6 +49,9 @@
 | 自动封面 / 元数据 | YesPlayMusic / MusicFree | 右键「补封面 / 专辑」从 iTunes Search API 匹配封面、专辑与年份，封面转 data URL 存进曲库，离线也能显示 |
 | 检查更新 | — | 顶部工具栏刷新按钮读取 GitHub 最新 Release 并比较版本；桌面端由主进程请求，网页端直接请求 GitHub API，有新版本时可打开发布页 |
 | 智能歌单 | MusicFree / museeks | 保存关键词与「只含我喜欢」规则，曲库增删后自动重算；单曲可从智能歌单排除而不影响原文件 |
+| ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
+| WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
+| 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
 | 全平台 + PWA + 响应式 | — | 纯 Web 技术栈，可安装到桌面与手机；Service Worker 缓存外壳，断网也能打开 |
 | 开箱即听的内置曲目 | — | 6 首原创器乐（程序合成，无第三方录音），首次启动自动入库，离线可播 |
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
@@ -134,7 +137,16 @@
 
 ![在线歌词匹配](docs/preview-online-lyrics.png)
 
-> 0.3.0 的 Windows / macOS / Linux 包仍未做代码签名，首次运行可能触发 SmartScreen / Gatekeeper 提示；校验值随 Release 的 `SHA256SUMS.txt` 一起提供。
+## 0.4.0 新增：ReplayGain、WebDAV 与递归监听
+
+- **ReplayGain 音量标准化**：导入时解析 MP3 的 `TXXX` 帧和 FLAC 的 Vorbis Comment，读取 `REPLAYGAIN_TRACK_GAIN` / `REPLAYGAIN_ALBUM_GAIN`（以及 `TRACK_PEAK`）。均衡器弹层里新增开关，开启后按当前曲目的增益换算线性倍数并乘进音量；没有标签的曲目按 0 dB 处理，不影响原有音量。
+- **WebDAV 云备份**：「备份 / 恢复」弹窗新增 WebDAV 区块，可填服务器地址、远端文件名、用户名和密码。「上传」把曲库索引 JSON `PUT` 到自己的网盘，「恢复」拉取远端 JSON 并走与本地恢复相同的合并流程；桌面版通过主进程发请求，网页版保留直接 fetch 但可能被跨域拦截。
+- **Linux 递归监听**：Linux 不再只监听根目录，改为给每个子目录单独挂 `fs.watch`；目录内新增子目录时自动补挂 watcher，删除目录时关闭旧句柄。Windows / macOS 继续用系统的递归监听。
+- **未完成项**：Last.fm 需要 API Key 与 OAuth 授权，当前版本未接入；真正零间隙的 gapless 需要双解码器/音频缓冲队列，目前仍是 180ms 渐出 + 320ms 渐入的切歌方式。
+
+![WebDAV 云备份](docs/preview-webdav.png)
+
+> 0.4.0 的 Windows / macOS / Linux 包仍未做代码签名，首次运行可能触发 SmartScreen / Gatekeeper 提示；校验值随 Release 的 `SHA256SUMS.txt` 一起提供。
 
 ## 性能与离线
 

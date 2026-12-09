@@ -17,7 +17,7 @@ import { buildDemoTracks } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
@@ -54,6 +54,8 @@ const state = {
   eqEnabled: true,
   eqPreset: 'flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0],
+  rgEnabled: true,
+  webdav: { url: '', user: '', pass: '', file: 'liuli-backup.json' },
   sleepMinutes: 0,
   sleepEnd: 0,
   sleepTrackEnd: false,
@@ -615,6 +617,7 @@ function renderNow() {
   setPlayIcons();
   renderOverlayMeta();
   markPlaying();
+  if (!$('eqPop').hidden) paintEqUi();
 }
 
 function renderOverlayMeta() {
@@ -1344,6 +1347,16 @@ function paintEqUi() {
   [...$('eqPresets').querySelectorAll('[data-preset]')].forEach(b => {
     b.classList.toggle('active', b.dataset.preset === state.eqPreset);
   });
+  const rg = $('rgToggle');
+  if (rg) rg.checked = state.rgEnabled;
+  const info = $('rgInfo');
+  if (info) {
+    const t = currentTrack();
+    const db = t ? Number(t.rgTrack ?? t.rgAlbum) : null;
+    info.textContent = !t ? '未在播放'
+      : !Number.isFinite(db) ? '当前曲目没有增益标签'
+      : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB · ${t.rgTrack != null ? '单曲' : '专辑'}`;
+  }
 }
 
 function buildEqUi() {
@@ -1762,8 +1775,20 @@ function ensureGraph() {
   }
 }
 
+function replayGainDb(t) {
+  if (!state.rgEnabled || !t || !t.file) return 0;
+  const db = Number(t.rgTrack ?? t.rgAlbum);
+  return Number.isFinite(db) ? clamp(db, -30, 30) : 0;
+}
+
+function effectiveVolume(t = currentTrack()) {
+  if (state.muted) return 0;
+  const rg = Math.pow(10, replayGainDb(t) / 20);
+  return clamp(state.volume * (state.sleepFade || 1) * rg, 0, 1);
+}
+
 function applyVolume() {
-  const eff = state.muted ? 0 : clamp(state.volume * (state.sleepFade || 1), 0, 1);
+  const eff = effectiveVolume();
   if (gainNode) gainNode.gain.value = eff;
   streamAudio.volume = eff;
   $('volume').value = state.muted ? 0 : state.volume;
@@ -1782,7 +1807,7 @@ function loadTrack(t, autoplay = true, skipFade = false) {
   const oldRemote = remoteMode;
   remoteMode = isRemote;
   const el = player();
-  const targetVolume = clamp(state.muted ? 0 : state.volume * (state.sleepFade || 1), 0, 1);
+  const targetVolume = effectiveVolume(t);
   if (!skipFade && state.crossfade && autoplay && state.playing && state.currentId && state.currentId !== t.id && !isRemote && !oldRemote) {
     if (loadTrack._fading) return;
     loadTrack._fading = true;
@@ -1830,7 +1855,7 @@ function loadTrack(t, autoplay = true, skipFade = false) {
   if (autoplay) {
     const p = el.play();
     if (p && p.then) p.then(() => {
-      if (state.crossfade) fadeElement(el, clamp(state.muted ? 0 : state.volume * (state.sleepFade || 1), 0, 1), 320);
+      if (state.crossfade) fadeElement(el, effectiveVolume(t), 320);
     }).catch(err => {
       state.playing = false;
       setPlayIcons();
@@ -2280,6 +2305,9 @@ async function importFiles(files) {
       lrcOffset: 0,
       lrc,      colors,
       cover: tags.cover || null,
+      rgTrack: tags.rgTrack ?? null,
+      rgAlbum: tags.rgAlbum ?? null,
+      rgPeak: tags.rgPeak ?? null,
       file: f
     };
   }
@@ -2458,6 +2486,9 @@ async function buildTrackFromFile(f, overrides = {}) {
     lrc: null,
     colors,
     cover: tags.cover || null,
+    rgTrack: tags.rgTrack ?? null,
+    rgAlbum: tags.rgAlbum ?? null,
+    rgPeak: tags.rgPeak ?? null,
     file: f
   };
 }
@@ -3056,7 +3087,8 @@ function backupPayload() {
       title: t.title, artist: t.artist, album: t.album, year: t.year,
       duration: t.duration, format: t.format, addedAt: t.addedAt,
       fav: t.fav, plays: t.plays, lastPlayed: t.lastPlayed,
-      lrcOffset: t.lrcOffset, lrc: t.lrc, builtin: !!t.builtin
+      lrcOffset: t.lrcOffset, lrc: t.lrc, builtin: !!t.builtin,
+      rgTrack: t.rgTrack ?? null, rgAlbum: t.rgAlbum ?? null, rgPeak: t.rgPeak ?? null
     })),
     playlists: state.playlists.map(p => ({
       id: p.id, name: p.name, trackIds: p.trackIds || [], entries: p.entries || null, createdAt: p.createdAt,
@@ -3098,6 +3130,7 @@ async function importLibraryBackup(file) {
       format: old.format || (extOf(old.name || '').toUpperCase()), addedAt: Number(old.addedAt) || Date.now(),
       fav: !!old.fav, plays: Number(old.plays) || 0, lastPlayed: Number(old.lastPlayed) || 0,
       lrcOffset: Number(old.lrcOffset) || 0, lrc: old.lrc || null,
+      rgTrack: old.rgTrack ?? null, rgAlbum: old.rgAlbum ?? null, rgPeak: old.rgPeak ?? null,
       colors: hashPalette(old.title || old.name || ''),
       cover: null, file: null, builtin: false, needsFile: true
     };
@@ -3139,6 +3172,86 @@ async function importLibraryBackup(file) {
   toast(`已恢复 ${added.length} 首索引与 ${(data.playlists || []).length} 个歌单${added.length ? '；导入同名音频后会自动补全文件' : ''}`);
 }
 
+function basicAuthHeader(user, pass) {
+  if (!user && !pass) return {};
+  const bytes = new TextEncoder().encode(`${user}:${pass}`);
+  let bin = '';
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return { Authorization: `Basic ${btoa(bin)}` };
+}
+
+function webdavFileURL(cfg) {
+  const base = String(cfg.url || '').trim().replace(/\/+$/, '');
+  const name = String(cfg.file || 'liuli-backup.json').trim().replace(/^\/+/, '');
+  return `${base}/${name.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+async function webdavRequest(method, url, headers = {}, body = undefined) {
+  if (window.liuliDesktop?.webdavRequest) {
+    return window.liuliDesktop.webdavRequest({ method, url, headers, body });
+  }
+  try {
+    const res = await fetch(url, { method, headers, body, redirect: 'follow', signal: AbortSignal.timeout(45000) });
+    return { ok: true, status: res.status, statusText: res.statusText, text: await res.text(), headers: {} };
+  } catch (e) {
+    return { ok: false, error: '浏览器直连 WebDAV 可能被跨域拦截，桌面版更稳：' + (e.message || '请求失败') };
+  }
+}
+
+function readWebdavFields() {
+  const card = $('modalCard');
+  const pick = id => card.querySelector(id)?.value.trim() ?? '';
+  state.webdav = {
+    url: pick('#wdUrl'),
+    user: pick('#wdUser'),
+    pass: card.querySelector('#wdPass')?.value ?? '',
+    file: pick('#wdFile') || 'liuli-backup.json'
+  };
+  saveSetting('webdav', state.webdav);
+  return state.webdav;
+}
+
+function setWebdavStatus(text, bad = false) {
+  const el = $('wdStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('bad', !!bad);
+}
+
+async function webdavUpload() {
+  const cfg = readWebdavFields();
+  if (!/^https?:\/\//i.test(cfg.url)) { setWebdavStatus('先填 http(s) 服务器地址', true); return; }
+  const url = webdavFileURL(cfg);
+  const body = JSON.stringify(backupPayload());
+  setWebdavStatus('正在上传…');
+  const r = await webdavRequest('PUT', url, { 'Content-Type': 'application/json; charset=utf-8', ...basicAuthHeader(cfg.user, cfg.pass) }, body);
+  if (r.ok && r.status < 400) {
+    setWebdavStatus(`已上传 · ${(body.length / 1024).toFixed(1)} KB · HTTP ${r.status}`);
+    toast('曲库索引已上传到 WebDAV');
+  } else {
+    setWebdavStatus(r.ok ? `上传失败 · HTTP ${r.status}` : `上传失败 · ${r.error || '未知错误'}`, true);
+    toast('WebDAV 上传失败', true);
+  }
+}
+
+async function webdavDownload() {
+  const cfg = readWebdavFields();
+  if (!/^https?:\/\//i.test(cfg.url)) { setWebdavStatus('先填 http(s) 服务器地址', true); return; }
+  const url = webdavFileURL(cfg);
+  setWebdavStatus('正在读取远端备份…');
+  const r = await webdavRequest('GET', url, basicAuthHeader(cfg.user, cfg.pass));
+  if (!r.ok) { setWebdavStatus(`读取失败 · ${r.error || '未知错误'}`, true); toast('WebDAV 读取失败', true); return; }
+  if (r.status === 404) { setWebdavStatus('远端还没有备份文件', true); toast('远端还没有备份文件', true); return; }
+  if (r.status >= 400) { setWebdavStatus(`读取失败 · HTTP ${r.status}`, true); toast('WebDAV 读取失败', true); return; }
+  let data;
+  try { data = JSON.parse(r.text || '{}'); } catch (e) { setWebdavStatus('远端文件不是有效 JSON', true); toast('远端文件不是有效 JSON', true); return; }
+  $('modal').hidden = true;
+  $('modal').onclick = null;
+  $('modalCard').className = 'modal-card';
+  const file = new File([JSON.stringify(data)], 'webdav-backup.json', { type: 'application/json' });
+  await importLibraryBackup(file);
+}
+
 function openBackupModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -3150,6 +3263,20 @@ function openBackupModal() {
       <strong>${state.tracks.length} 首曲目 · ${state.playlists.length} 个歌单</strong>
       <span>${state.tracks.filter(t => t.needsFile || !t.file).length} 首暂时没有文件引用</span>
     </div>
+    <div class="webdav-box">
+      <div class="webdav-title"><strong>WebDAV 云备份</strong><em>把同一份索引传到自己的网盘</em></div>
+      <div class="webdav-fields">
+        <label class="wide">服务器地址<input type="url" id="wdUrl" placeholder="https://dav.example.com/remote.php/dav/files/me" value="${esc(state.webdav.url)}"></label>
+        <label>远端文件名<input type="text" id="wdFile" placeholder="liuli-backup.json" value="${esc(state.webdav.file)}"></label>
+        <label>用户名<input type="text" id="wdUser" placeholder="可选" value="${esc(state.webdav.user)}"></label>
+        <label>密码<input type="password" id="wdPass" placeholder="可选" value="${esc(state.webdav.pass)}"></label>
+      </div>
+      <div class="webdav-actions">
+        <span id="wdStatus">桌面版可直接连 WebDAV；网页版可能受跨域限制</span>
+        <button class="mini-link" data-wd-upload>上传</button>
+        <button class="mini-link" data-wd-download>恢复</button>
+      </div>
+    </div>
     <div class="modal-actions backup-actions">
       <button class="btn" data-close>关闭</button>
       <button class="btn" data-backup-import>恢复索引</button>
@@ -3159,6 +3286,8 @@ function openBackupModal() {
   const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
   card.querySelector('[data-backup-export]').onclick = exportLibraryBackup;
   card.querySelector('[data-backup-import]').onclick = () => card.querySelector('#backupFileInput').click();
+  card.querySelector('[data-wd-upload]').onclick = webdavUpload;
+  card.querySelector('[data-wd-download]').onclick = webdavDownload;
   card.querySelector('#backupFileInput').onchange = async e => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -3457,6 +3586,15 @@ function bindEvents() {
     saveSetting('eqEnabled', true);
     toast('已恢复平直');
   };
+  if ($('rgToggle')) {
+    $('rgToggle').onchange = e => {
+      state.rgEnabled = e.target.checked;
+      saveSetting('rgEnabled', state.rgEnabled);
+      applyVolume();
+      paintEqUi();
+      toast(state.rgEnabled ? '音量标准化已开启' : '音量标准化已关闭');
+    };
+  }
   bindEqOutside();
 
   // 桌面歌词
@@ -3972,6 +4110,15 @@ async function boot() {
     if (Array.isArray(settings.eqGains) && settings.eqGains.length === EQ_BANDS.length) state.eqGains = settings.eqGains.slice();
     if (settings.eqPreset) state.eqPreset = settings.eqPreset;
     if (typeof settings.eqEnabled === 'boolean') state.eqEnabled = settings.eqEnabled;
+    if (typeof settings.rgEnabled === 'boolean') state.rgEnabled = settings.rgEnabled;
+    if (settings.webdav && typeof settings.webdav === 'object') {
+      state.webdav = {
+        url: String(settings.webdav.url || ''),
+        user: String(settings.webdav.user || ''),
+        pass: String(settings.webdav.pass || ''),
+        file: String(settings.webdav.file || 'liuli-backup.json')
+      };
+    }
     if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
@@ -4073,6 +4220,7 @@ async function boot() {
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
+    replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     probeRemote: url => {
       const t = {
         id: 'probe:' + Date.now(), remote: true, title: '远程流测试', artist: 'probe',

@@ -91,8 +91,27 @@ function skipDesc(data, p, enc) {
   return p + 1;
 }
 
+function parseGainDb(v) {
+  const m = String(v || '').match(/(-?\d+(?:\.\d+)?)\s*dB/i);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? Math.max(-30, Math.min(30, n)) : null;
+}
+
 function handleFrame(id, data, out) {
   if (!data || data.length < 2) return;
+  if (id === 'TXXX') {
+    const enc = data[0];
+    let p = 1;
+    const descEnd = skipDesc(data, p, enc);
+    const desc = cleanText(decodeBytes(data.subarray(p, Math.max(p, descEnd - 1)), enc)).toUpperCase();
+    p = descEnd;
+    const value = cleanText(decodeBytes(data.subarray(p), enc));
+    if (desc.includes('REPLAYGAIN_TRACK_GAIN')) out.rgTrack = parseGainDb(value);
+    else if (desc.includes('REPLAYGAIN_ALBUM_GAIN')) out.rgAlbum = parseGainDb(value);
+    else if (desc.includes('REPLAYGAIN_TRACK_PEAK')) out.rgPeak = Number(value) || null;
+    return;
+  }
   if (id === 'APIC' || id === 'PIC') {
     if (id === 'APIC') {
       const enc = data[0];
@@ -181,6 +200,9 @@ function parseVorbis(block, out) {
     else if (k === 'ALBUM') out.album = v;
     else if (k === 'DATE') out.year = v.slice(0, 4);
     else if (k === 'TRACKNUMBER') out.track = v;
+    else if (k === 'REPLAYGAIN_TRACK_GAIN') out.rgTrack = parseGainDb(v);
+    else if (k === 'REPLAYGAIN_ALBUM_GAIN') out.rgAlbum = parseGainDb(v);
+    else if (k === 'REPLAYGAIN_TRACK_PEAK') out.rgPeak = Number(v) || null;
   }
 }
 
