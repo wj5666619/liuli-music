@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桌面歌词 · 琉璃音乐</title>
+<link rel="stylesheet" href="assets/css/lyrics-win.css">
+</head>
+<body>
+<div class="dl" id="dl">
+  <div class="dl-bg" id="dlBg"></div>
+  <div class="dl-top">
+    <span class="dl-cover" id="dlCover"></span>
+    <div class="dl-meta">
+      <strong id="dlTitle">未在播放</strong>
+      <span id="dlArtist">在主窗口里选一首歌</span>
+    </div>
+    <div class="dl-actions">
+      <button class="dl-btn" data-cmd="prev" title="上一首"><svg viewBox="0 0 24 24"><path d="M8 6v12"/><path d="M19 6.5v11L9 12z"/></svg></button>
+      <button class="dl-btn play" data-cmd="toggle" id="dlToggle" title="播放 / 暂停"><svg viewBox="0 0 24 24"><path d="M8 5v14l10-7z"/></svg></button>
+      <button class="dl-btn" data-cmd="next" title="下一首"><svg viewBox="0 0 24 24"><path d="M16 6v12"/><path d="M5 6.5v11L15 12z"/></svg></button>
+      <button class="dl-btn" data-cmd="lock" id="dlLock" title="锁定（鼠标穿透）"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></svg></button>
+      <button class="dl-btn" data-cmd="close" title="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </div>
+  <div class="dl-lines">
+    <div class="dl-line prev" id="linePrev"></div>
+    <div class="dl-line cur"><span class="kara" id="lineCur">等待主窗口播放</span></div>
+    <div class="dl-line next" id="lineNext"></div>
+  </div>
+  <div class="dl-hint" id="dlHint">拖住这块面板可以移动 · 锁定后按 Ctrl+Alt+L 解除</div>
+</div>
+<script type="module" src="assets/js/lyrics-win.js"></script>
+</body>
+</html>

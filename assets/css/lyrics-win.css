@@ -1,0 +1,61 @@
+/* ============ 桌面歌词窗口 · Liquid Music ============ */
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:transparent;overflow:hidden}
+body{
+  font-family:"Segoe UI Variable Display","Segoe UI",Inter,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  color:#f4f6fb;-webkit-font-smoothing:antialiased;user-select:none;
+  --accent:hsl(265 78% 66%);
+  --accent-2:hsl(195 85% 62%);
+  --lyr-font:34px;
+  --lyr-opacity:1;
+  --lyr-accent:var(--accent);
+}
+[data-theme="light"] body{color:#12151f}
+
+.dl{
+  position:relative;height:100%;display:flex;flex-direction:column;justify-content:center;gap:6px;
+  padding:14px 22px 12px;border-radius:20px;overflow:hidden;
+  background:linear-gradient(135deg, rgba(14,16,24,.86), rgba(10,12,18,.72));
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 26px 60px -26px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.14);
+  -webkit-app-region:drag;
+}
+[data-theme="light"] .dl{background:linear-gradient(135deg, rgba(255,255,255,.9), rgba(244,246,252,.82));border-color:rgba(19,22,32,.1);box-shadow:0 26px 60px -30px rgba(40,52,84,.45)}
+.dl-bg{position:absolute;inset:0;background:
+  radial-gradient(70% 120% at 8% 0%, var(--accent) 0%, transparent 58%),
+  radial-gradient(60% 120% at 96% 100%, var(--accent-2) 0%, transparent 60%);
+  opacity:.16;filter:blur(24px);pointer-events:none}
+.dl.locked{border-style:dashed;border-color:rgba(255,255,255,.28)}
+
+.dl-top{display:flex;align-items:center;gap:10px;margin-bottom:2px;opacity:.72;transition:opacity .2s}
+.dl:hover .dl-top,.dl.locked .dl-top{opacity:1}
+.dl-cover{width:26px;height:26px;border-radius:8px;flex:none;overflow:hidden;background:linear-gradient(145deg,var(--accent),var(--accent-2));display:grid;place-items:center}
+.dl-cover img{width:100%;height:100%;object-fit:cover}
+.dl-meta{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.dl-meta strong{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-meta span{font-size:10px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-actions{margin-left:auto;display:flex;align-items:center;gap:2px;-webkit-app-region:no-drag;opacity:0;transition:opacity .2s}
+.dl:hover .dl-actions,.dl.locked .dl-actions{opacity:1}
+.dl-btn{width:26px;height:26px;display:grid;place-items:center;border:0;background:none;color:inherit;border-radius:8px;cursor:pointer;opacity:.7}
+.dl-btn:hover{background:rgba(255,255,255,.14);opacity:1}
+[data-theme="light"] .dl-btn:hover{background:rgba(19,22,32,.08)}
+.dl-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.dl-btn.play svg{fill:currentColor;stroke:none}
+.dl-btn.play{color:var(--accent);opacity:1}
+
+.dl-lines{display:flex;flex-direction:column;justify-content:center;gap:2px;flex:1;min-height:0;opacity:var(--lyr-opacity)}
+.dl-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;transition:opacity .25s,color .25s}
+.dl-line.prev,.dl-line.next{font-size:clamp(11px,calc(var(--lyr-font) * .42),22px);opacity:.36;height:1.35em;line-height:1.35em}
+.dl-line.cur{font-size:var(--lyr-font);font-weight:600;line-height:1.25;letter-spacing:.01em}
+#dl[data-lines="double"] .dl-line.prev{display:none}
+#dl[data-lines="single"] .dl-line.prev,#dl[data-lines="single"] .dl-line.next{display:none}
+.kara{
+  background:linear-gradient(90deg, var(--lyr-accent) var(--p,0%), rgba(244,246,251,.72) var(--p,0%));
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+}
+[data-theme="light"] .kara{background:linear-gradient(90deg, var(--lyr-accent) var(--p,0%), rgba(19,22,32,.66) var(--p,0%));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.dl-hint{position:absolute;right:16px;bottom:6px;font-size:9.5px;opacity:0;transition:opacity .25s;pointer-events:none}
+.dl:hover .dl-hint{opacity:.4}
+.dl.locked .dl-hint{opacity:.55}
+
+.dl.no-lyrics .dl-line.cur{font-size:20px;opacity:.75;font-weight:500}
