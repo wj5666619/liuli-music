@@ -3,10 +3,11 @@
  * 这样 ES 模块 / IndexedDB / MediaSession 都有稳定的 http 源。
  * 运行：npm install electron --save-dev && npm run desktop
  */
-const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog } = require('electron');
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
+const { writeAudioTags } = require('./tags.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const SMOKE = process.argv.includes('--smoke');
@@ -58,6 +59,7 @@ let win = null;
 let lyricsWin = null;
 let baseURL = '';
 let lyricsLocked = false;
+let libraryWatch = { root: '', watcher: null, timer: null };
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -128,8 +130,77 @@ function startServer() {
   });
 }
 
-function toggleLyricsLock(v) {
-  lyricsLocked = !!v;
+const AUDIO_EXT = new Set(['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.webm']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '$RECYCLE.BIN', 'System Volume Information']);
+
+function isInside(root, target) {
+  const r = path.resolve(root);
+  const t = path.resolve(target);
+  return t === r || t.startsWith(r + path.sep);
+}
+
+async function scanAudioFolder(root, limit = 8000) {
+  const found = [];
+  const walk = async (dir, depth) => {
+    if (found.length >= limit) return;
+    let entries;
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
+    catch (e) { return; }
+    for (const entry of entries) {
+      if (found.length >= limit) return;
+      if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < 12) await walk(full, depth + 1);
+        continue;
+      }
+      if (!entry.isFile() || !AUDIO_EXT.has(path.extname(entry.name).toLowerCase())) continue;
+      try {
+        const stat = await fs.promises.stat(full);
+        if (stat.size < 1024 || stat.size > 256 * 1024 * 1024) continue;
+        found.push({
+          path: full,
+          rel: path.relative(root, full).split(path.sep).join('/'),
+          name: entry.name,
+          size: stat.size,
+          mtime: Math.round(stat.mtimeMs)
+        });
+      } catch (e) { /* 单个文件读不到就跳过 */ }
+    }
+  };
+  await walk(root, 0);
+  return found.sort((a, b) => a.rel.localeCompare(b.rel, 'zh-CN'));
+}
+
+function stopLibraryWatch() {
+  if (libraryWatch.timer) { clearTimeout(libraryWatch.timer); libraryWatch.timer = null; }
+  if (libraryWatch.watcher) {
+    try { libraryWatch.watcher.close(); } catch (e) { /* ignore */ }
+    libraryWatch.watcher = null;
+  }
+}
+
+function startLibraryWatch(root) {
+  stopLibraryWatch();
+  libraryWatch.root = root;
+  const notify = () => {
+    if (libraryWatch.timer) clearTimeout(libraryWatch.timer);
+    libraryWatch.timer = setTimeout(() => {
+      libraryWatch.timer = null;
+      if (win && !win.isDestroyed()) win.webContents.send('library:changed', { root: libraryWatch.root });
+    }, 900);
+  };
+  try {
+    const opts = process.platform === 'win32' || process.platform === 'darwin' ? { recursive: true } : {};
+    libraryWatch.watcher = fs.watch(root, opts, notify);
+    libraryWatch.watcher.on('error', () => notify());
+    return { ok: true, root, recursive: !!opts.recursive };
+  } catch (e) {
+    return { ok: false, error: e.message || '无法监听这个文件夹' };
+  }
+}
+
+function toggleLyricsLock(v) {  lyricsLocked = !!v;
   if (lyricsWin && !lyricsWin.isDestroyed()) {
     lyricsWin.setIgnoreMouseEvents(lyricsLocked, { forward: true });
     lyricsWin.webContents.send('lyrics:lock-state', lyricsLocked);
@@ -250,6 +321,83 @@ ipcMain.handle('lyrics:lock', (_e, v) => {
   return lyricsLocked;
 });
 
+ipcMain.handle('tags:write', (_e, payload = {}) => {
+  try {
+    const filePath = typeof payload.path === 'string' ? payload.path : '';
+    const tags = payload.tags && typeof payload.tags === 'object' ? payload.tags : {};
+    const clean = {};
+    for (const key of ['title', 'artist', 'album', 'year']) {
+      clean[key] = String(tags[key] == null ? '' : tags[key]).trim().slice(0, 120);
+    }
+    if (!clean.title) throw new Error('标题不能为空');
+    return writeAudioTags(filePath, clean);
+  } catch (e) {
+    return { ok: false, error: e.message || '写回失败' };
+  }
+});
+
+ipcMain.handle('library:choose', async () => {
+  if (!win) return { ok: false, error: '窗口未就绪' };
+  const r = await dialog.showOpenDialog(win, {
+    title: '选择要监听的音乐文件夹',
+    properties: ['openDirectory'],
+    buttonLabel: '开始监听'
+  });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+  const root = r.filePaths[0];
+  let stat;
+  try { stat = await fs.promises.stat(root); } catch (e) { return { ok: false, error: '文件夹不存在' }; }
+  if (!stat.isDirectory()) return { ok: false, error: '请选择一个文件夹' };
+  return { ok: true, folder: root };
+});
+
+ipcMain.handle('library:scan', async (_e, payload = {}) => {
+  const root = typeof payload.folder === 'string' ? payload.folder : '';
+  if (!root) return { ok: false, error: '没有选择文件夹' };
+  try {
+    const stat = await fs.promises.stat(root);
+    if (!stat.isDirectory()) return { ok: false, error: '路径不是文件夹' };
+    const files = await scanAudioFolder(root);
+    return { ok: true, root, files, count: files.length };
+  } catch (e) {
+    return { ok: false, error: e.message || '扫描失败' };
+  }
+});
+
+ipcMain.handle('library:read', async (_e, payload = {}) => {
+  const root = typeof payload.folder === 'string' ? payload.folder : '';
+  const paths = Array.isArray(payload.paths) ? payload.paths.slice(0, 40) : [];
+  if (!root || !paths.length) return { ok: false, error: '没有可读取的文件' };
+  const out = [];
+  for (const p of paths) {
+    try {
+      if (typeof p !== 'string' || !isInside(root, p) || !AUDIO_EXT.has(path.extname(p).toLowerCase())) {
+        out.push({ path: p, error: '路径不在监听目录内' });
+        continue;
+      }
+      const stat = await fs.promises.stat(p);
+      if (!stat.isFile() || stat.size > 256 * 1024 * 1024) { out.push({ path: p, error: '文件过大或不存在' }); continue; }
+      const bytes = await fs.promises.readFile(p);
+      out.push({ path: p, bytes, size: stat.size, mtime: Math.round(stat.mtimeMs) });
+    } catch (e) {
+      out.push({ path: p, error: e.message || '读取失败' });
+    }
+  }
+  return { ok: true, files: out };
+});
+
+ipcMain.handle('library:watch', (_e, payload = {}) => {
+  const root = typeof payload.folder === 'string' ? payload.folder : '';
+  if (!root) return { ok: false, error: '没有选择文件夹' };
+  if (!fs.existsSync(root)) return { ok: false, error: '文件夹不存在' };
+  return startLibraryWatch(root);
+});
+
+ipcMain.handle('library:unwatch', () => {
+  stopLibraryWatch();
+  return { ok: true };
+});
+
 app.whenReady().then(createWindow);
 
 app.on('activate', () => {
@@ -264,4 +412,4 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
 });
 
-app.on('quit', () => { if (server) server.close(); });
+app.on('quit', () => { stopLibraryWatch(); if (server) server.close(); });

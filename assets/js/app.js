@@ -44,6 +44,9 @@ const state = {
   onlineSource: null,
   onlineList: [],
   onlineLoading: false,
+  aggregateOnline: false,
+  watchFolder: '',
+  watchSyncing: false,
   plugins: [],
   eqEnabled: true,
   eqPreset: 'flat',
@@ -168,6 +171,10 @@ function coverURL(t) {
   const url = URL.createObjectURL(t.cover);
   coverURLs.set(t.id, url);
   return url;
+}
+
+function desktopPathFor(file) {
+  try { return (window.liuliDesktop && window.liuliDesktop.pathForFile && window.liuliDesktop.pathForFile(file)) || ''; } catch (e) { return ''; }
 }
 
 function toast(msg, isError = false, ms = 2200) {
@@ -667,6 +674,7 @@ function onlineRowsHTML() {
       <div class="row-dur">${t.duration ? fmtTime(t.duration) : '直播'}</div>
       <div class="row-tools">
         ${t.pageUrl ? `<button class="icon-btn" data-act="opage" title="查看来源与许可">${icon('globe')}</button>` : ''}
+        <button class="icon-btn" data-act="odownload" title="下载到本地曲库（离线可播）">${icon('import')}</button>
         <button class="icon-btn" data-act="oplay" title="播放">${icon('play')}</button>
       </div>
     </div>`).join('');
@@ -714,6 +722,7 @@ function onlineHTML() {
         </div>
       </div>
       <div class="hero-actions">
+        <button class="pill-btn ${state.aggregateOnline ? 'primary' : ''}" data-online="aggregate" title="开启后一次搜索全部已安装音源">${icon('search')}${state.aggregateOnline ? '聚合已开' : '聚合搜索'}</button>
         ${hasOpenAudio ? '' : `<button class="pill-btn primary" data-online="open-audio">${icon('globe')}添加开源音频源</button>`}
         <button class="pill-btn" data-online="reload">${icon('import')}刷新</button>
         <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
@@ -770,10 +779,47 @@ async function loadOnlineSource(sourceId, force = false) {
   }
 }
 
+async function searchAllOnline(q) {
+  const sources = activeSources();
+  if (!sources.length) return;
+  state.onlineLoading = true;
+  renderMain();
+  const results = await Promise.allSettled(sources.map(async src => {
+    let rows = [];
+    if (typeof src.search === 'function') {
+      rows = await src.search.call(src, q);
+    } else if (typeof src.list === 'function') {
+      rows = src.items || await src.list.call(src);
+      const needle = q.toLowerCase();
+      rows = (rows || []).filter(x => `${x.title || ''} ${x.artist || ''} ${x.album || ''}`.toLowerCase().includes(needle));
+    }
+    return { src, rows: Array.isArray(rows) ? rows : [] };
+  }));
+  const merged = [];
+  const seen = new Set();
+  for (const r of results) {
+    if (r.status !== 'fulfilled') continue;
+    const { src, rows } = r.value;
+    for (const item of rows) {
+      const key = String(item.url || `${src.sourceId}|${item.title || ''}|${item.artist || ''}`).split('?')[0];
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const t = normOnline(item, src);
+      if (t.url) merged.push(t);
+    }
+  }
+  state.onlineList = merged.slice(0, 80);
+  state.onlineLoading = false;
+  renderMain();
+  const failed = results.filter(r => r.status === 'rejected').length;
+  toast(`聚合 ${sources.length} 个音源，找到 ${state.onlineList.length} 条${failed ? `，${failed} 个源失败` : ''}`, !state.onlineList.length, 3000);
+}
+
 async function searchOnline(q) {
   const src = sourceById(state.onlineSource) || activeSources()[0];
   if (!src) return;
   if (!q) { loadOnlineSource(src.sourceId, true); return; }
+  if (state.aggregateOnline && activeSources().length) { await searchAllOnline(q); return; }
   if (typeof src.search !== 'function') {
     const items = (src.items || []).filter(t => `${t.title} ${t.artist}`.toLowerCase().includes(q.toLowerCase()));
     state.onlineList = items;
@@ -801,6 +847,61 @@ function playOnlineIndex(i) {
   state.queue = state.onlineList.map(x => x.id);
   state.qIndex = i;
   loadTrack(item, true);
+}
+
+function downloadNameFor(t) {
+  let name = String(t.title || '在线音频').replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || '在线音频';
+  const urlExt = extOf(String(t.url || '').split('?')[0]);
+  const map = { MP3: 'mp3', OGG: 'ogg', OGA: 'oga', WAV: 'wav', FLAC: 'flac', M4A: 'm4a', AAC: 'aac', OPUS: 'opus', WEBM: 'webm' };
+  const ext = AUDIO_EXT.includes(urlExt) ? urlExt : (map[String(t.format || '').toUpperCase()] || 'mp3');
+  return `${name}.${ext}`;
+}
+
+async function downloadOnline(t) {
+  if (!t || !t.url) { toast('这条在线音频没有可下载地址', true); return; }
+  if (!t.duration && !/\.(mp3|flac|wav|ogg|oga|m4a|aac|opus|webm)(?:$|\?)/i.test(t.url)) {
+    toast('直播流不支持离线下载', true);
+    return;
+  }
+  const name = downloadNameFor(t);
+  toast(`正在下载「${t.title || name}」…`, false, 0);
+  try {
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), 180000) : null;
+    const res = await fetch(t.url, {
+      mode: 'cors',
+      signal: ac ? ac.signal : undefined
+    });
+    if (timer) clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    if (blob.size > 512 * 1024 * 1024) throw new Error('文件超过 512MB，已取消');
+    const file = new File([blob], name, {
+      type: blob.type || 'audio/mpeg',
+      lastModified: Date.now()
+    });
+    const track = await buildTrackFromFile(file, {
+      title: t.title, artist: t.artist, album: t.album, year: t.year, duration: t.duration
+    });
+    track.path = `在线缓存/${name}`;
+    track.absPath = '';
+    track.remote = false;
+    track.sourceId = t.sourceId;
+    track.sourceName = t.sourceName;
+    track.license = t.license;
+    track.licenseUrl = t.licenseUrl;
+    track.pageUrl = t.pageUrl;
+    track.cover = null;
+    track.colors = t.colors || hashPalette(t.title || name);
+    const dup = state.tracks.find(x => x.name === track.name && Math.abs(Number(x.size || 0) - track.size) < 1024);
+    if (dup) { toast('这首已经下载过了'); return; }
+    await dbPut('tracks', track);
+    state.tracks.push(track);
+    renderAll();
+    toast(`已下载到本地曲库：${track.title}`);
+  } catch (e) {
+    toast('下载失败：' + (e.message || '网络或跨域限制'), true, 3600);
+  }
 }
 
 /* ----- 插件运行时 ----- */
@@ -1949,7 +2050,8 @@ async function importFiles(files) {
     return {
       id: uid(),
       name: f.name,
-      path: f.webkitRelativePath || f.name,
+      path: f.liuliRel || f.webkitRelativePath || f.name,
+      absPath: f.liuliPath || desktopPathFor(f),
       size: f.size,
       lastModified: f.lastModified,
       title, artist,
@@ -1983,6 +2085,7 @@ async function importFiles(files) {
           Object.assign(ph, {
             name: track.name,
             path: track.path || ph.path,
+            absPath: track.absPath || ph.absPath || '',
             size: track.size,
             lastModified: track.lastModified,
             duration: track.duration || ph.duration,
@@ -2027,18 +2130,104 @@ async function importFiles(files) {
   toast(added.length || attached.length ? msg : '这些文件已经在库里了', !(added.length || attached.length));
 }
 
+function mimeOfName(name) {
+  const ext = extOf(name);
+  if (ext === 'mp3') return 'audio/mpeg';
+  if (ext === 'flac') return 'audio/flac';
+  if (ext === 'wav') return 'audio/wav';
+  if (ext === 'm4a') return 'audio/mp4';
+  if (ext === 'aac') return 'audio/aac';
+  return ext === 'webm' ? 'audio/webm' : 'audio/ogg';
+}
+
+/* 把主进程读出来的字节变回 File，并带上绝对路径，后续能直接写回标签 */
+function fileFromWatchEntry(entry, bytes) {
+  const raw = bytes instanceof Uint8Array ? bytes
+    : bytes && bytes.data ? new Uint8Array(bytes.data)
+      : new Uint8Array(bytes || []);
+  const file = new File([raw], entry.name, { type: mimeOfName(entry.name), lastModified: entry.mtime || Date.now() });
+  file.liuliRel = entry.rel || entry.name;
+  file.liuliPath = entry.path;
+  return file;
+}
+
+async function syncWatchFolder(manual = false) {
+  const bridge = window.liuliDesktop;
+  if (!bridge?.scanFolder || !bridge?.readFolderFiles) {
+    if (manual) toast('文件夹监听只在桌面版可用，网页版请手动导入', true);
+    return;
+  }
+  if (!state.watchFolder || state.watchSyncing) return;
+  state.watchSyncing = true;
+  try {
+    const scan = await bridge.scanFolder(state.watchFolder);
+    if (!scan?.ok) throw new Error(scan?.error || '扫描失败');
+    const known = new Set(state.tracks.map(t => t.absPath).filter(Boolean));
+    const fresh = (scan.files || []).filter(f => !known.has(f.path));
+    if (!fresh.length) {
+      if (manual) toast(`监听中：${scan.count} 个文件，没有新增`);
+      return;
+    }
+    const batch = fresh.slice(0, 60);
+    const read = await bridge.readFolderFiles(state.watchFolder, batch.map(f => f.path));
+    if (!read?.ok) throw new Error(read?.error || '读取失败');
+    const files = [];
+    for (const r of read.files || []) {
+      if (r.error || !r.bytes) continue;
+      const entry = batch.find(f => f.path === r.path);
+      if (entry) files.push(fileFromWatchEntry(entry, r.bytes));
+    }
+    if (files.length) await importFiles(files);
+    if (fresh.length > batch.length) toast(`还有 ${fresh.length - batch.length} 首，稍后再同步一次`, false, 3000);
+  } catch (e) {
+    toast('监听同步失败：' + (e.message || e), true, 3600);
+  } finally {
+    state.watchSyncing = false;
+  }
+}
+
+async function chooseWatchFolder() {
+  const bridge = window.liuliDesktop;
+  if (!bridge?.chooseFolder) { toast('文件夹监听只在桌面版可用，网页版请手动导入', true); return; }
+  if (state.watchFolder) {
+    const stop = await confirmModal('停止监听文件夹？', `当前正在监听：${state.watchFolder}`);
+    if (!stop) { syncWatchFolder(true); return; }
+    await bridge.unwatchFolder?.();
+    state.watchFolder = '';
+    saveSetting('watchFolder', '');
+    toast('已停止监听文件夹');
+    return;
+  }
+  const r = await bridge.chooseFolder();
+  if (!r?.ok) { if (!r?.canceled) toast(r?.error || '选择文件夹失败', true); return; }
+  state.watchFolder = r.folder;
+  saveSetting('watchFolder', r.folder);
+  const w = await bridge.watchFolder?.(r.folder);
+  if (!w?.ok) toast(w?.error || '监听失败，仍会手动同步', true);
+  await syncWatchFolder(true);
+  toast(`已开始监听：${r.folder}`);
+}
+
+async function resumeWatchFolder() {
+  if (!state.watchFolder || !window.liuliDesktop?.watchFolder) return;
+  const r = await window.liuliDesktop.watchFolder(state.watchFolder);
+  if (r?.ok) syncWatchFolder();
+}
+
 async function buildTrackFromFile(f, overrides = {}) {
   let tags = {};
   try { tags = await readTags(f); } catch (e) { tags = {}; }
   const guess = guessFromName(f.name);
   const title = (overrides.title || tags.title || guess.title || baseName(f.name) || f.name).trim();
   const artist = (overrides.artist || tags.artist || guess.artist || '未知歌手').trim();
-  const duration = (tags.duration && tags.duration > 1) ? tags.duration : await readFileDuration(f);
+  const duration = Number(overrides.duration) > 1 ? Number(overrides.duration)
+    : (tags.duration && tags.duration > 1) ? tags.duration : await readFileDuration(f);
   const colors = tags.cover ? (await extractPalette(tags.cover)) : hashPalette(title);
   return {
     id: uid(),
     name: f.name,
-    path: f.webkitRelativePath || f.name,
+    path: f.liuliRel || f.webkitRelativePath || f.name,
+    absPath: f.liuliPath || desktopPathFor(f),
     size: f.size,
     lastModified: f.lastModified,
     title,
@@ -2367,11 +2556,12 @@ function promptModal({ title, desc = '', value = '', placeholder = '', confirm =
 function editTagsModal(t) {
   if (!t) { toast('先播放或选择一首歌', true); return; }
   if (t.remote) { toast('在线曲目暂不支持编辑标签', true); return; }
+  const canWrite = !!t.absPath && !!window.liuliDesktop?.writeTags;
   const card = $('modalCard');
   $('modal').hidden = false;
   card.innerHTML = `
     <h3>编辑标签</h3>
-    <p>只修改曲库里的显示信息，不会改写音频文件本身。</p>
+    <p>${canWrite ? '默认只改曲库里的显示信息；勾选写回后会同时修改磁盘上的音频文件，并在旁边留一份 .liuli-bak 备份。' : '只修改曲库里的显示信息。浏览器环境拿不到原始文件路径，写回音频请在桌面版里操作。'}</p>
     <div class="tags-form">
       <label>标题<input type="text" id="tagTitle" value="${esc(t.title || '')}" maxlength="80"></label>
       <label>歌手<input type="text" id="tagArtist" value="${esc(t.artist || '')}" maxlength="60"></label>
@@ -2380,6 +2570,7 @@ function editTagsModal(t) {
         <label>年份<input type="text" id="tagYear" value="${esc(t.year || '')}" maxlength="8"></label>
       </div>
     </div>
+    ${canWrite ? `<label class="tag-write"><input type="checkbox" id="tagWriteBack"> <span>同时写回 MP3 / FLAC 文件（自动备份为 .liuli-bak）</span></label>` : ''}
     <div class="modal-actions">
       <button class="btn" data-cancel>取消</button>
       <button class="btn primary" data-ok>保存</button>
@@ -2389,14 +2580,32 @@ function editTagsModal(t) {
   const save = async () => {
     const title = titleInput.value.trim();
     if (!title) { toast('标题不能为空', true); titleInput.focus(); return; }
+    const artist = card.querySelector('#tagArtist').value.trim() || '未知歌手';
+    const album = card.querySelector('#tagAlbum').value.trim();
+    const year = card.querySelector('#tagYear').value.trim();
+    const writeBack = !!(canWrite && card.querySelector('#tagWriteBack')?.checked);
     t.title = title;
-    t.artist = card.querySelector('#tagArtist').value.trim() || '未知歌手';
-    t.album = card.querySelector('#tagAlbum').value.trim();
-    t.year = $('tagYear').value.trim();
+    t.artist = artist;
+    t.album = album;
+    t.year = year;
+    let writeError = '';
+    let backup = '';
+    if (writeBack) {
+      toast('正在写回标签…', false, 0);
+      const res = await window.liuliDesktop.writeTags(t.absPath, { title, artist, album, year });
+      if (!res || !res.ok) writeError = (res && res.error) || '桌面桥接没有返回结果';
+      else {
+        if (res.size) t.size = res.size;
+        if (res.mtime) t.lastModified = res.mtime;
+        backup = res.backup || '';
+      }
+    }
     await dbPut('tracks', t);
     close();
     renderAll();
-    toast('标签已更新');
+    if (writeError) toast(`曲库已更新，但写回文件失败：${writeError}`, true, 3600);
+    else if (writeBack) toast(`标签已更新并写回文件${backup ? '，备份在 .liuli-bak' : ''}`);
+    else toast('标签已更新');
   };
   card.querySelector('[data-cancel]').onclick = close;
   card.querySelector('[data-ok]').onclick = save;
@@ -2967,6 +3176,7 @@ function bindEvents() {
     if (files.length) await importFiles(files);
   };
   $('btnImportFolder').onclick = () => $('folderInput').click();
+  if ($('btnWatchFolder')) $('btnWatchFolder').onclick = chooseWatchFolder;
   $('btnBatchTools').onclick = openBatchTools;
   $('btnBackup').onclick = openBackupModal;
   $('relinkInput').onchange = async e => {
@@ -3113,6 +3323,15 @@ function bindEvents() {
       if (kind === 'demo') installDemoPlugin();
       if (kind === 'open-audio') installOpenAudioPlugin();
       if (kind === 'manage') openPluginManager();
+      if (kind === 'aggregate') {
+        state.aggregateOnline = !state.aggregateOnline;
+        saveSetting('aggregateOnline', state.aggregateOnline);
+        renderMain();
+        const q = $('search').value.trim();
+        if (q) searchOnline(q);
+        else toast(state.aggregateOnline ? '聚合搜索已开启：输入关键词会同时查询全部音源' : '已切回单音源搜索');
+        return;
+      }
       if (kind === 'reload') loadOnlineSource(state.onlineSource, true);
       return;
     }
@@ -3147,6 +3366,13 @@ function bindEvents() {
       if (pageBtn) {
         const item = onlineMap.get(onlineRow.dataset.oid);
         if (item?.pageUrl) window.open(item.pageUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      const dlBtn = e.target.closest('[data-act="odownload"]');
+      if (dlBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        downloadOnline(onlineMap.get(onlineRow.dataset.oid));
         return;
       }
       playOnlineIndex(Number(onlineRow.dataset.i));
@@ -3451,6 +3677,8 @@ async function boot() {
     if (settings.eqPreset) state.eqPreset = settings.eqPreset;
     if (typeof settings.eqEnabled === 'boolean') state.eqEnabled = settings.eqEnabled;
     if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
+    if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
+    if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
   } catch (e) {
     console.error(e);
   }
@@ -3464,6 +3692,12 @@ async function boot() {
   renderNav();
   renderAll();
   applyCrossfadeButton();
+
+  // 桌面端文件夹监听：启动时恢复上次目录，文件有变化就自动入库
+  if (window.liuliDesktop?.onLibraryChanged) {
+    window.liuliDesktop.onLibraryChanged(() => syncWatchFolder());
+    if (state.watchFolder) setTimeout(resumeWatchFolder, 1200);
+  }
 
   // 首次启动（或库里只有旧版合成示例）自动放入内置音乐。
   // 不 await：先让界面出来，音频加载完再刷新一次列表。
@@ -3540,7 +3774,8 @@ async function boot() {
   // 轻量调试 / 扩展入口：控制台里可直接用 liuli.* 操作播放器
   window.liuli = {
     state, playQueue, setView, loadTrack, togglePlay, step, loadDemo, enterMini, exitMini, renderAll,
-    loadOnlineSource, installDemoPlugin, openDesktopLyrics, openEq, playOnlineIndex,
+    loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
+    openDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
     probeRemote: url => {
       const t = {
         id: 'probe:' + Date.now(), remote: true, title: '远程流测试', artist: 'probe',

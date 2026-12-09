@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.1.8](https://github.com/wj5666619/liuli-music/releases/tag/v0.1.8)
-- macOS（Apple Silicon）与 Linux 包：[Actions 三平台构建](https://github.com/wj5666619/liuli-music/actions/workflows/build.yml)（在最近一次成功运行的 Artifacts 中下载 `.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.2.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.2.0)
+- macOS（Apple Silicon）与 Linux 包：[Releases v0.2.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.2.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -35,6 +35,10 @@
 | 切歌淡入淡出 | MusicPlayer2 / foobar2000 | 底部淡入淡出按钮，切歌前 180ms 渐隐、新歌 320ms 渐入，避免大音量硬切 |
 | 曲库备份 / 恢复 | museeks | 曲库索引、标签、歌单与播放统计导出为 JSON；恢复后导入同名音频会自动补全文件引用 |
 | 库内标签编辑 | museeks / MusicPlayer2 | 右键曲目或歌曲详情页改标题、歌手、专辑、年份，写回 IndexedDB，不改音频文件 |
+| MP3 / FLAC 标签写回 | MusicPlayer2 / foobar2000 | 桌面端可选「同时写回文件」：MP3 重写 ID3v2.3、FLAC 重写 Vorbis Comment，保留封面与文本帧，写前自动生成 `.liuli-bak` |
+| 文件夹监听自动入库 | MusicPlayer2 / museeks | 桌面端选一个音乐文件夹后持续监听，新拷入的 MP3 / FLAC 等自动解析标签并加入曲库，重名或已存在的文件不重复导入 |
+| 多源聚合搜索 | MusicFree | 已安装多个音源时可一键聚合：并行查询所有音源、按 URL 去重、合并成一份结果列表，单个音源失败不影响其他源 |
+| 在线音频离线缓存 | MusicFree | 在线列表每行可下载到本地曲库，保留作者、许可证和来源页；下载后断网也能播，上限 512MB |
 | 歌词偏移校准 | MusicPlayer2 / foobar2000 | 沉浸页按 0.5s 增减、一键归零，修正 LRC 与音频的时间差；桌面歌词窗同步生效 |
 | 睡眠定时 | museeks / MusicPlayer2 | 15 / 30 / 60 分钟或「播完当前歌」暂停，最后 15 秒音量渐弱；到点自动停，不打断手动调音量 |
 | 随机不重复 | LX Music / foobar2000 | 随机播放改为洗牌池：一轮内每首只出现一次，播完再重新洗牌，避免连续抽到同一首 |
@@ -78,7 +82,9 @@
 
 - 桌面端在曲目上 **右键**，或打开沉浸歌词页点 **编辑标签**，可以改标题、歌手、专辑、年份。
 - 保存后立即写回 IndexedDB，列表、搜索、排序、正在播放标题和 M3U 导出都会用新标签。
-- 这里只改曲库里的显示信息，**不会改写 MP3/FLAC 文件本身**；换播放器或把原文件发出去，文件内标签仍是旧的。
+- 桌面端且曲目带绝对路径时，弹窗会多出一个 **「同时写回 MP3 / FLAC 文件」** 勾选项；勾上后会真正改磁盘标签，写前在同目录生成 `原文件名.liuli-bak` 备份。
+- MP3 统一重写为 ID3v2.3，保留封面（APIC）和标题/歌手/专辑/年份等文本帧；FLAC 重写 Vorbis Comment，保留 STREAMINFO、封面块和音频数据。浏览器版拿不到路径，只改曲库。
+- 写回失败不会丢曲库修改：先更新索引并提示错误，原文件保持不动。
 
 ![编辑标签](docs/preview-tags.png)
 
@@ -103,6 +109,18 @@
 ![专辑 / 歌手 / 文件夹浏览](docs/preview-browse.png)
 
 ![批量标签与重复清理](docs/preview-batch.png)
+
+## 第三档：文件、在线与自动化
+
+- **真正写回标签**：上面的「同时写回 MP3 / FLAC 文件」是可选项，默认不碰原文件。桌面端会用自写解析器重写 MP3 的 ID3v2.3（兼容读入 2.2/2.3/2.4）和 FLAC 的 Vorbis Comment；只保留音频数据与封面，写临时文件成功后再替换，避免中途损坏。
+- **文件夹监听**：侧边栏「监听文件夹 · 自动入库」选一个目录，桌面端会持续监听（Windows/macOS 递归监听，Linux 监听根目录）。往目录里新增或替换音频，约 1 秒后自动解析并入库；已存在同路径文件不会重复。再次点击该按钮可停止监听。
+- **多源聚合搜索**：在线音源页顶部「聚合搜索」会在已启用音源之间并行查询，按音频 URL 去重，最多合并 80 条；某个源超时或报错只提示失败数量，其余结果照常显示。聚合开关会记住。
+- **在线音频离线缓存**：在线列表每行新增下载按钮。下载后生成独立本地曲目，路径记为 `在线缓存/<文件名>`，保留 `sourceName / license / licenseUrl / pageUrl`，断网可播；同名同大小视为已下载。直播流或无法确定扩展名的 URL 会拒绝下载，单文件上限 512MB。
+- **第三方音源直链**：离线缓存和聚合只处理插件返回的直链；版权与许可仍以原站点为准，下载前请确认该音频允许保存。
+
+![开源音频源](docs/preview-open-audio.png)
+
+> 0.2.0 的 Windows / macOS / Linux 包仍未做代码签名，首次运行可能触发 SmartScreen / Gatekeeper 提示；校验值随 Release 的 `SHA256SUMS.txt` 一起提供。
 
 ## 性能与离线
 

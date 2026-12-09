@@ -460,6 +460,8 @@ body.mini-mode .sidebar,body.mini-mode .topbar,body.mini-mode .main,body.mini-mo
 .tags-form{display:grid;gap:10px;margin-top:12px}
 .tags-form label{display:grid;gap:5px;font-size:10.5px;letter-spacing:.04em;color:var(--muted)}
 .tags-form .tag-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tag-write{display:flex;align-items:center;gap:8px;margin-top:12px;padding:9px 11px;border:1px solid var(--stroke);border-radius:10px;font-size:11px;color:var(--muted);cursor:pointer;background:var(--glass)}
+.tag-write input{width:15px;height:15px;accent-color:var(--accent);flex:none}
 .lyr-style-form{display:grid;gap:14px;margin-top:12px}
 .modal-card.lyr-style-card{width:min(430px,calc(100vw - 40px))}
 .lyr-style-row{display:grid;gap:7px;font-size:10.5px;letter-spacing:.04em;color:var(--muted)}

@@ -1,10 +1,23 @@
 /* 琉璃音乐 · Electron preload
  * 只暴露桌面能力（桌面歌词窗口），不向页面暴露 Node。
  */
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('liuliDesktop', {
   isDesktop: true,
+  pathForFile: file => {
+    try { return webUtils.getPathForFile(file) || ''; } catch (e) { return ''; }
+  },
+  writeTags: (filePath, tags) => ipcRenderer.invoke('tags:write', { path: filePath, tags }),
+  chooseFolder: () => ipcRenderer.invoke('library:choose'),
+  scanFolder: folder => ipcRenderer.invoke('library:scan', { folder }),
+  readFolderFiles: (folder, paths) => ipcRenderer.invoke('library:read', { folder, paths }),
+  watchFolder: folder => ipcRenderer.invoke('library:watch', { folder }),
+  unwatchFolder: () => ipcRenderer.invoke('library:unwatch'),
+  onLibraryChanged: cb => {
+    ipcRenderer.removeAllListeners('library:changed');
+    ipcRenderer.on('library:changed', (_e, data) => cb(data));
+  },
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   closeLyrics: () => ipcRenderer.invoke('lyrics:close'),
   setLyricsLock: v => ipcRenderer.invoke('lyrics:lock', !!v),
