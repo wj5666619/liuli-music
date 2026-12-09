@@ -642,6 +642,9 @@ function normOnline(item, src) {
     cover: typeof item.cover === 'string' ? item.cover : null,
     url: item.url || '',
     lrc: item.lrc || null,
+    license: item.license || '',
+    licenseUrl: item.licenseUrl || '',
+    pageUrl: item.pageUrl || '',
     colors: item.colors || hashPalette(item.title || item.name || src.name),
     fav: false, plays: 0, lastPlayed: 0,
     sourceId: src.sourceId,
@@ -658,11 +661,12 @@ function onlineRowsHTML() {
       <div class="row-cover">${t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : icon('globe')}</div>
       <div class="row-main">
         <span class="row-title">${esc(t.title)}</span>
-        <span class="row-sub">${esc(t.artist)}${t.format ? ' · ' + esc(t.format) : ''}</span>
+        <span class="row-sub">${[t.artist, t.license, t.format].filter(Boolean).map(esc).join(' · ')}</span>
       </div>
       <div class="row-album">${esc(t.album || t.sourceName || '在线音源')}</div>
       <div class="row-dur">${t.duration ? fmtTime(t.duration) : '直播'}</div>
       <div class="row-tools">
+        ${t.pageUrl ? `<button class="icon-btn" data-act="opage" title="查看来源与许可">${icon('globe')}</button>` : ''}
         <button class="icon-btn" data-act="oplay" title="播放">${icon('play')}</button>
       </div>
     </div>`).join('');
@@ -671,13 +675,15 @@ function onlineRowsHTML() {
 
 function onlineHTML() {
   const sources = activeSources();
+  const hasOpenAudio = state.plugins.some(p => p.name === '开源音频源');
   if (!sources.length) {
     return `<div class="empty">
       <div class="empty-orb">${icon('plug')}</div>
       <h3>还没有音源插件</h3>
-      <p>插件是本地 JS 小文件，装上之后就能在这里列出歌曲或电台。内置一个示例电台，可以先用它体验整条链路。</p>
+      <p>可以先装一个「开源音频源」：它从 Wikimedia Commons 里取自由许可音乐，不用注册 API Key；也可以装示例电台体验插件链路。</p>
       <div class="empty-actions">
-        <button class="pill-btn primary" data-online="demo">${icon('plug')}安装示例电台</button>
+        <button class="pill-btn primary" data-online="open-audio">${icon('globe')}安装开源音频源</button>
+        <button class="pill-btn" data-online="demo">${icon('plug')}安装示例电台</button>
         <button class="pill-btn" data-online="manage">${icon('plus')}安装 .js 插件</button>
       </div>
       ${pluginErrors.length ? `<p class="err-note">有 ${pluginErrors.length} 个插件加载失败，详情见插件管理</p>` : ''}
@@ -708,6 +714,7 @@ function onlineHTML() {
         </div>
       </div>
       <div class="hero-actions">
+        ${hasOpenAudio ? '' : `<button class="pill-btn primary" data-online="open-audio">${icon('globe')}添加开源音频源</button>`}
         <button class="pill-btn" data-online="reload">${icon('import')}刷新</button>
         <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
       </div>
@@ -899,6 +906,32 @@ async function installDemoPlugin() {
     else renderMain();
   } catch (e) {
     toast('读不到示例插件：' + (e.message || '未知错误') + '（请通过 http:// 打开，而不是双击文件）', true, 4000);
+  }
+}
+
+function focusOpenAudio() {
+  const src = [...pluginSources.values()].find(s => s.pluginName === '开源音频源');
+  if (!src) return false;
+  state.onlineSource = src.sourceId;
+  if (state.view.type !== 'online') setView('online');
+  else loadOnlineSource(src.sourceId, true);
+  return true;
+}
+
+async function installOpenAudioPlugin() {
+  if (state.plugins.some(p => p.name === '开源音频源')) {
+    if (!focusOpenAudio()) toast('开源音频源已安装，但在插件管理里被关闭了', true);
+    else toast('开源音频源已经装好了');
+    return;
+  }
+  try {
+    const res = await fetch('plugins/open-audio.js', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const code = await res.text();
+    await installPluginText(code, '开源音频源');
+    focusOpenAudio();
+  } catch (e) {
+    toast('读不到开源音频源：' + (e.message || '未知错误') + '（请通过 http:// 打开，而不是双击文件）', true, 4000);
   }
 }
 
@@ -3078,6 +3111,7 @@ function bindEvents() {
     if (onlineBtn) {
       const kind = onlineBtn.dataset.online;
       if (kind === 'demo') installDemoPlugin();
+      if (kind === 'open-audio') installOpenAudioPlugin();
       if (kind === 'manage') openPluginManager();
       if (kind === 'reload') loadOnlineSource(state.onlineSource, true);
       return;
@@ -3108,7 +3142,16 @@ function bindEvents() {
     const plOpen = e.target.closest('[data-pl-open]');
     if (plOpen) { setView('playlist', plOpen.dataset.plOpen); return; }
     const onlineRow = e.target.closest('[data-oid]');
-    if (onlineRow) { playOnlineIndex(Number(onlineRow.dataset.i)); return; }
+    if (onlineRow) {
+      const pageBtn = e.target.closest('[data-act="opage"]');
+      if (pageBtn) {
+        const item = onlineMap.get(onlineRow.dataset.oid);
+        if (item?.pageUrl) window.open(item.pageUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      playOnlineIndex(Number(onlineRow.dataset.i));
+      return;
+    }
     if (!row) return;
     const t = trackById(row.dataset.id);
     if (!t) return;

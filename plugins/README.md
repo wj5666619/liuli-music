@@ -1,6 +1,11 @@
 # 音源插件目录
 
-放这里的 `.js` 文件不会自动加载，需要在应用里手动安装（侧边栏「音源插件」→ 安装 .js），或者点「安装示例」直接装 `demo-radio.js`。
+放这里的 `.js` 文件不会自动加载，需要在应用里手动安装（侧边栏「音源插件」→ 安装 .js），或者在「在线音源」页点内置入口一键安装。
+
+目前仓里带两个可一键安装的内置音源：
+
+- `demo-radio.js`：本地合成音 + SomaFM 公开电台，演示插件链路。
+- `open-audio.js`：Wikimedia Commons 自由许可音频，支持搜索，不需要 API Key。
 
 ## 协议
 
@@ -22,6 +27,9 @@ liuli.registerSource({
       cover: 'https://example.com/a.jpg',  // 可选，网络图片
       duration: 213,           // 可选，秒
       format: 'MP3',           // 可选
+      license: 'CC BY 4.0',    // 可选，许可证名称
+      licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+      pageUrl: 'https://commons.wikimedia.org/wiki/File:...', // 可选，来源页
       lrc: '[00:12.00]第一句歌词\n...'      // 可选
     }];
   },
@@ -42,4 +50,4 @@ liuli.registerSource({
 
 - 在线流通过独立的 `<audio>` 元素播放，不经过 Web Audio，所以频谱和均衡器对在线流不生效。
 - 跨域限制：如果是普通的 mp3/m4a 直链而不是流，服务器需要允许跨域，否则可能播不出声。
-- 不要用插件去抓有版权限制的音乐平台接口 —— 这是这类项目最容易踩的坑，本项目不提供任何内置音源，也是这个原因。
+- 不要用插件去抓有版权限制的音乐平台接口 —— 这是这类项目最容易踩的坑。本项目只附带 **自由许可 / 公共领域** 的 Wikimedia Commons 示例源，不内置商业平台接口。

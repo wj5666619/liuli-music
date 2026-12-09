@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "description": "琉璃音乐 · 本地优先的全平台音乐播放器",
@@ -13,5 +13,54 @@
   },
   "overrides": {
     "universalify": "2.0.1"
+  },
+  "build": {
+    "appId": "com.wj5666619.liuli-music",
+    "productName": "LiuliMusic",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "lyrics-win.html",
+      "manifest.webmanifest",
+      "sw.js",
+      "LICENSE",
+      "package.json",
+      "assets/**/*",
+      "electron/**/*",
+      "plugins/**/*"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "LiuliMusic-${version}-win-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "LiuliMusic-${version}-win-${arch}-portable.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "liuli-music-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo",
+      "artifactName": "liuli-music-${version}.${ext}"
+    }
   }
 }

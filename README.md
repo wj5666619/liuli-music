@@ -6,7 +6,7 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.1.7](https://github.com/wj5666619/liuli-music/releases/tag/v0.1.7)
+- Windows 安装包与便携版：[Releases v0.1.8](https://github.com/wj5666619/liuli-music/releases/tag/v0.1.8)
 - macOS（Apple Silicon）与 Linux 包：[Actions 三平台构建](https://github.com/wj5666619/liuli-music/actions/workflows/build.yml)（在最近一次成功运行的 Artifacts 中下载 `.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
@@ -40,6 +40,7 @@
 | 随机不重复 | LX Music / foobar2000 | 随机播放改为洗牌池：一轮内每首只出现一次，播完再重新洗牌，避免连续抽到同一首 |
 | A-B 循环 | museeks / foobar2000 | 沉浸页按当前时间设 A、B 两点，循环播放这一小段；再点一次关闭 |
 | 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS 文件安装、可启停删除 |
+| 开源网络音频源 | MusicFree / Wikimedia Commons | 内置「开源音频源」一键安装：搜索 Wikimedia Commons 的自由许可音频，带作者与许可信息，无需 API Key，不在本地转发或缓存音频 |
 | 全平台 + PWA + 响应式 | — | 纯 Web 技术栈，可安装到桌面与手机；Service Worker 缓存外壳，断网也能打开 |
 | 开箱即听的内置曲目 | — | 6 首原创器乐（程序合成，无第三方录音），首次启动自动入库，离线可播 |
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
@@ -51,6 +52,19 @@
 - 音频、LRC 歌词、封面分别在 `assets/audio/`、`assets/covers/`，Service Worker 会预缓存，断网也能播。
 - 不想自动载入时，设置项 `builtinLoaded` 记住状态；也可以在控制台执行 `liuli.loadDemo()`，或用 `?demo=1&autoplay=1` 直接试听。
 - 音乐只是演示链路：频谱、逐字歌词、桌面歌词、均衡器、断点续播都能直接拿它们试。
+
+## 开源音频源
+
+侧边栏「在线音源」里可以一键安装 **开源音频源**：它从 Wikimedia Commons 检索自由许可 / 公共领域的音频，不需要注册 API Key，也不经过本项目的服务器。
+
+- 默认按音乐、钢琴、爵士拉取一批可播放曲目；顶部搜索框会直接搜 Commons，例如 `piano`、`jazz`、`Kevin MacLeod`。
+- 每条结果显示作者、许可证和格式；右侧地球按钮打开 Commons 原页面，可查看完整署名要求和文件说明。
+- 只接受浏览器能直接播放的 MP3 / OGG / WAV / FLAC / M4A 等直链，过滤 MIDI、语音访谈和过短的音效片段。
+- 音频由 `upload.wikimedia.org` 直链提供，支持 Range 拖动；本项目不下载、不转存，也不把在线曲目写进本地曲库。
+
+![开源音频源](docs/preview-open-audio.png)
+
+在线流走独立的 `<audio>` 元素，所以均衡器和频谱只对本地文件生效，这是浏览器跨域音频的限制。
 
 ## 歌单搬家（M3U）
 
