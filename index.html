@@ -45,6 +45,7 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></symbol>
   <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2.5"/><path d="M8.5 20.5h7M12 16.5v4"/></symbol>
   <symbol id="i-style" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17"/><circle cx="12" cy="12" r="2.2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5.5V11h-5.5"/></symbol>
 </svg>
 
 <div class="bg" aria-hidden="true">
@@ -88,7 +89,10 @@
 
     <div class="pl-head">
       <span>我的歌单</span>
-      <button class="ghost-btn" id="btnNewPlaylist" title="新建歌单"><svg class="ic"><use href="#i-plus"/></svg></button>
+      <div class="pl-actions">
+        <button class="ghost-btn" id="btnNewSmart" title="新建智能歌单"><svg class="ic"><use href="#i-eq"/></svg></button>
+        <button class="ghost-btn" id="btnNewPlaylist" title="新建歌单"><svg class="ic"><use href="#i-plus"/></svg></button>
+      </div>
     </div>
     <div class="pl-list" id="plList"></div>
 
@@ -131,6 +135,7 @@
           </select>
         </label>
         <button class="icon-btn only-mobile" id="btnExportM3U" title="导出 M3U"><svg class="ic"><use href="#i-export"/></svg></button>
+        <button class="icon-btn" id="btnCheckUpdate" title="检查更新"><svg class="ic"><use href="#i-refresh"/></svg></button>
         <button class="icon-btn" id="btnTheme" title="切换主题">
           <svg class="ic" id="themeIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2 17.2 6.8M6.8 17.2 5.2 18.8"/></svg>
         </button>
@@ -239,6 +244,7 @@
         </div>
         <button class="mini-link" id="btnDesktopLyrics"><svg class="ic"><use href="#i-desktop"/></svg><span>桌面歌词</span></button>
         <button class="mini-link" id="btnLyricsStyle"><svg class="ic"><use href="#i-style"/></svg><span>外观</span></button>
+        <button class="mini-link" id="btnFetchLyrics"><svg class="ic"><use href="#i-globe"/></svg><span>在线歌词</span></button>
         <button class="mini-link" id="btnAddLyrics">导入 .lrc</button>
       </div>
     </div>

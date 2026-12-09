@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
     try { return webUtils.getPathForFile(file) || ''; } catch (e) { return ''; }
   },
   writeTags: (filePath, tags) => ipcRenderer.invoke('tags:write', { path: filePath, tags }),
+  getVersion: () => ipcRenderer.invoke('app:version'),
+  checkUpdate: () => ipcRenderer.invoke('app:check-update'),
   chooseFolder: () => ipcRenderer.invoke('library:choose'),
   scanFolder: folder => ipcRenderer.invoke('library:scan', { folder }),
   readFolderFiles: (folder, paths) => ipcRenderer.invoke('library:read', { folder, paths }),

@@ -336,6 +336,46 @@ ipcMain.handle('tags:write', (_e, payload = {}) => {
   }
 });
 
+ipcMain.handle('app:version', () => app.getVersion());
+
+function versionParts(v) {
+  return String(v || '').replace(/^v/i, '').split('.').map(n => Number(n) || 0);
+}
+function compareVersions(a, b) {
+  const pa = versionParts(a), pb = versionParts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+ipcMain.handle('app:check-update', async () => {
+  const current = app.getVersion();
+  try {
+    const res = await fetch('https://api.github.com/repos/wj5666619/liuli-music/releases/latest', {
+      headers: { 'User-Agent': `LiuliMusic/${current}`, Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
+    const data = await res.json();
+    const latest = String(data.tag_name || '').replace(/^v/i, '');
+    return {
+      ok: true,
+      current,
+      latest,
+      hasUpdate: compareVersions(latest, current) > 0,
+      url: data.html_url,
+      name: data.name,
+      notes: data.body || '',
+      publishedAt: data.published_at,
+      assets: (data.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }))
+    };
+  } catch (e) {
+    return { ok: false, current, error: e.message === 'fetch failed' ? '连不上 GitHub，检查网络或代理' : (e.message || '检查更新失败') };
+  }
+});
+
 ipcMain.handle('library:choose', async () => {
   if (!win) return { ok: false, error: '窗口未就绪' };
   const r = await dialog.showOpenDialog(win, {

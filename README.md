@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.2.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.2.0)
-- macOS（Apple Silicon）与 Linux 包：[Releases v0.2.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.2.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.3.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.3.0)
+- macOS（Apple Silicon）与 Linux 包：[Releases v0.3.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.3.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -45,6 +45,10 @@
 | A-B 循环 | museeks / foobar2000 | 沉浸页按当前时间设 A、B 两点，循环播放这一小段；再点一次关闭 |
 | 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS 文件安装、可启停删除 |
 | 开源网络音频源 | MusicFree / Wikimedia Commons | 内置「开源音频源」一键安装：搜索 Wikimedia Commons 的自由许可音频，带作者与许可信息，无需 API Key，不在本地转发或缓存音频 |
+| 在线歌词匹配 | YesPlayMusic / MusicFree | 一键从 LRCLIB 搜索同步 LRC，按标题、歌手与时长打分，只采用带时间轴的结果；写入曲目并即时刷新沉浸歌词页 |
+| 自动封面 / 元数据 | YesPlayMusic / MusicFree | 右键「补封面 / 专辑」从 iTunes Search API 匹配封面、专辑与年份，封面转 data URL 存进曲库，离线也能显示 |
+| 检查更新 | — | 顶部工具栏刷新按钮读取 GitHub 最新 Release 并比较版本；桌面端由主进程请求，网页端直接请求 GitHub API，有新版本时可打开发布页 |
+| 智能歌单 | MusicFree / museeks | 保存关键词与「只含我喜欢」规则，曲库增删后自动重算；单曲可从智能歌单排除而不影响原文件 |
 | 全平台 + PWA + 响应式 | — | 纯 Web 技术栈，可安装到桌面与手机；Service Worker 缓存外壳，断网也能打开 |
 | 开箱即听的内置曲目 | — | 6 首原创器乐（程序合成，无第三方录音），首次启动自动入库，离线可播 |
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
@@ -120,7 +124,17 @@
 
 ![开源音频源](docs/preview-open-audio.png)
 
-> 0.2.0 的 Windows / macOS / Linux 包仍未做代码签名，首次运行可能触发 SmartScreen / Gatekeeper 提示；校验值随 Release 的 `SHA256SUMS.txt` 一起提供。
+## 0.3.0 新增：在线歌词、自动封面、智能歌单
+
+- **在线歌词**：沉浸歌词页右上角的「在线歌词」会拿当前曲目的标题、歌手和时长去 LRCLIB 搜索同步歌词，按匹配度打分后写入曲目；成功后会立刻替换当前歌词页，并在曲目上记住来源（如 `LRCLIB · The Beatles`）。右键菜单也能对任意曲目触发。
+- **自动封面 / 专辑**：右键「补封面 / 专辑」通过 iTunes Search API 找同名歌曲，自动补上空缺的专辑和年份，并把 600×600 封面转成 data URL 存进 IndexedDB；失败时保留远程封面地址，不覆盖已有封面。
+- **检查更新**：顶部工具栏的刷新按钮会读取 GitHub 最新 Release，弹窗显示当前版本与最新版本；有新版本时提供「打开发布页」。桌面端通过主进程请求，网页端直接请求 GitHub API。
+- **智能歌单**：侧边栏「我的歌单」右侧的均衡器图标新建智能歌单，保存关键词和「只包含我喜欢的曲目」规则。曲库导入、删除或收藏变化后会自动重算，不需要手动加歌；在智能歌单里点垃圾桶只会把这首排除出该歌单，不会删除曲库文件。
+- **测试链路**：LRCLIB 与 iTunes 均支持跨域，网页版和桌面版都能用；MusicBrainz 本次不稳定，未作为主路径。
+
+![在线歌词匹配](docs/preview-online-lyrics.png)
+
+> 0.3.0 的 Windows / macOS / Linux 包仍未做代码签名，首次运行可能触发 SmartScreen / Gatekeeper 提示；校验值随 Release 的 `SHA256SUMS.txt` 一起提供。
 
 ## 性能与离线
 

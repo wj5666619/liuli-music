@@ -17,6 +17,9 @@ import { buildDemoTracks } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
+const APP_VERSION = '0.3.0';
+const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
+const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
 const state = {
   tracks: [],
@@ -219,6 +222,25 @@ function trackFolder(t) {
   return raw === 'builtin' ? '内置音乐' : raw;
 }
 
+function smartMatches(pl) {
+  if (!pl || !pl.smart) return [];
+  const r = pl.rules || {};
+  const q = String(r.q || '').trim().toLowerCase();
+  const ex = new Set(Array.isArray(r.excludeIds) ? r.excludeIds : []);
+  let list = state.tracks.filter(t => !ex.has(t.id));
+  if (r.favOnly) list = list.filter(t => t.fav);
+  if (q) list = list.filter(t => `${t.title} ${t.artist} ${t.album} ${t.path || ''}`.toLowerCase().includes(q));
+  const s = r.sort || 'added';
+  list.sort((a, b) => {
+    if (s === 'title') return String(a.title).localeCompare(String(b.title), 'zh');
+    if (s === 'artist') return String(a.artist).localeCompare(String(b.artist), 'zh');
+    if (s === 'duration') return (b.duration || 0) - (a.duration || 0);
+    if (s === 'played') return (b.plays || 0) - (a.plays || 0);
+    return (a.addedAt || 0) - (b.addedAt || 0);
+  });
+  return list;
+}
+
 function viewBaseTracks() {
   switch (state.view.type) {
     case 'favorites': return state.tracks.filter(t => t.fav);
@@ -226,7 +248,12 @@ function viewBaseTracks() {
       .sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 60);
     case 'playlist': {
       const pl = state.playlists.find(p => p.id === state.view.id);
+      if (pl && pl.smart) return smartMatches(pl);
       return pl ? pl.trackIds.map(trackById).filter(Boolean) : [];
+    }
+    case 'smart': {
+      const pl = state.playlists.find(p => p.id === state.view.id);
+      return pl ? smartMatches(pl) : [];
     }
     case 'queue': return state.queue.map(trackById).filter(Boolean);
     case 'album': return state.tracks.filter(t => trackAlbum(t) === state.view.id);
@@ -241,7 +268,7 @@ function visibleTracks() {
   let list = viewBaseTracks();
   if (q) list = list.filter(t => `${t.title} ${t.artist} ${t.album} ${t.path || ''}`.toLowerCase().includes(q));
 
-  const keepOrder = q || state.view.type === 'playlist' || state.view.type === 'recent' || state.view.type === 'queue';
+  const keepOrder = q || state.view.type === 'playlist' || state.view.type === 'smart' || state.view.type === 'recent' || state.view.type === 'queue';
   if (!keepOrder) {
     const s = state.sort;
     list.sort((a, b) => {
@@ -309,22 +336,22 @@ function renderPlaylists() {
     return;
   }
   box.innerHTML = state.playlists.map(p => `
-    <div class="pl-item ${state.view.type === 'playlist' && state.view.id === p.id ? 'active' : ''}" data-pl="${p.id}">
-      ${icon('music')}
+    <div class="pl-item ${['playlist', 'smart'].includes(state.view.type) && state.view.id === p.id ? 'active' : ''}" data-pl="${p.id}" data-smart="${p.smart ? 1 : 0}">
+      ${icon(p.smart ? 'eq' : 'music')}
       <span class="name">${esc(p.name)}</span>
-      <span class="n">${p.trackIds.length}</span>
+      <span class="n">${p.smart ? smartMatches(p).length : (p.trackIds || []).length}</span>
     </div>`).join('');
 }
 
 function heroHTML(list) {
   const t = list[0];
   const total = list.reduce((s, x) => s + (x.duration || 0), 0);
-  const titleMap = { library: '音乐库', favorites: '我喜欢', recent: '最近播放', queue: '播放队列', browse: '专辑 · 歌手 · 文件夹' };
-  const eyebrowMap = { library: 'LOCAL LIBRARY', favorites: 'MY FAVORITES', recent: 'RECENTLY PLAYED', queue: 'PLAY QUEUE', browse: 'BROWSE' };
+  const titleMap = { library: '音乐库', favorites: '我喜欢', recent: '最近播放', queue: '播放队列', browse: '专辑 · 歌手 · 文件夹', smart: '智能歌单' };
+  const eyebrowMap = { library: 'LOCAL LIBRARY', favorites: 'MY FAVORITES', recent: 'RECENTLY PLAYED', queue: 'PLAY QUEUE', browse: 'BROWSE', smart: 'SMART PLAYLIST' };
   const detailLabel = { album: '专辑', artist: '歌手', folder: '文件夹' }[state.view.type];
-  const pl = state.view.type === 'playlist' ? state.playlists.find(p => p.id === state.view.id) : null;
+  const pl = ['playlist', 'smart'].includes(state.view.type) ? state.playlists.find(p => p.id === state.view.id) : null;
   const name = pl ? pl.name : detailLabel ? state.view.id : (titleMap[state.view.type] || '音乐库');
-  const eyebrow = pl ? 'PLAYLIST' : detailLabel ? `BROWSE · ${detailLabel}` : (eyebrowMap[state.view.type] || 'LOCAL LIBRARY');
+  const eyebrow = pl ? (pl.smart ? 'SMART PLAYLIST' : 'PLAYLIST') : detailLabel ? `BROWSE · ${detailLabel}` : (eyebrowMap[state.view.type] || 'LOCAL LIBRARY');
   const cover = t && t.cover
     ? `<img src="${coverURL(t)}" alt="">`
     : icon('music');
@@ -361,6 +388,7 @@ function heroHTML(list) {
 function rowHTML(t, i, top = null) {
   const cover = t.cover ? `<img src="${coverURL(t)}" alt="" loading="lazy">` : icon('music');
   const inPlaylist = state.view.type === 'playlist';
+  const inSmart = state.view.type === 'smart';
   const inQueue = state.view.type === 'queue';
   const canDrag = inQueue && !state.search;
   const pp = t.duration > 0 && t.pos > 3 ? Math.min(100, (t.pos / t.duration) * 100) : 0;
@@ -381,7 +409,7 @@ function rowHTML(t, i, top = null) {
       <button class="icon-btn fav-btn ${t.fav ? 'faved' : ''}" data-act="fav" title="喜欢">${icon('heart')}</button>
       ${inQueue ? '' : `<button class="icon-btn" data-act="next" title="下一首播放">${icon('queue')}</button>`}
       <button class="icon-btn" data-act="add" title="加入歌单">${icon('plus')}</button>
-      <button class="icon-btn" data-act="del" title="${inQueue ? '从队列移除' : inPlaylist ? '从歌单移除' : '从音乐库移除'}">${icon('trash')}</button>
+      <button class="icon-btn" data-act="del" title="${inQueue ? '从队列移除' : inPlaylist ? '从歌单移除' : inSmart ? '从智能歌单排除' : '从音乐库移除'}">${icon('trash')}</button>
     </div>
   </div>`;
 }
@@ -403,6 +431,9 @@ function emptyLibraryHTML() {
 function emptyFilteredHTML() {
   if (state.view.type === 'playlist') {
     return `<div class="empty"><div class="empty-orb">${icon('music')}</div><h3>歌单还是空的</h3><p>在音乐库里点曲目右侧的 + 就能加进来。</p></div>`;
+  }
+  if (state.view.type === 'smart') {
+    return `<div class="empty"><div class="empty-orb">${icon('eq')}</div><h3>这个智能歌单暂时没有匹配</h3><p>曲库变化后会自动更新；也可以新建一个关键词更宽的歌单。</p></div>`;
   }
   if (state.view.type === 'queue') {
     return `<div class="empty"><div class="empty-orb">${icon('queue')}</div><h3>播放队列是空的</h3><p>去音乐库点「播放全部」，或在曲目右侧点队列图标设为下一首。</p></div>`;
@@ -902,6 +933,191 @@ async function downloadOnline(t) {
   } catch (e) {
     toast('下载失败：' + (e.message || '网络或跨域限制'), true, 3600);
   }
+}
+
+function normMatch(s) {
+  return String(s || '').toLowerCase().replace(/[\s\-_.,:;'"!?()[\]{}·/\\|]+/g, '').replace(/\s+/g, '');
+}
+
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(label || '请求超时')), ms))
+  ]);
+}
+
+async function fetchOnlineLyrics(t = currentTrack()) {
+  if (!t) { toast('先选一首歌', true); return; }
+  if (t.remote) { toast('在线曲目请先下载到本地再匹配歌词', true); return; }
+  if (t.lrc) {
+    const ok = await confirmModal('覆盖现有歌词？', '这首歌已经有歌词，匹配到的新歌词会替换当前歌词和偏移。');
+    if (!ok) return;
+  }
+  toast('正在 LRCLIB 匹配歌词…', false, 0);
+  try {
+    const queries = [`${t.title || ''} ${t.artist || ''}`.trim(), t.title || ''].filter(Boolean);
+    let results = [];
+    for (const q of queries) {
+      const res = await withTimeout(
+        fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(12000)
+        }),
+        14000, '歌词请求超时'
+      );
+      if (!res.ok) throw new Error(`LRCLIB HTTP ${res.status}`);
+      const data = await res.json();
+      if (Array.isArray(data) && data.length) { results = data; break; }
+    }
+    const synced = results.filter(x => x && x.syncedLyrics && !x.instrumental);
+    if (!synced.length) {
+      toast('LRCLIB 没有找到带时间轴的歌词，试试在搜索框手动找，或导入 .lrc', true, 4200);
+      return;
+    }
+    const nt = normMatch(t.title), na = normMatch(t.artist);
+    const scored = synced.map(x => {
+      let score = 0;
+      if (normMatch(x.trackName) === nt) score += 100;
+      else if (normMatch(x.trackName).includes(nt) || nt.includes(normMatch(x.trackName))) score += 45;
+      if (na && normMatch(x.artistName) === na) score += 60;
+      else if (na && (normMatch(x.artistName).includes(na) || na.includes(normMatch(x.artistName)))) score += 20;
+      if (t.duration && x.duration) {
+        const d = Math.abs(Number(x.duration) - Number(t.duration));
+        if (d <= 2) score += 30;
+        else if (d <= 8) score += 10;
+        else score -= Math.min(30, d / 10);
+      }
+      return { x, score };
+    }).sort((a, b) => b.score - a.score);
+    const best = scored[0]?.x;
+    if (!best) { toast('没有足够匹配的歌词', true); return; }
+    t.lrc = best.syncedLyrics;
+    t.lrcOffset = 0;
+    t.lrcSource = `LRCLIB · ${best.artistName || ''}`.trim();
+    await dbPut('tracks', t);
+    if (currentTrack()?.id === t.id) {
+      state.lyrics = parseLRC(t.lrc);
+      renderLyrics();
+      renderAll();
+    }
+    toast(`已匹配歌词：${best.trackName}${best.artistName ? ' · ' + best.artistName : ''}`);
+  } catch (e) {
+    toast('歌词匹配失败：' + (e.message || '网络错误'), true, 4200);
+  }
+}
+
+function blobToDataURL(blob) {
+  return new Promise(resolve => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ''));
+    fr.onerror = () => resolve('');
+    fr.readAsDataURL(blob);
+  });
+}
+
+async function fetchOnlineCover(t = currentTrack()) {
+  if (!t) { toast('先选一首歌', true); return; }
+  if (t.remote) { toast('在线曲目请先下载到本地再补封面', true); return; }
+  toast('正在 iTunes 匹配封面和专辑信息…', false, 0);
+  try {
+    const term = [t.title, t.artist].filter(Boolean).join(' ').trim();
+    const res = await withTimeout(
+      fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=8`, {
+        signal: AbortSignal.timeout(12000)
+      }),
+      14000, '封面请求超时'
+    );
+    if (!res.ok) throw new Error(`iTunes HTTP ${res.status}`);
+    const data = await res.json();
+    const results = Array.isArray(data.results) ? data.results : [];
+    const nt = normMatch(t.title), na = normMatch(t.artist);
+    const scored = results.map(x => {
+      let score = 0;
+      if (normMatch(x.trackName) === nt) score += 100;
+      else if (normMatch(x.trackName).includes(nt) || nt.includes(normMatch(x.trackName))) score += 40;
+      if (na && normMatch(x.artistName) === na) score += 60;
+      else if (na && (normMatch(x.artistName).includes(na) || na.includes(normMatch(x.artistName)))) score += 20;
+      return { x, score };
+    }).sort((a, b) => b.score - a.score);
+    const best = scored[0]?.x;
+    if (!best || !best.artworkUrl100) { toast('iTunes 没有找到匹配封面', true); return; }
+    let img = String(best.artworkUrl100).replace(/\/100x100bb(-\d+)?\./, '/600x600bb$1.');
+    let stored = img;
+    try {
+      const ir = await withTimeout(fetch(img, { mode: 'cors' }), 12000, '封面图片超时');
+      if (ir.ok) {
+        const blob = await ir.blob();
+        if (blob.size > 0 && blob.size < 3 * 1024 * 1024) stored = await blobToDataURL(blob);
+      }
+    } catch (e) { /* 跨域拿不到就直接存远程 URL */ }
+    t.cover = stored || img;
+    t.colors = hashPalette(t.title || 'cover');
+    if (!t.album && best.collectionName) t.album = best.collectionName;
+    if (!t.year && best.releaseDate) t.year = String(best.releaseDate).slice(0, 4);
+    await dbPut('tracks', t);
+    renderAll();
+    toast(`已补封面：${best.trackName || t.title}${best.collectionName ? ' · ' + best.collectionName : ''}`);
+  } catch (e) {
+    toast('封面匹配失败：' + (e.message || '网络错误'), true, 4200);
+  }
+}
+
+function cmpVersion(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map(n => Number(n) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map(n => Number(n) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+
+async function checkForUpdates(manual = true) {
+  let data;
+  try {
+    if (window.liuliDesktop?.checkUpdate) {
+      data = await window.liuliDesktop.checkUpdate();
+    } else {
+      const res = await withTimeout(fetch(RELEASE_API, {
+        headers: { Accept: 'application/vnd.github+json' }
+      }), 15000, '更新检查超时');
+      if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
+      const rel = await res.json();
+      const latest = String(rel.tag_name || '').replace(/^v/i, '');
+      data = {
+        ok: true, current: APP_VERSION, latest,
+        hasUpdate: cmpVersion(latest, APP_VERSION) > 0,
+        url: rel.html_url, name: rel.name, notes: rel.body || '', publishedAt: rel.published_at
+      };
+    }
+  } catch (e) {
+    toast('检查更新失败：' + (e.message || '网络错误'), true, 3600);
+    return;
+  }
+  if (!data || !data.ok) {
+    toast(data?.error || '检查更新失败', true, 3600);
+    return;
+  }
+  const has = data.hasUpdate;
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.innerHTML = `
+    <h3>${has ? '发现新版本' : '已经是最新版本'}</h3>
+    <p>当前版本 <strong>v${esc(data.current || APP_VERSION)}</strong>${has ? ` · 最新版本 <strong>v${esc(data.latest)}</strong>` : ''}</p>
+    ${has ? `<div class="update-notes">${esc(String(data.notes || '').slice(0, 1200))}</div>` : '<p class="muted">没有需要更新的内容。</p>'}
+    <div class="modal-actions">
+      <button class="btn" data-cancel>关闭</button>
+      ${has ? '<button class="btn primary" data-open>打开发布页</button>' : ''}
+    </div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; };
+  card.querySelector('[data-cancel]').onclick = close;
+  const open = card.querySelector('[data-open]');
+  if (open) open.onclick = () => {
+    window.open(data.url || RELEASE_PAGE, '_blank', 'noopener,noreferrer');
+    close();
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  if (!manual) toast(has ? `有新版本 v${data.latest}` : '当前已是最新版本');
 }
 
 /* ----- 插件运行时 ----- */
@@ -2492,6 +2708,52 @@ async function persistPlaylist(pl) {
   await dbPut('playlists', pl);
 }
 
+function createSmartPlaylist() {
+  const card = $('modalCard');
+  const qDefault = state.search.trim();
+  $('modal').hidden = false;
+  card.innerHTML = `
+    <h3>新建智能歌单</h3>
+    <p>保存一组规则，曲库新增或删除歌曲后会自动重新计算，不需要手动维护。</p>
+    <div class="tags-form">
+      <label>名称<input type="text" id="smartName" maxlength="40" value="${esc(qDefault ? qDefault + ' 相关' : '智能歌单')}" placeholder="例如：周杰伦 / 今年新增"></label>
+      <label>关键词<input type="text" id="smartQ" maxlength="80" value="${esc(qDefault)}" placeholder="匹配标题、歌手、专辑或路径，留空表示不限"></label>
+    </div>
+    <label class="tag-write"><input type="checkbox" id="smartFav"> <span>只包含我喜欢的曲目</span></label>
+    <div class="modal-actions">
+      <button class="btn" data-cancel>取消</button>
+      <button class="btn primary" data-ok>创建</button>
+    </div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; };
+  const save = async () => {
+    const name = card.querySelector('#smartName').value.trim() || '智能歌单';
+    const q = card.querySelector('#smartQ').value.trim();
+    const favOnly = !!card.querySelector('#smartFav').checked;
+    const pl = {
+      id: uid(),
+      name: name.slice(0, 40),
+      smart: true,
+      rules: { q, favOnly, sort: state.sort || 'added', excludeIds: [] },
+      trackIds: [],
+      entries: null,
+      createdAt: Date.now()
+    };
+    state.playlists.push(pl);
+    await dbPut('playlists', pl);
+    close();
+    renderAll();
+    setView('smart', pl.id);
+    toast(`已创建智能歌单「${pl.name}」，当前匹配 ${smartMatches(pl).length} 首`);
+  };
+  card.querySelector('[data-cancel]').onclick = close;
+  card.querySelector('[data-ok]').onclick = save;
+  card.querySelectorAll('input').forEach(input => {
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') close(); };
+  });
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  setTimeout(() => card.querySelector('#smartName')?.select(), 50);
+}
+
 function openPlaylistPicker(t) {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -2797,7 +3059,8 @@ function backupPayload() {
       lrcOffset: t.lrcOffset, lrc: t.lrc, builtin: !!t.builtin
     })),
     playlists: state.playlists.map(p => ({
-      id: p.id, name: p.name, trackIds: p.trackIds || [], entries: p.entries || null, createdAt: p.createdAt
+      id: p.id, name: p.name, trackIds: p.trackIds || [], entries: p.entries || null, createdAt: p.createdAt,
+      smart: !!p.smart, rules: p.rules || null
     }))
   };
 }
@@ -2845,6 +3108,19 @@ async function importLibraryBackup(file) {
   state.tracks = state.tracks.concat(added);
 
   for (const oldPl of data.playlists || []) {
+    if (oldPl.smart) {
+      const rules = oldPl.rules || {};
+      const pl = {
+        id: uid(),
+        name: (oldPl.name || '恢复的智能歌单').slice(0, 40),
+        smart: true,
+        rules: { ...rules, excludeIds: (rules.excludeIds || []).map(id => idMap.get(id)).filter(Boolean) },
+        trackIds: [], entries: null, createdAt: oldPl.createdAt || Date.now()
+      };
+      state.playlists.push(pl);
+      await dbPut('playlists', pl);
+      continue;
+    }
     const ids = (oldPl.trackIds || []).map(id => idMap.get(id)).filter(Boolean);
     const entries = Array.isArray(oldPl.entries)
       ? oldPl.entries.map(e => ({ ...e, id: e.id ? (idMap.get(e.id) || null) : null }))
@@ -2906,9 +3182,12 @@ function hideCtxMenu() {
 function showCtxMenu(t, x, y) {
   const m = $('ctxMenu');
   const delLabel = state.view.type === 'queue' ? '从队列移除'
+    : state.view.type === 'smart' ? '从智能歌单排除'
     : state.view.type === 'playlist' ? '从歌单移除' : '从音乐库移除';
   m.innerHTML = `
     <button data-ctx="edit">${icon('edit')}编辑标签</button>
+    <button data-ctx="lyrics">${icon('lyrics')}在线匹配歌词</button>
+    <button data-ctx="cover">${icon('disc')}补封面 / 专辑</button>
     <button data-ctx="fav">${icon('heart')}${t.fav ? '取消喜欢' : '喜欢'}</button>
     <button data-ctx="next">${icon('queue')}下一首播放</button>
     <button data-ctx="add">${icon('plus')}加入歌单</button>
@@ -2929,6 +3208,8 @@ async function runCtxAction(action) {
   hideCtxMenu();
   if (!t) return;
   if (action === 'edit') { editTagsModal(t); return; }
+  if (action === 'lyrics') { fetchOnlineLyrics(t); return; }
+  if (action === 'cover') { fetchOnlineCover(t); return; }
   if (action === 'fav') { await toggleFav(t); renderAll(); return; }
   if (action === 'next') { playNext(t); return; }
   if (action === 'add') { openPlaylistPicker(t); return; }
@@ -2973,6 +3254,18 @@ async function toggleFav(t, ev) {
 }
 
 async function removeTrack(t) {
+  if (state.view.type === 'smart') {
+    const pl = state.playlists.find(p => p.id === state.view.id);
+    if (!pl || !pl.smart) return;
+    pl.rules = pl.rules || {};
+    const ex = new Set(pl.rules.excludeIds || []);
+    ex.add(t.id);
+    pl.rules.excludeIds = [...ex];
+    await persistPlaylist(pl);
+    renderAll();
+    toast('已从智能歌单排除，曲库里的音频不受影响');
+    return;
+  }
   if (state.view.type === 'playlist') {
     const pl = state.playlists.find(p => p.id === state.view.id);
     if (!pl) return;
@@ -3215,6 +3508,8 @@ function bindEvents() {
     if (!currentTrack()) { toast('先播放一首歌', true); return; }
     $('lrcInput').click();
   };
+  if ($('btnFetchLyrics')) $('btnFetchLyrics').onclick = () => fetchOnlineLyrics(currentTrack());
+  if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => checkForUpdates(true);
   $('lrcMinus').onclick = () => stepLrcOffset(-0.5);
   $('lrcPlus').onclick = () => stepLrcOffset(0.5);
   $('lrcReset').onclick = resetLrcOffset;
@@ -3399,9 +3694,10 @@ function bindEvents() {
   // 侧边栏歌单
   $('plList').addEventListener('click', e => {
     const item = e.target.closest('[data-pl]');
-    if (item) setView('playlist', item.dataset.pl);
+    if (item) setView(item.dataset.smart === '1' ? 'smart' : 'playlist', item.dataset.pl);
   });
   $('btnNewPlaylist').onclick = createPlaylist;
+  if ($('btnNewSmart')) $('btnNewSmart').onclick = createSmartPlaylist;
 
   // 播放控制
   const bindPlayControls = () => {
@@ -3776,6 +4072,7 @@ async function boot() {
     state, playQueue, setView, loadTrack, togglePlay, step, loadDemo, enterMini, exitMini, renderAll,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
+    fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     probeRemote: url => {
       const t = {
         id: 'probe:' + Date.now(), remote: true, title: '远程流测试', artist: 'probe',
