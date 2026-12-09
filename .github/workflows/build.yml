@@ -21,7 +21,7 @@ jobs:
             args: --mac
           - name: linux
             os: ubuntu-latest
-            args: --linux
+            args: --linux AppImage deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
