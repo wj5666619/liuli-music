@@ -17,7 +17,7 @@ import { buildDemoTracks } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.5.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
@@ -155,6 +155,23 @@ function applyCrossfadeButton() {
 const onlineMap = new Map();       // 在线条目 id -> item
 const pluginSources = new Map();   // sourceId -> source（含插件元信息）
 let pluginErrors = [];
+const PLUGIN_MARKET = [
+  {
+    id: 'open-audio', name: '开源音频源', version: '1.0', author: '琉璃音乐',
+    desc: 'Wikimedia Commons 自由许可音频，带作者与许可证，无 Key。',
+    file: 'plugins/open-audio.js', badge: '自由许可'
+  },
+  {
+    id: 'radio-browser', name: '全球电台', version: '1.0', author: '琉璃音乐',
+    desc: 'Radio Browser 公开电台，可搜台名、国家或风格，适合当背景声。',
+    file: 'plugins/radio-browser.js', badge: '官方 · 电台'
+  },
+  {
+    id: 'demo-radio', name: '示例音源', version: '1.1', author: '琉璃音乐',
+    desc: '本地合成音源 + SomaFM 电台，用来验证插件链路。',
+    file: 'plugins/demo-radio.js', badge: '示例'
+  }
+];
 
 const lyricsChan = 'BroadcastChannel' in window ? new BroadcastChannel('liuli-lyrics') : null;
 let lyricsWin = null;
@@ -1179,14 +1196,16 @@ async function loadPlugins() {
   }
 }
 
-async function installPluginText(code, fallbackName) {
+async function installPluginText(code, fallbackName, extra = {}) {
   if (!code || !code.trim()) { toast('插件文件是空的', true); return false; }
   const def = {
     id: uid(),
     name: fallbackName || '未命名插件',
     version: '', author: '', desc: '',
     code, enabled: true, createdAt: Date.now(),
-    meta: {}
+    meta: {},
+    marketId: extra.marketId || '',
+    sourceUrl: extra.sourceUrl || ''
   };
   let list;
   try {
@@ -1208,6 +1227,52 @@ async function installPluginText(code, fallbackName) {
   renderAll();
   toast(`已安装「${def.name}」`);
   return true;
+}
+
+async function fetchPluginText(url) {
+  if (!/^https?:\/\//i.test(url)) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.text();
+  }
+  if (window.liuliDesktop?.fetchText) {
+    const r = await window.liuliDesktop.fetchText(url);
+    if (!r?.ok) throw new Error(r?.error || '下载失败');
+    if (r.status >= 400) throw new Error(`HTTP ${r.status}`);
+    return r.text;
+  }
+  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+async function installMarketPlugin(id) {
+  const entry = PLUGIN_MARKET.find(x => x.id === id);
+  if (!entry) return;
+  if (state.plugins.some(p => p.name === entry.name || p.marketId === entry.id)) {
+    toast(`「${entry.name}」已经安装`);
+    return;
+  }
+  try {
+    const code = await fetchPluginText(entry.file);
+    const ok = await installPluginText(code, entry.name, { marketId: entry.id });
+    if (ok && entry.id !== 'demo-radio') setView('online');
+  } catch (e) {
+    toast(`安装「${entry.name}」失败：${e.message || e}`, true, 4000);
+  }
+}
+
+async function installPluginFromUrl(url) {
+  const u = String(url || '').trim();
+  if (!/^https?:\/\//i.test(u)) { toast('请填 http(s) 插件地址', true); return; }
+  const ok = await confirmModal('安装远程插件？', '插件会以完整页面权限执行，只安装你信任的作者。远程代码不会在本项目服务器上保存。');
+  if (!ok) return;
+  try {
+    const code = await fetchPluginText(u);
+    await installPluginText(code, '远程插件', { sourceUrl: u });
+  } catch (e) {
+    toast(`下载插件失败：${e.message || e}`, true, 4000);
+  }
 }
 
 async function installDemoPlugin() {
@@ -1270,10 +1335,30 @@ function openPluginManager() {
       <button class="icon-btn" data-remove title="删除插件">${icon('trash')}</button>
     </div>`).join('');
 
+  const market = PLUGIN_MARKET.map(entry => {
+    const installed = state.plugins.some(p => p.marketId === entry.id || p.name === entry.name);
+    return `
+      <div class="market-row">
+        <div class="plug-ic">${icon('plug')}</div>
+        <div class="plug-main">
+          <strong>${esc(entry.name)}<em>v${esc(entry.version)}</em><span class="market-badge">${esc(entry.badge)}</span></strong>
+          <span>${esc(entry.author)} · ${esc(entry.desc)}</span>
+        </div>
+        <button class="mini-link" data-market-install="${entry.id}" ${installed ? 'disabled' : ''}>${installed ? '已安装' : '安装'}</button>
+      </div>`;
+  }).join('');
+
   card.innerHTML = `
     <h3>音源插件</h3>
     <p>插件是本地 JS 文件，通过 <code>liuli.registerSource()</code> 提供音源，只在你安装并开启后执行。请只安装你信任的插件。</p>
-    <div class="plugin-list">${list || '<div class="pl-empty">还没有插件。<br>可以先装一个示例电台试试整条链路。</div>'}</div>
+    <div class="market-head">插件市场 <em>官方内置源，一键安装</em></div>
+    <div class="plugin-list market-list">${market}</div>
+    <div class="market-url">
+      <input type="url" id="pluginUrl" placeholder="https://example.com/plugin.js">
+      <button class="mini-link" data-url-install>从链接安装</button>
+    </div>
+    <div class="market-head">已安装 <em>${state.plugins.length} 个</em></div>
+    <div class="plugin-list">${list || '<div class="pl-empty">还没有插件。<br>可以从上面的市场装一个，或安装本地 .js。</div>'}</div>
     <div class="modal-actions">
       <button class="btn" data-close>关闭</button>
       <button class="btn" data-demo>安装示例</button>
@@ -1284,6 +1369,20 @@ function openPluginManager() {
     if (e.target.closest('[data-close]')) { close(); return; }
     if (e.target.closest('[data-install]')) { close(); $('pluginInput').click(); return; }
     if (e.target.closest('[data-demo]')) { close(); installDemoPlugin(); return; }
+    const marketBtn = e.target.closest('[data-market-install]');
+    if (marketBtn) {
+      close();
+      await installMarketPlugin(marketBtn.dataset.marketInstall);
+      openPluginManager();
+      return;
+    }
+    if (e.target.closest('[data-url-install]')) {
+      const url = card.querySelector('#pluginUrl')?.value.trim();
+      close();
+      await installPluginFromUrl(url);
+      openPluginManager();
+      return;
+    }
     const row = e.target.closest('.plugin-row');
     if (!row) return;
     const def = state.plugins.find(p => p.id === row.dataset.plugin);
@@ -2931,6 +3030,78 @@ function duplicateExtraCount() {
   return duplicateGroups().reduce((n, g) => n + g.length - 1, 0);
 }
 
+async function audioFingerprint(t) {
+  if (t.fingerprint) return t.fingerprint;
+  if (!t.file || !t.file.size) return null;
+  const chunk = 64 * 1024;
+  const size = t.file.size;
+  const headLen = Math.min(size, chunk);
+  const head = new Uint8Array(await t.file.slice(0, headLen).arrayBuffer());
+  const tail = size > chunk
+    ? new Uint8Array(await t.file.slice(Math.max(0, size - chunk), size).arrayBuffer())
+    : new Uint8Array(0);
+  const meta = new TextEncoder().encode(`|${size}|${Math.round(t.duration || 0)}|`);
+  const buf = new Uint8Array(head.length + tail.length + meta.length);
+  buf.set(head, 0);
+  buf.set(tail, head.length);
+  buf.set(meta, head.length + tail.length);
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  t.fingerprint = hex;
+  await dbPut('tracks', t).catch(() => {});
+  return hex;
+}
+
+async function fingerprintGroups(onProgress) {
+  const byHash = new Map();
+  let done = 0;
+  for (const t of state.tracks) {
+    let hash = t.fingerprint || null;
+    if (!hash) {
+      try { hash = await audioFingerprint(t); } catch (e) { hash = null; }
+    }
+    done++;
+    if (onProgress && (done % 5 === 0 || done === state.tracks.length)) onProgress(done, state.tracks.length);
+    if (!hash) continue;
+    if (!byHash.has(hash)) byHash.set(hash, []);
+    byHash.get(hash).push(t);
+  }
+  return [...byHash.values()].filter(g => g.length > 1);
+}
+
+async function removeDuplicateGroups(groups) {
+  const removeIds = new Map();
+  for (const g of groups) {
+    const keep = g.slice().sort((a, b) => (b.duration || 0) - (a.duration || 0) || (b.size || 0) - (a.size || 0))[0];
+    for (const t of g) if (t.id !== keep.id) removeIds.set(t.id, keep.id);
+  }
+  for (const oldId of removeIds.keys()) await dbDelete('tracks', oldId).catch(() => {});
+  state.tracks = state.tracks.filter(t => !removeIds.has(t.id));
+  state.queue = [...new Set(state.queue.map(id => removeIds.get(id) || id))];
+  state.shufflePool = [...new Set(state.shufflePool.map(id => removeIds.get(id) || id))];
+  for (const pl of state.playlists) {
+    const next = [];
+    for (const id of pl.trackIds) {
+      const mapped = removeIds.get(id) || id;
+      if (!next.includes(mapped)) next.push(mapped);
+    }
+    let changed = false;
+    if (next.length !== pl.trackIds.length || next.some((id, i) => id !== pl.trackIds[i])) {
+      pl.trackIds = next;
+      changed = true;
+    }
+    if (Array.isArray(pl.entries)) {
+      for (const e of pl.entries) if (e.id && removeIds.has(e.id)) e.id = removeIds.get(e.id);
+    }
+    if (changed) await persistPlaylist(pl);
+  }
+  if (state.currentId && removeIds.has(state.currentId)) {
+    state.currentId = removeIds.get(state.currentId);
+    state.qIndex = state.queue.indexOf(state.currentId);
+  }
+  return removeIds.size;
+}
+
 function openBatchTools() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -2944,6 +3115,10 @@ function openBatchTools() {
     <div class="batch-dup">
       <span>${groups.length ? `检测到 <b>${groups.length}</b> 组重复，可清理 <b>${dupTracks}</b> 首` : '暂未发现重复曲目'}</span>
       <button class="mini-link" data-dup-clean ${groups.length ? '' : 'disabled'}>${icon('trash')}清理重复</button>
+    </div>
+    <div class="batch-dup batch-fp">
+      <span id="fpStatus">按音频内容指纹查重，能找出改过标签的同一份副本</span>
+      <button class="mini-link" data-fp-scan>${icon('search')}计算指纹</button>
     </div>
     <div class="batch-bar">
       <input id="batchSearch" type="search" placeholder="筛选要编辑的曲目" autocomplete="off">
@@ -3022,42 +3197,29 @@ function openBatchTools() {
     if (!groups.length) return;
     const ok = await confirmModal('清理重复曲目？', `将移除 ${dupTracks} 首重复条目，保留每组时长最长的一首；音频文件本身不会被删除。`);
     if (!ok) return;
-    const removeIds = new Map();  // 旧 id -> 保留曲目 id
-    let removed = 0;
-    for (const g of groups) {
-      const keep = g.slice().sort((a, b) => (b.duration || 0) - (a.duration || 0) || (b.size || 0) - (a.size || 0))[0];
-      for (const t of g) if (t.id !== keep.id) removeIds.set(t.id, keep.id);
-    }
-    for (const [oldId, keepId] of removeIds) {
-      await dbDelete('tracks', oldId).catch(() => {});
-      removed++;
-    }
-    state.tracks = state.tracks.filter(t => !removeIds.has(t.id));
-    state.queue = [...new Set(state.queue.map(id => removeIds.get(id) || id))];
-    state.shufflePool = [...new Set(state.shufflePool.map(id => removeIds.get(id) || id))];
-    for (const pl of state.playlists) {
-      const next = [];
-      for (const id of pl.trackIds) {
-        const mapped = removeIds.get(id) || id;
-        if (!next.includes(mapped)) next.push(mapped);
-      }
-      let changed = false;
-      if (next.length !== pl.trackIds.length || next.some((id, i) => id !== pl.trackIds[i])) {
-        pl.trackIds = next;
-        changed = true;
-      }
-      if (Array.isArray(pl.entries)) {
-        for (const e of pl.entries) if (e.id && removeIds.has(e.id)) e.id = removeIds.get(e.id);
-      }
-      if (changed) await persistPlaylist(pl);
-    }
-    if (state.currentId && removeIds.has(state.currentId)) {
-      state.currentId = removeIds.get(state.currentId);
-      state.qIndex = state.queue.indexOf(state.currentId);
-    }
+    const removed = await removeDuplicateGroups(groups);
     close();
     renderAll();
     toast(`已清理 ${removed} 首重复条目`);
+  };
+  card.querySelector('[data-fp-scan]').onclick = async e => {
+    const status = card.querySelector('#fpStatus');
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    status.textContent = '正在计算指纹…';
+    const fg = await fingerprintGroups((done, total) => {
+      status.textContent = `正在计算指纹 ${done}/${total}`;
+    });
+    btn.disabled = false;
+    const extra = fg.reduce((n, g) => n + g.length - 1, 0);
+    if (!fg.length) { status.textContent = `已扫描 ${state.tracks.length} 首，没有内容重复的副本`; return; }
+    status.textContent = `发现 ${fg.length} 组内容重复，可清理 ${extra} 首`;
+    const ok = await confirmModal('按内容清理重复？', `将移除 ${extra} 首内容相同的副本，保留每组时长最长的一首；音频文件本身不会被删除。`);
+    if (!ok) return;
+    const removed = await removeDuplicateGroups(fg);
+    close();
+    renderAll();
+    toast(`已按指纹清理 ${removed} 首副本`);
   };
   card.querySelector('[data-close]').onclick = close;
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
@@ -3250,6 +3412,44 @@ async function webdavDownload() {
   $('modalCard').className = 'modal-card';
   const file = new File([JSON.stringify(data)], 'webdav-backup.json', { type: 'application/json' });
   await importLibraryBackup(file);
+}
+
+/* ---------------- 手机 / 局域网入口 ---------------- */
+async function openLanModal() {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card lan-card';
+  let urls = [];
+  let port = 0;
+  if (window.liuliDesktop?.lanInfo) {
+    const r = await window.liuliDesktop.lanInfo();
+    urls = (r?.urls || []);
+    port = r?.port || 0;
+  }
+  if (!urls.length && location.protocol.startsWith('http')) {
+    urls = [{ name: '当前页面', url: location.origin + '/' }];
+  }
+  const rows = urls.length ? urls.map(u => `
+    <div class="lan-row">
+      <div class="lan-main"><strong>${esc(u.url)}</strong><em>${esc(u.name || '本机')}${u.address ? ` · ${esc(u.address)}` : ''}</em></div>
+      <button class="mini-link" data-lan-copy="${esc(u.url)}">复制</button>
+    </div>`).join('') : '<div class="pl-empty">没有检测到可用的局域网地址。<br>请确认电脑已连 Wi-Fi 或网线。</div>';
+  card.innerHTML = `
+    <h3>手机 / 局域网</h3>
+    <p>电脑和手机连同一个 Wi-Fi，用手机浏览器打开下面的地址，就能用同一套界面。桌面端保持运行，端口 ${port || '当前'} 要在防火墙放行。</p>
+    <div class="plugin-list lan-list">${rows}</div>
+    <p class="lan-note">手机打开的是同一份 Web 代码，但曲库按浏览器分开保存：手机端需要自己导入音频、装音源插件，或用「备份 / 恢复」迁移索引。音频文件不会自动从电脑传到手机。</p>
+    <div class="modal-actions">
+      <button class="btn" data-close>关闭</button>
+    </div>`;
+  card.querySelectorAll('[data-lan-copy]').forEach(btn => {
+    btn.onclick = async () => {
+      try { await navigator.clipboard.writeText(btn.dataset.lanCopy); toast('地址已复制'); }
+      catch (e) { toast('复制失败，请手动选择地址', true); }
+    };
+  });
+  card.querySelector('[data-close]').onclick = () => { $('modal').hidden = true; card.className = 'modal-card'; };
+  $('modal').onclick = e => { if (e.target === $('modal')) { $('modal').hidden = true; card.className = 'modal-card'; } };
 }
 
 function openBackupModal() {
@@ -3610,6 +3810,7 @@ function bindEvents() {
   if ($('btnWatchFolder')) $('btnWatchFolder').onclick = chooseWatchFolder;
   $('btnBatchTools').onclick = openBatchTools;
   $('btnBackup').onclick = openBackupModal;
+  $('btnLan').onclick = openLanModal;
   $('relinkInput').onchange = async e => {
     const files = [...e.target.files];
     e.target.value = '';
@@ -4221,6 +4422,8 @@ async function boot() {
     openDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
+    PLUGIN_MARKET, installMarketPlugin, installPluginFromUrl, fetchPluginText,
+    audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     probeRemote: url => {
       const t = {
         id: 'probe:' + Date.now(), remote: true, title: '远程流测试', artist: 'probe',
@@ -4250,3 +4453,4 @@ window.addEventListener('beforeunload', () => {
 });
 
 boot();
+

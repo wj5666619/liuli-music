@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('app:check-update'),
   webdavRequest: payload => ipcRenderer.invoke('webdav:request', payload),
+  fetchText: url => ipcRenderer.invoke('net:fetch-text', { url }),
+  lanInfo: () => ipcRenderer.invoke('net:lan-info'),
   chooseFolder: () => ipcRenderer.invoke('library:choose'),
   scanFolder: folder => ipcRenderer.invoke('library:scan', { folder }),
   readFolderFiles: (folder, paths) => ipcRenderer.invoke('library:read', { folder, paths }),

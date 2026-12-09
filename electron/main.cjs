@@ -6,6 +6,7 @@
 const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog } = require('electron');
 const path = require('path');
 const http = require('http');
+const os = require('os');
 const fs = require('fs');
 const { writeAudioTags } = require('./tags.cjs');
 
@@ -422,6 +423,31 @@ ipcMain.handle('app:check-update', async () => {
     };
   } catch (e) {
     return { ok: false, current, error: e.message === 'fetch failed' ? '连不上 GitHub，检查网络或代理' : (e.message || '检查更新失败') };
+  }
+});
+
+ipcMain.handle('net:lan-info', () => {
+  const urls = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    for (const item of list || []) {
+      if (item.internal || !/^IPv4$/i.test(item.family)) continue;
+      if (!item.address || item.address.startsWith('169.254.')) continue;
+      urls.push({ name, address: item.address, url: `http://${item.address}:${PORT}/` });
+    }
+  }
+  return { ok: true, port: PORT, urls };
+});
+
+ipcMain.handle('net:fetch-text', async (_e, payload = {}) => {
+  const url = typeof payload.url === 'string' ? payload.url : '';
+  if (!/^https?:\/\//i.test(url)) return { ok: false, error: '只支持 http(s) 链接' };
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': `LiuliMusic/${app.getVersion()}` }, redirect: 'follow', signal: AbortSignal.timeout(30000) });
+    const text = await res.text();
+    if (text.length > 1024 * 1024) return { ok: false, error: '插件文件超过 1MB，已拒绝' };
+    return { ok: true, status: res.status, text };
+  } catch (e) {
+    return { ok: false, error: e.message === 'fetch failed' ? '连不上这个地址' : (e.message || '下载失败') };
   }
 });
 
