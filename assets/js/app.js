@@ -2168,7 +2168,7 @@ async function syncWatchFolder(manual = false) {
       if (manual) toast(`监听中：${scan.count} 个文件，没有新增`);
       return;
     }
-    const batch = fresh.slice(0, 60);
+    const batch = fresh.slice(0, 40);
     const read = await bridge.readFolderFiles(state.watchFolder, batch.map(f => f.path));
     if (!read?.ok) throw new Error(read?.error || '读取失败');
     const files = [];
