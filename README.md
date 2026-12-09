@@ -4,8 +4,9 @@
 
 这是一个**参考 GitHub 上成熟开源播放器的架构与"优点功能"重新实现的独立作品**，不内置、不分发任何版权音源；随包附 6 首程序合成的原创器乐用于开箱演示，其余音乐来自你自己的本地文件，在线内容由你安装的音源插件提供。
 
-- GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
-- Windows 安装包与便携版：见仓库 **Releases**
+- GitHub 仓库：[wj5666619/index](https://github.com/wj5666619/index)
+- 在线体验：[wj5666619.github.io/index](https://wj5666619.github.io/index/)
+- Windows 安装包与便携版：[Releases v0.1.7](https://github.com/wj5666619/index/releases/tag/v0.1.7)
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
