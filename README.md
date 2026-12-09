@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.5.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.5.0)
-- macOS（Apple Silicon）与 Linux 包：[Releases v0.5.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.5.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.6.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.6.0)
+- macOS（Apple Silicon）与 Linux 包：[Releases v0.6.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.6.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -52,7 +52,9 @@
 | ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
 | 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
-| 音源插件市场 | MusicFree | 「音源插件」弹窗内置开源音频源、全球电台、示例音源三张卡片，一键下载安装；也可粘贴 http(s) 地址安装远程插件，安装前二次确认 |
+| 音源插件市场 | MusicFree | 「音源插件」弹窗内置开源音频源、全球电台、SomaFM、公共电台精选、示例音源五张卡片，一键下载安装；也可粘贴 http(s) 地址安装远程插件，安装前二次确认 |
+| SomaFM 电台全集 | MusicFree / SomaFM | 内置 51 个 SomaFM 公开频道，氛围、电子、独立、爵士、金属、复古等；直接连官方 128k MP3 流，不需要 API Key |
+| 公共电台精选 | MusicFree / Radio Paradise | 收录 Radio Paradise 五种混音、KEXP、WFMU 共 7 条公开流，适合当背景声或发现歌单 |
 | 内容指纹去重 | MusicPlayer2 / foobar2000 | 对音频首尾各 64KB 加文件大小、时长做 SHA-256，能找出改过标签的同一份副本；结果写回曲库，清理时同步修正歌单、队列与洗牌池 |
 | 手机 / 局域网入口 | — | 「手机 / 局域网」列出本机所有 IPv4 地址与端口，复制到手机浏览器即可打开同一套 Web 界面；桌面端保持运行，防火墙需放行端口 |
 | 全平台 + PWA + 响应式 | — | 纯 Web 技术栈，可安装到桌面与手机；Service Worker 缓存外壳，断网也能打开 |
@@ -153,7 +155,7 @@
 
 ## 0.5.0 新增：插件市场、内容指纹与局域网入口
 
-- **插件市场**：「音源插件」弹窗顶部列出三张官方卡片——开源音频源、全球电台、示例音源，显示版本、作者与说明。点「安装」会从随包 `plugins/` 目录或当前站点下载对应 JS，安装后立即注册音源并自动跳到在线页；已安装的卡片按钮变灰。下方还可粘贴 `http(s)` 插件地址安装第三方插件，安装前会提示远程代码以完整页面权限执行。
+- **插件市场**：「音源插件」弹窗顶部列出官方卡片（0.6 起为五张）——开源音频源、全球电台、SomaFM、公共电台精选、示例音源，显示版本、作者与说明。点「安装」会从随包 `plugins/` 目录或当前站点下载对应 JS，安装后立即注册音源并自动跳到在线页；已安装的卡片按钮变灰。下方还可粘贴 `http(s)` 插件地址安装第三方插件，安装前会提示远程代码以完整页面权限执行。
 - **全球电台**：基于 Radio Browser 公开 API，按点击量拉取热门电台；搜索时先按台名查，没有再按风格 / 国家查。每条结果显示国家与 tags，标注「公开电台」许可，可直接播放或离线缓存。无需 API Key，CORS 开放。
 - **内容指纹去重**：「批量与清理」新增「计算指纹」。对本地音频取首尾各 64KB，加上文件大小与时长做 SHA-256，得到一个与标签无关的指纹；同一份音频即使改了标题、歌手或专辑也会落进同一组。扫描完成后可按内容清理副本，保留时长最长的一首，并同步修正歌单、队列和洗牌池。指纹会写回曲库，下次扫描直接复用。
 - **手机 / 局域网入口**：侧边栏新增「手机 / 局域网」，列出本机所有非回环 IPv4 地址（如 `http://192.168.x.x:5180/`），一键复制。手机与电脑连同一 Wi-Fi，用手机浏览器打开即可使用同一套界面；桌面端内置只读 HTTP 服务已支持 Range 拖动。注意：曲库按浏览器 origin 分开保存，手机端需要自己导入音频或安装音源插件，不会自动同步电脑的 IndexedDB。
@@ -162,6 +164,17 @@
 ![插件市场](docs/preview-market.png)
 
 ![内容指纹去重](docs/preview-fingerprint.png)
+
+## 0.6.0 新增：SomaFM 51 台与公共电台精选
+
+- **SomaFM 电台全集**：新增 `plugins/soma-radio.js`，内置 SomaFM 官方 51 个频道，覆盖氛围、缓拍、电子、独立、爵士、金属、复古、圣诞等。每个频道直接连 `ice1.somafm.com` 的 128k MP3 流，不需要 API Key；标题、简介和封面来自官方 `channels.json`，播放时按频道页可回到原站。
+- **公共电台精选**：新增 `plugins/public-radio.js`，收录 Radio Paradise 的 Main / Global / Rock / Mellow / Eclectic 五种混音，以及 KEXP 90.3 FM、WFMU Freeform，共 7 条公开流。Radio Paradise 为 192k MP3，KEXP / WFMU 为 128k MP3，都已实测可播。
+- **示例音源瘦身**：`demo-radio.js` 只保留 3 条离线合成音轨，SomaFM 频道全部迁到独立插件，避免同时安装时出现重复的 SomaFM 源。
+- **插件市场**：安装卡片从 3 张扩到 5 张；SomaFM 与公共电台精选都支持搜索频道名、风格或国家，安装后自动跳到在线页。
+- **验证**：开发版实测 SomaFM 51 条列表全部返回，Beat Blender 流 `readyState=4`、`currentTime` 正常推进；公共电台 `stream.radioparadise.com/mp3-192` 同样可播，无脚本异常。
+
+![SomaFM 51 个频道](docs/preview-soma.png)
+
 
 
 ## 性能与离线
@@ -234,15 +247,18 @@ node serve.mjs --host 0.0.0.0   # 让手机通过局域网访问
 
 ## 音源插件
 
-侧边栏底部「音源插件」进入管理面板，可以安装本地 `.js` 插件、启用/停用、删除。点"安装示例"会装上 `plugins/demo-radio.js`，里面有两个源：
+侧边栏底部「音源插件」进入管理面板，可以安装本地 `.js` 插件、启用/停用、删除。顶部「插件市场」有 5 张官方卡片：
 
-- **本地合成音源**：3 条现场合成的 WAV，完全离线，装完就能点开听；
-- **SomaFM 电台**：6 个公开网络电台，需要能访问 `somafm.com`。
+- **开源音频源**：Wikimedia Commons 自由许可音频，可搜索，不需要 Key；
+- **全球电台**：Radio Browser 公开电台，按台名 / 国家 / 风格搜索；
+- **SomaFM 全集**：51 个公开频道，直接连官方 128k MP3 流；
+- **公共电台精选**：Radio Paradise 五种混音 + KEXP + WFMU；
+- **示例音源**：3 条现场合成的离线音轨，用来验证插件链路。
 
 插件就是一个普通 JS 文件，跑在页面里，向运行时注册音源：
 
 ```js
-liuli.meta({ name: '示例音源', version: '1.1', author: '琉璃音乐' });
+liuli.meta({ name: '示例音源', version: '1.2', author: '琉璃音乐' });
 
 liuli.registerSource({
   id: 'synth',                       // 全局唯一
@@ -393,5 +409,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 ## 许可
 
 MIT。示例音源为程序合成或公开网络电台，不含任何第三方录音制品。
+
+
 
 

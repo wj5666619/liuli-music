@@ -17,7 +17,7 @@ import { buildDemoTracks } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.6.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
@@ -165,6 +165,16 @@ const PLUGIN_MARKET = [
     id: 'radio-browser', name: '全球电台', version: '1.0', author: '琉璃音乐',
     desc: 'Radio Browser 公开电台，可搜台名、国家或风格，适合当背景声。',
     file: 'plugins/radio-browser.js', badge: '官方 · 电台'
+  },
+  {
+    id: 'soma-radio', name: 'SomaFM 全集', version: '1.0', author: '琉璃音乐',
+    desc: 'SomaFM 51 个公开频道，氛围、电子、独立、爵士、金属都有。',
+    file: 'plugins/soma-radio.js', badge: '官方 · 51 台'
+  },
+  {
+    id: 'public-radio', name: '公共电台精选', version: '1.0', author: '琉璃音乐',
+    desc: 'Radio Paradise 五种混音、KEXP 与 WFMU，精选 7 条公开流。',
+    file: 'plugins/public-radio.js', badge: '官方 · 精选'
   },
   {
     id: 'demo-radio', name: '示例音源', version: '1.1', author: '琉璃音乐',
@@ -4424,6 +4434,7 @@ async function boot() {
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     PLUGIN_MARKET, installMarketPlugin, installPluginFromUrl, fetchPluginText,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
+    streamAudio, audio,
     probeRemote: url => {
       const t = {
         id: 'probe:' + Date.now(), remote: true, title: '远程流测试', artist: 'probe',
@@ -4453,4 +4464,6 @@ window.addEventListener('beforeunload', () => {
 });
 
 boot();
+
+
 

@@ -1,9 +1,8 @@
 /* ============================================================
  * 琉璃音乐 · 示例音源插件
  * ------------------------------------------------------------
- * 演示插件协议的最小用法，内置两个音源：
- *   1) 本地合成音源：用 Web Audio 现场合成 WAV，完全离线，点开就能听
- *   2) SomaFM 电台：公开网络电台，需要有外网访问能力
+ * 演示插件协议的最小用法：一个完全离线的本地合成音源。
+ * 现场用 Web Audio 合成 WAV，点开就能听，不依赖外网。
  *
  * 插件协议（可直接抄）：
  *   liuli.meta({ name, version, author, desc })   可选，插件元信息
@@ -20,9 +19,9 @@
 
 liuli.meta({
   name: '示例音源',
-  version: '1.1',
+  version: '1.2',
   author: '琉璃音乐',
-  desc: '本地合成音 + 公开网络电台，用来演示插件链路'
+  desc: '3 条离线合成音轨，用来演示插件协议与现场合成'
 });
 
 /* ---------- 1. 本地合成音源（离线可用） ---------- */
@@ -124,47 +123,5 @@ liuli.registerSource({
     const key = String(q || '').trim().toLowerCase();
     const items = await this.list();
     return items.filter(t => (t.title + t.artist).toLowerCase().includes(key));
-  }
-});
-
-/* ---------- 2. SomaFM 公开网络电台 ---------- */
-const STATIONS = [
-  { id: 'groovesalad', title: 'Groove Salad', tag: '氛围 · 缓拍', url: 'https://ice1.somafm.com/groovesalad-128-mp3', cover: 'https://somafm.com/img3/groovesalad-400.jpg' },
-  { id: 'lush', title: 'Lush', tag: '梦幻流行 · 女声', url: 'https://ice1.somafm.com/lush-128-mp3', cover: 'https://somafm.com/img3/lush-400.jpg' },
-  { id: 'spacestation', title: 'Space Station Soma', tag: '太空环境音', url: 'https://ice1.somafm.com/spacestation-128-mp3', cover: 'https://somafm.com/img3/spacestation-400.jpg' },
-  { id: 'dronezone', title: 'Drone Zone', tag: '低频 · 长音', url: 'https://ice1.somafm.com/dronezone-128-mp3', cover: 'https://somafm.com/img3/dronezone-400.jpg' },
-  { id: 'indiepop', title: 'Indie Pop Rocks', tag: '独立流行', url: 'https://ice1.somafm.com/indiepop-128-mp3', cover: 'https://somafm.com/img3/indiepop-400.jpg' },
-  { id: 'beatblender', title: 'Beat Blender', tag: '深层浩室 · 缓拍', url: 'https://ice1.somafm.com/beatblender-128-mp3', cover: 'https://somafm.com/img3/beatblender-400.jpg' }
-];
-
-liuli.registerSource({
-  id: 'soma',
-  name: 'SomaFM 电台',
-  desc: '公开网络电台 · 需要外网访问',
-
-  async list() {
-    return STATIONS.map(s => ({
-      id: s.id,
-      title: s.title,
-      artist: 'SomaFM · ' + s.tag,
-      album: '公开网络电台',
-      url: s.url,
-      cover: s.cover,
-      format: 'MP3 流（128k）'
-    }));
-  },
-
-  async search(q) {
-    const key = String(q || '').trim().toLowerCase();
-    return STATIONS.filter(s => (s.title + ' ' + s.tag).toLowerCase().includes(key))
-      .map(s => ({
-        id: s.id,
-        title: s.title,
-        artist: 'SomaFM · ' + s.tag,
-        album: '公开网络电台',
-        url: s.url,
-        cover: s.cover,
-        format: 'MP3 流（128k）'
-      }));
   }
 });
