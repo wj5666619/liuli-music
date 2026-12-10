@@ -17,7 +17,7 @@ import { buildDemoTracks, BUILTIN } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.8.0';
+const APP_VERSION = '0.8.1';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
@@ -1685,10 +1685,13 @@ async function installPluginText(code, fallbackName, extra = {}) {
   };
   let list;
   try {
+    if (!code.includes('liuli.registerSource') && /\brequire\s*\(/.test(code)) {
+      throw new Error('这是 MusicFree / LX 等外部播放器的插件格式，琉璃运行时暂不兼容');
+    }
     list = execPlugin(def);
     if (!list.length) throw new Error('插件没有注册任何音源（需要调用 liuli.registerSource）');
   } catch (e) {
-    toast('插件加载失败：' + (e.message || '代码有误'), true);
+    if (!extra.quiet) toast('插件加载失败：' + (e.message || '代码有误'), true);
     return false;
   }
   def.name = def.meta.name || list[0].name || fallbackName || '未命名插件';
@@ -1700,6 +1703,7 @@ async function installPluginText(code, fallbackName, extra = {}) {
   try {
     activatePlugin(def);
   } catch (e) { def.error = e.message; }
+  if (extra.quiet) return true;
   renderAll();
   toast(`已安装「${def.name}」`);
   return true;
@@ -1748,6 +1752,102 @@ async function installPluginFromUrl(url) {
     await installPluginText(code, '远程插件', { sourceUrl: u });
   } catch (e) {
     toast(`下载插件失败：${e.message || e}`, true, 4000);
+  }
+}
+
+function absolutePluginUrl(url, base) {
+  try { return new URL(url, base || location.href).href; } catch (e) { return String(url || ''); }
+}
+
+async function installSubscriptionData(data, base, label) {
+  const items = Array.isArray(data) ? data : (data?.plugins || data?.sources || []);
+  if (!Array.isArray(items) || !items.length) throw new Error('订阅里没有音源');
+  let ok = 0, skip = 0, fail = 0;
+  for (const item of items) {
+    if (!item) { fail++; continue; }
+    const rawUrl = typeof item === 'string' ? item : item.url;
+    if (!rawUrl) { fail++; continue; }
+    const url = absolutePluginUrl(rawUrl, base);
+    const name = (typeof item === 'object' && item.name) || '订阅音源';
+    const marketId = (typeof item === 'object' && (item.id || item.marketId)) || '';
+    if (state.plugins.some(p => p.sourceUrl === url || (marketId && p.marketId === marketId))) {
+      skip++;
+      continue;
+    }
+    try {
+      const code = await fetchPluginText(url);
+      const installed = await installPluginText(code, name, { sourceUrl: url, marketId, quiet: true });
+      if (installed) ok++; else fail++;
+    } catch (e) {
+      fail++;
+      console.warn('订阅音源安装失败', name, e);
+    }
+  }
+  renderAll();
+  toast(`「${label || '插件订阅'}」导入完成：新增 ${ok} 个${skip ? `，跳过 ${skip} 个已安装` : ''}${fail ? `，失败 ${fail} 个` : ''}`, fail > 0, 4200);
+  return { ok, skip, fail };
+}
+
+async function installPluginSubscription(url) {
+  const abs = absolutePluginUrl(url);
+  const text = await fetchPluginText(abs);
+  let data;
+  try { data = JSON.parse(text); } catch (e) { throw new Error('订阅不是有效的 JSON'); }
+  return installSubscriptionData(data, abs, data?.name || '插件订阅');
+}
+
+async function installPluginUrlAny(url, fallbackName = '远程音源') {
+  const abs = absolutePluginUrl(url);
+  if (state.plugins.some(p => p.sourceUrl === abs)) {
+    toast('这个音源已经安装过了');
+    return { ok: 0, skip: 1, fail: 0 };
+  }
+  const text = await fetchPluginText(abs);
+  try {
+    const data = JSON.parse(text);
+    if (data && (Array.isArray(data.plugins) || Array.isArray(data.sources) || Array.isArray(data))) {
+      return installSubscriptionData(data, abs, data.name || fallbackName);
+    }
+  } catch (e) { /* 不是订阅 JSON，按 JS 插件处理 */ }
+  await installPluginText(text, fallbackName, { sourceUrl: abs });
+  return { ok: 1, skip: 0, fail: 0 };
+}
+
+async function importPluginLine(line) {
+  const text = String(line || '').trim();
+  if (!text) { toast('先粘贴一行插件地址或订阅地址', true); return; }
+  if (text.includes('liuli.registerSource') || text.startsWith('liuli.')) {
+    await installPluginText(text, '粘贴的音源');
+    return;
+  }
+  if (text.startsWith('{') || text.startsWith('[')) {
+    try {
+      const data = JSON.parse(text);
+      await installSubscriptionData(data, location.href, data?.name || '粘贴的订阅');
+    } catch (e) {
+      toast('订阅 JSON 解析失败：' + (e.message || '格式有误'), true, 4200);
+    }
+    return;
+  }
+  const tokens = text.split(/\s+/).filter(Boolean);
+  if (!tokens.length) { toast('没有可导入的地址', true); return; }
+  const remote = tokens.some(t => /^https?:\/\//i.test(t));
+  if (remote && !(await confirmModal('安装远程音源？', '插件会以完整页面权限执行，只安装你信任的作者。订阅会一次安装其中所有音源。'))) return;
+  let total = { ok: 0, skip: 0, fail: 0 };
+  for (const token of tokens) {
+    try {
+      const r = await installPluginUrlAny(token, '远程音源');
+      total.ok += r.ok || 0;
+      total.skip += r.skip || 0;
+      total.fail += r.fail || 0;
+    } catch (e) {
+      total.fail++;
+      toast(`导入「${token}」失败：${e.message || e}`, true, 4200);
+    }
+  }
+  renderAll();
+  if (!remote || tokens.length > 1) {
+    toast(`导入完成：新增 ${total.ok} 个${total.skip ? `，跳过 ${total.skip} 个` : ''}${total.fail ? `，失败 ${total.fail} 个` : ''}`, total.fail > 0, 4200);
   }
 }
 
@@ -1827,12 +1927,14 @@ function openPluginManager() {
   card.innerHTML = `
     <h3>音源插件</h3>
     <p>插件是本地 JS 文件，通过 <code>liuli.registerSource()</code> 提供音源，只在你安装并开启后执行。请只安装你信任的插件。</p>
+    <div class="market-head">一行导入 <em>插件 / 订阅 / 多个链接</em></div>
+    <div class="market-url">
+      <input type="text" id="pluginLine" placeholder="粘贴一行插件地址，或订阅 JSON 地址">
+      <button class="mini-link" data-line-install>导入</button>
+    </div>
+    <p class="market-tip">一行订阅可一次装齐多个音源。示例：<button class="mini-link" data-sub-demo>琉璃开源聚合源（4 个）</button></p>
     <div class="market-head">插件市场 <em>官方内置源，一键安装</em></div>
     <div class="plugin-list market-list">${market}</div>
-    <div class="market-url">
-      <input type="url" id="pluginUrl" placeholder="https://example.com/plugin.js">
-      <button class="mini-link" data-url-install>从链接安装</button>
-    </div>
     <div class="market-head">已安装 <em>${state.plugins.length} 个</em></div>
     <div class="plugin-list">${list || '<div class="pl-empty">还没有插件。<br>可以从上面的市场装一个，或安装本地 .js。</div>'}</div>
     <div class="modal-actions">
@@ -1852,10 +1954,17 @@ function openPluginManager() {
       openPluginManager();
       return;
     }
-    if (e.target.closest('[data-url-install]')) {
-      const url = card.querySelector('#pluginUrl')?.value.trim();
+    if (e.target.closest('[data-line-install]')) {
+      const line = card.querySelector('#pluginLine')?.value.trim();
       close();
-      await installPluginFromUrl(url);
+      await importPluginLine(line);
+      openPluginManager();
+      return;
+    }
+    if (e.target.closest('[data-sub-demo]')) {
+      close();
+      try { await installPluginSubscription('plugins/subscription.json'); }
+      catch (err) { toast('导入订阅失败：' + (err.message || err), true, 4200); }
       openPluginManager();
       return;
     }
@@ -5324,6 +5433,7 @@ async function boot() {
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     PLUGIN_MARKET, installMarketPlugin, installPluginFromUrl, fetchPluginText,
+    importPluginLine, installPluginSubscription,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,
     openListeningReport, statTick, statFlush, downloadReportCard,

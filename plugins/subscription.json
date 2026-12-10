@@ -1,0 +1,22 @@
+{
+  "name": "琉璃开源聚合音源",
+  "desc": "一行导入，一次装齐 4 个自由许可 / 公共电台音源。",
+  "plugins": [
+    {
+      "name": "开源音频源",
+      "url": "./open-audio.js"
+    },
+    {
+      "name": "Radio Browser 电台",
+      "url": "./radio-browser.js"
+    },
+    {
+      "name": "SomaFM 电台",
+      "url": "./soma-radio.js"
+    },
+    {
+      "name": "公共电台精选",
+      "url": "./public-radio.js"
+    }
+  ]
+}

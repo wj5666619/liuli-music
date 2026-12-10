@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.8.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.8.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.8.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.8.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -54,7 +54,7 @@
 | ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
 | 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
-| 音源插件市场 | MusicFree | 「音源插件」弹窗内置开源音频源、全球电台、SomaFM、公共电台精选、示例音源五张卡片，一键下载安装；也可粘贴 http(s) 地址安装远程插件，安装前二次确认 |
+| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗内置开源音频源、全球电台、SomaFM、公共电台精选、示例音源五张卡片，一键下载安装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
 | SomaFM 电台全集 | MusicFree / SomaFM | 内置 51 个 SomaFM 公开频道，氛围、电子、独立、爵士、金属、复古等；直接连官方 128k MP3 流，不需要 API Key |
 | 公共电台精选 | MusicFree / Radio Paradise | 收录 Radio Paradise 五种混音、KEXP、WFMU 共 7 条公开流，适合当背景声或发现歌单 |
 | 内容指纹去重 | MusicPlayer2 / foobar2000 | 对音频首尾各 64KB 加文件大小、时长做 SHA-256，能找出改过标签的同一份副本；结果写回曲库，清理时同步修正歌单、队列与洗牌池 |
@@ -195,6 +195,16 @@
 
 ![10 首内置曲目](docs/preview-070-main.png)
 
+## 0.8.1 新增：一行插件导入聚合音源
+
+- **一行导入**：插件管理顶部新增「一行导入」输入框，粘贴一个插件地址、一个订阅 JSON 地址、或用空格 / 换行分开的多个地址，即可一次安装多个音源。
+- **订阅格式**：订阅是一个 JSON 文件，`plugins` 数组里每项包含 `name` 和 `url`；`url` 支持相对路径。示例见 `plugins/subscription.json`，一行导入 `plugins/subscription.json` 可一次装齐 4 个开源源。
+- **一键示例**：弹窗里提供「琉璃开源聚合源（4 个）」按钮，点一下就会导入开源音频源、Radio Browser、SomaFM、公共电台精选。
+- **去重与进度**：按插件地址去重，重复导入会自动跳过；完成后提示新增 / 跳过 / 失败数量。
+- **兼容范围**：当前运行时不支持 MusicFree / LX 的插件代码格式，遇到这类插件会明确提示，不会静默安装失败。
+
+![一行导入音源](docs/preview-plugins.png)
+
 ## 0.8.0 新增：自建音乐服务器与系统托盘
 
 - **音乐服务器**：侧边栏「音乐服务器」可连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务。填服务器地址、用户名、密码，先「测试连接」再保存；连接后以独立音源出现在「在线音源」，列出最近添加的 12 张专辑（最多 120 首），顶部搜索框会调用 `search3` 搜全库。
@@ -312,6 +322,20 @@ liuli.registerSource({
 ```
 
 完整协议见 `plugins/README.md`。入口与限制：
+
+- **一行导入**：插件管理顶部输入框可以粘贴插件地址、订阅 JSON 地址，或用空格 / 换行分开的多个地址。订阅格式如下，`url` 支持相对路径：
+
+  ```json
+  {
+    "name": "我的聚合音源",
+    "plugins": [
+      { "name": "开源音频源", "url": "https://example.com/open-audio.js" },
+      { "name": "我的电台", "url": "https://example.com/radio.js" }
+    ]
+  }
+  ```
+
+  随包示例 `plugins/subscription.json` 一次装齐 4 个开源源；弹窗里的「琉璃开源聚合源（4 个）」按钮就是导入它。重复地址会跳过，完成后显示新增 / 跳过 / 失败数量。
 
 - 插件装进 IndexedDB（`plugins` 表），启动时自动激活已启用的插件；停用会立刻从侧边栏与搜索中移除。
 - 执行方式是 `new Function`，**不是安全沙箱**，只装你信任的文件；插件能读页面里的 IndexedDB 和网络。
