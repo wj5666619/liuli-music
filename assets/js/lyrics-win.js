@@ -27,6 +27,7 @@ function applyLyricsStyle(p) {
   root.setProperty('--lyr-opacity', opacity);
   root.setProperty('--lyr-accent', s.color && s.color !== 'accent' ? (LYRICS_COLORS[s.color] || '#f4f6fb') : 'var(--accent)');
   $('dl').dataset.lines = ['triple', 'double', 'single'].includes(s.lines) ? s.lines : 'triple';
+  $('dl').dataset.mode = s.mode === 'text' ? 'text' : 'panel';
 }
 
 function applyStatic() {

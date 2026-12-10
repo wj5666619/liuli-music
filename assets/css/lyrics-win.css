@@ -65,3 +65,28 @@ body{
 .dl.locked .dl-hint{opacity:.55}
 
 .dl.no-lyrics .dl-line.cur{font-size:20px;opacity:.75;font-weight:500}
+
+/* 纯文字模式：没有面板、封面、歌名和背景，只留下歌词 */
+.dl[data-mode="text"]{
+  padding:6px 16px;border:0;border-radius:0;overflow:visible;
+  background:none;box-shadow:none;
+}
+.dl[data-mode="text"] .dl-bg{display:none}
+.dl[data-mode="text"] .dl-cover,.dl[data-mode="text"] .dl-meta{display:none}
+.dl[data-mode="text"] .dl-top{
+  position:absolute;top:2px;right:6px;left:auto;z-index:2;
+  margin:0;padding:3px 5px;border-radius:10px;
+  background:rgba(8,10,16,.38);backdrop-filter:blur(8px);
+  opacity:0;pointer-events:none;
+}
+.dl[data-mode="text"]:hover .dl-top,.dl[data-mode="text"].locked .dl-top{opacity:1;pointer-events:auto}
+.dl[data-mode="text"] .dl-actions{opacity:1;margin-left:0}
+.dl[data-mode="text"] .dl-hint{display:none}
+.dl[data-mode="text"] .dl-lines{opacity:1}
+.dl[data-mode="text"] .dl-line.cur{font-weight:700;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85)) drop-shadow(0 0 12px rgba(0,0,0,.45))}
+.dl[data-mode="text"] .dl-line.prev,.dl[data-mode="text"] .dl-line.next{opacity:.55;text-shadow:0 1px 8px rgba(0,0,0,.55)}
+.dl[data-mode="text"] .kara:not(.words){background:linear-gradient(90deg,var(--lyr-accent) var(--p,0%),#f4f6fb var(--p,0%));-webkit-background-clip:text;background-clip:text}
+.dl[data-mode="text"] .kara.words{color:rgba(244,246,251,.88)}
+[data-theme="light"] .dl[data-mode="text"] .dl-line.cur{filter:drop-shadow(0 1px 3px rgba(255,255,255,.9)) drop-shadow(0 0 10px rgba(255,255,255,.55))}
+[data-theme="light"] .dl[data-mode="text"] .dl-line.prev,
+[data-theme="light"] .dl[data-mode="text"] .dl-line.next{text-shadow:0 1px 8px rgba(255,255,255,.85)}

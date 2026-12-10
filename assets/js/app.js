@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.14.0';
+const APP_VERSION = '0.14.1';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
@@ -102,7 +102,7 @@ const ACCOUNT_SETTING = 'musicAccounts';
 
 const EQ_BANDS = [62, 125, 250, 500, 1000, 2000, 4000, 8000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
-const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple' };
+const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple', mode: 'panel' };
 const LYRICS_COLORS = {
   accent: null,
   white: '#f4f6fb',
@@ -119,7 +119,8 @@ function normalizeLyricsStyle(raw) {
     fontSize: Math.round(fontSize),
     opacity: Math.round(opacity * 100) / 100,
     color: Object.prototype.hasOwnProperty.call(LYRICS_COLORS, s.color) ? s.color : 'accent',
-    lines: ['triple', 'double', 'single'].includes(s.lines) ? s.lines : 'triple'
+    lines: ['triple', 'double', 'single'].includes(s.lines) ? s.lines : 'triple',
+    mode: s.mode === 'text' ? 'text' : 'panel'
   };
 }
 
@@ -3594,16 +3595,21 @@ function coverDataURL(t) {
 function openDesktopLyrics() {
   if (window.liuliDesktop && window.liuliDesktop.openLyrics) {
     window.liuliDesktop.openLyrics();
-    toast('桌面歌词已开启（可拖动、置顶）');
+    toast(lyricsStyle.mode === 'text' ? '纯文字桌面歌词已开启：只有文字，透明度 100%' : '桌面歌词已开启（可拖动、置顶）');
     return;
   }
   if (lyricsWin && !lyricsWin.closed) { lyricsWin.focus(); return; }
-  const w = 820, h = 230;
+  const w = 820, h = lyricsStyle.mode === 'text' ? 160 : 230;
   const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
   const top = Math.max(0, Math.round(window.screenY + window.outerHeight - h - 60));
   lyricsWin = window.open('lyrics-win.html', 'liuli-lyrics', `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,resizable=yes`);
   if (!lyricsWin) { toast('浏览器拦截了弹窗，请允许这个站点弹出窗口', true, 3500); return; }
-  toast('桌面歌词已开启，拖动窗口边缘可调整');
+  toast(lyricsStyle.mode === 'text' ? '纯文字桌面歌词已开启：只有文字，透明度 100%' : '桌面歌词已开启，拖动窗口边缘可调整');
+}
+
+function openTextDesktopLyrics() {
+  updateLyricsStyle({ mode: 'text', opacity: 1 });
+  openDesktopLyrics();
 }
 
 if (lyricsChan) {
@@ -3737,7 +3743,8 @@ function lyricsColorValue(color) {
 }
 
 function updateLyricsStyle(patch) {
-  lyricsStyle = normalizeLyricsStyle({ ...lyricsStyle, ...patch });
+  const next = patch?.mode === 'text' ? { ...patch, opacity: 1 } : patch;
+  lyricsStyle = normalizeLyricsStyle({ ...lyricsStyle, ...next });
   try { localStorage.setItem(LYRICS_STYLE_KEY, JSON.stringify(lyricsStyle)); } catch (e) { /* ignore */ }
   renderLyricsStyleForm();
   pushLyricsState(false);
@@ -3755,6 +3762,9 @@ function renderLyricsStyleForm() {
   });
   document.querySelectorAll('#lsLines button').forEach(b => {
     b.classList.toggle('active', b.dataset.lines === lyricsStyle.lines);
+  });
+  document.querySelectorAll('#lsModes button').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === lyricsStyle.mode);
   });
   const pv = $('lsPreview');
   if (pv) {
@@ -3780,8 +3790,12 @@ function openLyricsStyleModal() {
   card.classList.add('lyr-style-card');
   card.innerHTML = `
     <h3>桌面歌词外观</h3>
-    <p>设置会实时同步到桌面歌词窗，只影响歌词显示，不改动音频和 LRC 文件。</p>
+    <p>设置会实时同步到桌面歌词窗，只影响歌词显示，不改动音频和 LRC 文件。「纯文字」会隐藏封面、歌名和面板背景，并把文字透明度滑杆拉到 100%。</p>
     <div class="lyr-style-form">
+      <div class="lyr-style-row"><span>显示方式</span><div class="lyr-style-seg" id="lsModes">
+        <button data-mode="panel">完整面板</button>
+        <button data-mode="text">纯文字</button>
+      </div></div>
       <label class="lyr-style-row"><span class="row-top"><span>字号</span><output id="lsFontVal"></output></span>
         <input id="lsFont" type="range" min="20" max="64" step="1" aria-label="桌面歌词字号">
       </label>
@@ -3810,6 +3824,10 @@ function openLyricsStyleModal() {
   $('lsLines').onclick = e => {
     const b = e.target.closest('[data-lines]');
     if (b) updateLyricsStyle({ lines: b.dataset.lines });
+  };
+  $('lsModes').onclick = e => {
+    const b = e.target.closest('[data-mode]');
+    if (b) updateLyricsStyle({ mode: b.dataset.mode });
   };
   card.querySelector('[data-reset]').onclick = () => updateLyricsStyle({ ...DEFAULT_LYRICS_STYLE });
   card.querySelector('[data-close]').onclick = closeLyricsStyleModal;
@@ -7342,6 +7360,7 @@ function bindEvents() {
 
   // 桌面歌词
   $('btnDesktopLyrics').onclick = openDesktopLyrics;
+  if ($('btnDesktopLyricsText')) $('btnDesktopLyricsText').onclick = openTextDesktopLyrics;
   $('btnLyricsStyle').onclick = openLyricsStyleModal;
 
   $('fileInput').onchange = async e => {
@@ -8168,7 +8187,7 @@ async function boot() {
   window.liuli = {
     state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
-    openDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
+    openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,

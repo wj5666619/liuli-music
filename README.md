@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.14.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.14.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -466,15 +466,18 @@ liuli.registerSource({
 
 ## 桌面歌词
 
-点歌词页右上角的「桌面歌词」按钮，会打开一个独立的窄条窗口：
+点歌词页右上角的「桌面歌词」按钮，会打开一个独立的窄条窗口；旁边的「纯文字」会直接切到没有面板的外观：
 
 ![桌面歌词](docs/preview-lyrics-win.png)
 
+![纯文字桌面歌词](docs/preview-lyrics-text.png)
+
+- **纯文字模式**：隐藏封面、歌名、控制条和玻璃面板，窗口保持透明置顶，只留下三行歌词；文字透明度自动拉到 100%，并加深色投影，浅色壁纸下也能看清。平时完全无边框，鼠标移入右上角才出现上一首 / 播放 / 下一首 / 锁定 / 关闭，鼠标移开就只剩文字。
 - **浏览器**：`window.open` 一个小窗口，可以拖到副屏，靠 `BroadcastChannel('liuli-lyrics')` 与主窗口同步歌名、进度、逐字染色、主题色与封面（封面转 data URL 传递，避开 blob 跨标签失效）。
 - **Electron**：真正的无边框透明置顶窗，`alwaysOnTop: 'screen-saver'`、不占任务栏、可跨工作区；窗口内可直接上一首 / 暂停 / 下一首，也可拖动任意位置。
 - 按 `Ctrl + Alt + L`（Electron 全局快捷键）切换**鼠标穿透**：锁定后点击会穿到下面的窗口，适合边工作边看歌词；窗口里也有锁定按钮。
 - 主窗口关掉歌词窗会收到 `closed` 事件并复位按钮状态；换歌、暂停、seek 都是实时推送（约 240ms 一次）。
-- **外观自定义**：歌词页右上角「外观」可调字号（20–64px）、透明度（35%–100%）、颜色（跟随封面 / 月白 / 暖金 / 薄荷 / 雾玫）和行数（三行 / 双行 / 单行）。设置存在 `liuli-lyrics-style`，主窗与歌词窗通过 BroadcastChannel 即时同步；精调字号与透明度后，桌面歌词可以只保留当前行，适合窄条副屏。
+- **外观自定义**：歌词页右上角「外观」可切换完整面板 / 纯文字、调字号（20–64px）、透明度（35%–100%）、颜色（跟随封面 / 月白 / 暖金 / 薄荷 / 雾玫）和行数（三行 / 双行 / 单行）。设置存在 `liuli-lyrics-style`，主窗与歌词窗通过 BroadcastChannel 即时同步；精调字号与透明度后，桌面歌词可以只保留当前行，适合窄条副屏。
 
 ![桌面歌词外观设置](docs/preview-lyrics-style.png)
 
@@ -585,6 +588,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 歌词逐字（LRC 词级时间轴）
 - [x] MusicFree 单文件插件兼容、平台链接解析、网易云扫码 / Cookie 账号
 - [x] 0.14.0：清空示例 / 电台音源，自动安装 15 个国内平台插件，热歌榜跨平台换源
+- [x] 0.14.1：纯文字桌面歌词，只保留歌词文字，透明度默认 100%，悬停才显示控制
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ 音乐 / 酷狗账号与个人歌单（依赖对应插件）
