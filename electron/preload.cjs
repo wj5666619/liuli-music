@@ -19,7 +19,7 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   openDownloadDir: dir => ipcRenderer.invoke('downloads:open-dir', { dir }),
   copyDownload: payload => ipcRenderer.invoke('downloads:copy', payload),
   revealFile: path => ipcRenderer.invoke('downloads:reveal', { path }),
-  fetchText: url => ipcRenderer.invoke('net:fetch-text', { url }),
+  fetchText: payload => ipcRenderer.invoke('net:fetch-text', typeof payload === 'string' ? { url: payload } : (payload || {})),
   lanInfo: () => ipcRenderer.invoke('net:lan-info'),
   chooseFolder: () => ipcRenderer.invoke('library:choose'),
   scanFolder: folder => ipcRenderer.invoke('library:scan', { folder }),

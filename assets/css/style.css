@@ -1535,3 +1535,78 @@ body.is-playing .play-btn{
 }
 
 
+
+/* ---------------- 0.12 链接解析 / 账号 / 评论 ---------------- */
+.ov-links{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ov-links[hidden]{display:none}
+.ov-links .mini-link{padding:7px 11px;border:1px solid var(--stroke);border-radius:10px;background:rgba(255,255,255,.04)}
+.ov-links .mini-link .ic{width:14px;height:14px}
+
+.link-card,.account-card,.comment-card{max-width:600px}
+.link-input{display:flex;gap:8px;margin:12px 0 8px}
+.link-input input{flex:1;min-width:0}
+.link-status{font-size:11.5px;color:var(--muted);padding:8px 10px;border:1px solid var(--stroke);border-radius:10px;background:rgba(255,255,255,.03);line-height:1.5}
+.link-result{max-height:300px;overflow:auto;margin:10px 0;display:flex;flex-direction:column;gap:4px}
+.link-summary{font-size:11px;color:var(--faint);padding:2px 4px}
+.link-row{display:flex;align-items:center;gap:9px;padding:7px 8px;border:1px solid var(--stroke);border-radius:10px;background:rgba(255,255,255,.025);cursor:pointer}
+.link-row:hover{background:var(--track-hover)}
+.link-row.off{opacity:.45}
+.link-row input{accent-color:var(--accent);width:14px;height:14px;flex:none}
+.link-cover{width:34px;height:34px;border-radius:7px;overflow:hidden;flex:none;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-2)}
+.link-cover img{width:100%;height:100%;object-fit:cover}
+.link-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.link-main strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.link-main small{font-size:10.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.link-row .chip{flex:none}
+.link-foot{display:flex;gap:8px;margin:8px 0 2px}
+.link-foot input{flex:1;min-width:0}
+
+.account-box{margin:12px 0;padding:12px;border:1px solid var(--stroke);border-radius:14px;background:rgba(255,255,255,.035)}
+.account-profile{display:flex;align-items:center;gap:10px}
+.account-profile>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.account-profile strong{font-size:13px}
+.account-profile small{font-size:10.5px;color:var(--faint)}
+.account-avatar{width:42px;height:42px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-2);flex:none}
+.account-avatar img{width:100%;height:100%;object-fit:cover}
+.account-empty{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:11.5px;line-height:1.6;padding:3px}
+.account-empty .ic{width:36px;height:36px;color:var(--accent-2);flex:none}
+.qr-box[hidden],.link-foot[hidden]{display:none}
+.qr-box{margin:12px 0;padding:14px;border:1px solid var(--stroke);border-radius:14px;display:flex;flex-direction:column;align-items:center;gap:8px;background:rgba(0,0,0,.12)}
+.qr-polar{min-height:180px;display:grid;place-items:center;color:var(--faint);font-size:11px}
+.qr-frame{padding:8px;border-radius:10px;background:#fff;line-height:0}
+.qr-frame svg{width:168px;height:168px}
+.qr-status{font-size:11.5px;color:var(--muted);text-align:center;line-height:1.5}
+.account-cookie{margin:10px 0;font-size:11.5px;color:var(--muted)}
+.account-cookie summary{cursor:pointer;color:var(--accent-2)}
+.account-cookie p{margin:8px 0;line-height:1.6;font-size:11px}
+.account-cookie textarea{width:100%;margin:4px 0 6px;font-size:11px}
+.account-playlists{max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:4px;margin:10px 0}
+.account-pl{display:flex;align-items:center;gap:9px;text-align:left;padding:7px 8px;border:1px solid var(--stroke);border-radius:10px;background:rgba(255,255,255,.025);color:var(--text)}
+.account-pl:hover{background:var(--track-hover)}
+.account-pl-cover{width:32px;height:32px;border-radius:7px;overflow:hidden;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-2);flex:none}
+.account-pl-cover img{width:100%;height:100%;object-fit:cover}
+.account-pl-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.account-pl-main strong{font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-pl-main small{font-size:10px;color:var(--faint)}
+.account-pl-go{color:var(--faint)}
+.account-pl-loading{font-size:11px;color:var(--faint);padding:10px}
+.account-note{font-size:10.5px;color:var(--faint);line-height:1.6;margin-top:6px}
+
+.comment-card h3{font-size:15px;line-height:1.4;max-height:4.2em;overflow:hidden}
+.comment-list{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.comment-empty{padding:32px 12px;text-align:center;color:var(--faint);font-size:12px}
+.comment-row{display:flex;gap:9px;padding:8px;border-bottom:1px solid var(--stroke)}
+.comment-avatar{width:30px;height:30px;border-radius:50%;overflow:hidden;flex:none;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-2)}
+.comment-avatar img{width:100%;height:100%;object-fit:cover}
+.comment-body{min-width:0;flex:1}
+.comment-body strong{font-size:11.5px;display:flex;gap:6px;align-items:center}
+.comment-body strong em{font-style:normal;font-size:9.5px;color:var(--faint)}
+.comment-body p{font-size:11.5px;line-height:1.65;margin:3px 0;word-break:break-word}
+.comment-body small{font-size:9.5px;color:var(--faint)}
+
+@media (max-width:640px){
+  .link-card,.account-card,.comment-card{max-width:none}
+  .link-input{flex-direction:column}
+  .link-foot{flex-direction:column}
+  .comment-list{max-height:52vh}
+}

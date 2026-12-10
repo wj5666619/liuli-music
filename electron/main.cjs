@@ -9,6 +9,7 @@ const http = require('http');
 const os = require('os');
 const fs = require('fs');
 const crypto = require('crypto');
+const { Readable } = require('stream');
 const { writeAudioTags } = require('./tags.cjs');
 const { createAiApi } = require('./ai-api.cjs');
 
@@ -70,9 +71,52 @@ let aiApi = null;
 let aiStarting = null;
 const aiPending = new Map();
 
+function handleMediaProxy(req, res) {
+  let target = '';
+  let forwarded = {};
+  try {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    target = u.searchParams.get('url') || '';
+    const raw = u.searchParams.get('h') || '';
+    if (raw) {
+      try { forwarded = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) || {}; } catch (e) { forwarded = {}; }
+    }
+  } catch (e) { /* ignore */ }
+  if (!/^https?:\/\//i.test(target)) { res.writeHead(400); res.end('Bad media url'); return; }
+  const headers = {};
+  if (forwarded && typeof forwarded === 'object') {
+    for (const [k, v] of Object.entries(forwarded)) {
+      if (!v || /^(host|content-length|connection)$/i.test(k)) continue;
+      headers[k] = String(v);
+    }
+  }
+  if (!headers['User-Agent'] && !headers['user-agent']) headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36';
+  if (req.headers.range) headers.Range = req.headers.range;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 45000);
+  req.on('close', () => { try { ac.abort(); } catch (e) { /* ignore */ } });
+  fetch(target, { headers, redirect: 'follow', signal: ac.signal }).then(async upstream => {
+    clearTimeout(timer);
+    const pass = {};
+    for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified']) {
+      const v = upstream.headers.get(key);
+      if (v) pass[key] = v;
+    }
+    if (!pass['content-type']) pass['content-type'] = 'application/octet-stream';
+    res.writeHead(upstream.status, pass);
+    if (req.method === 'HEAD' || !upstream.body) { res.end(); return; }
+    Readable.fromWeb(upstream.body).on('error', () => { try { res.destroy(); } catch (e) { /* ignore */ } }).pipe(res);
+  }).catch(e => {
+    clearTimeout(timer);
+    if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('Media proxy failed: ' + (e.message || 'network error'));
+  });
+}
+
 function startServer() {
   return new Promise((resolve, reject) => {
     const handler = (req, res) => {
+      if (req.url.startsWith('/__liuli_proxy')) { handleMediaProxy(req, res); return; }
       let filePath;
       try {
         filePath = decodeURIComponent(req.url.split('?')[0]);
@@ -787,10 +831,25 @@ ipcMain.handle('net:fetch-text', async (_e, payload = {}) => {
   const url = typeof payload.url === 'string' ? payload.url : '';
   if (!/^https?:\/\//i.test(url)) return { ok: false, error: '只支持 http(s) 链接' };
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': `LiuliMusic/${app.getVersion()}` }, redirect: 'follow', signal: AbortSignal.timeout(30000) });
+    const method = String(payload.method || 'GET').toUpperCase();
+    const headers = {
+      'User-Agent': `LiuliMusic/${app.getVersion()}`,
+      ...(payload.headers && typeof payload.headers === 'object' ? payload.headers : {})
+    };
+    if (payload.cookie) headers.Cookie = String(payload.cookie);
+    const body = typeof payload.body === 'string' ? payload.body : (payload.body ? JSON.stringify(payload.body) : undefined);
+    if (body && !headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/json';
+    const res = await fetch(url, { method, headers, body, redirect: 'follow', signal: AbortSignal.timeout(Math.min(60000, Number(payload.timeout) || 30000)) });
     const text = await res.text();
-    if (text.length > 1024 * 1024) return { ok: false, error: '插件文件超过 1MB，已拒绝' };
-    return { ok: true, status: res.status, text };
+    if (text.length > 4 * 1024 * 1024) return { ok: false, error: '响应超过 4MB，已拒绝' };
+    const cookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    return {
+      ok: true,
+      status: res.status,
+      text,
+      headers: Object.fromEntries(res.headers.entries()),
+      cookies
+    };
   } catch (e) {
     return { ok: false, error: e.message === 'fetch failed' ? '连不上这个地址' : (e.message || '下载失败') };
   }

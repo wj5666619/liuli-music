@@ -69,6 +69,35 @@ liuli.registerSource({
 - 在线条目不会写进本地音乐库，关掉插件就消失。
 - 插件代码在主页面里直接执行，**没有沙箱**。只装你自己写的或信任来源的文件。
 
+## MusicFree 单文件插件
+
+0.12.0 起也能直接安装 MusicFree 的插件。典型的 MusicFree 插件长这样：
+
+```js
+module.exports = {
+  platform: 'example',
+  version: '1.0',
+  search: async (q, page, type) => [/* items */],
+  getMediaSource: async (item, quality) => ({ url: 'https://...' }),
+  getLyric: async (item) => '[00:00.00]...',
+  importMusicSheet: async (url) => [/* items */],
+  getMusicComments: async (item) => [/* comments */]
+};
+```
+
+安装时选 `.js` 文件或粘贴内容，应用会自动识别并注册为在线音源。运行时内置：
+
+| 依赖 | 实现 |
+| --- | --- |
+| `axios` | fetch / Electron `net:fetch-text`，支持 GET / POST、params、headers、超时 |
+| `cheerio` | 基于 DOMParser 的常用选择器、text / html / attr / find / map / each |
+| `crypto-js` | 页面全局 CryptoJS |
+| `dayjs` | 页面全局 dayjs |
+| `he` | 页面全局 he |
+| `webdav` | 不支持，会提示改用琉璃内置 WebDAV |
+
+播放时会自动解析 `getMediaSource`。如果地址需要 Referer / User-Agent，桌面版会包成 `127.0.0.1:5180/__liuli_proxy?...`，支持 Range 拖动；Web 版没有代理，可能被防盗链挡住。插件代码同样在本地执行，没有沙箱，装之前会二次确认。
+
 ## 注意
 
 - 在线流通过独立的 `<audio>` 元素播放，不经过 Web Audio，所以频谱和均衡器对在线流不生效。
