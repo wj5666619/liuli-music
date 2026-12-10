@@ -13,11 +13,11 @@ import {
   readTags, parseLRC, extractPalette, hashPalette, clamp,
   openDB, dbAll, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
 } from './core.js';
-import { buildDemoTracks } from './demo.js';
+import { buildDemoTracks, BUILTIN } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.6.0';
+const APP_VERSION = '0.7.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
@@ -64,8 +64,14 @@ const state = {
   abA: null,
   abB: null,
   abActive: false,
-  crossfade: true
+  crossfade: true,
+  stats: null,
+  reportOpen: false
 };
+
+const STATS_KEY = 'listenStats';
+const STATS_TICK_MS = 10000;
+const STATS_SAVE_MS = 6000;
 
 const EQ_BANDS = [62, 125, 250, 500, 1000, 2000, 4000, 8000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
@@ -177,8 +183,8 @@ const PLUGIN_MARKET = [
     file: 'plugins/public-radio.js', badge: '官方 · 精选'
   },
   {
-    id: 'demo-radio', name: '示例音源', version: '1.1', author: '琉璃音乐',
-    desc: '本地合成音源 + SomaFM 电台，用来验证插件链路。',
+    id: 'demo-radio', name: '示例音源', version: '1.2', author: '琉璃音乐',
+    desc: '3 条离线合成音轨，用来验证插件加载与播放链路。',
     file: 'plugins/demo-radio.js', badge: '示例'
   }
 ];
@@ -222,7 +228,186 @@ function saveSetting(k, v) {
   dbSetSetting(k, v).catch(() => {});
 }
 
+/* ---------------- 听歌统计 ---------------- */
+function emptyStats() {
+  return { totalSeconds: 0, days: {}, hours: Array(24).fill(0), tracks: {}, firstAt: 0, updatedAt: 0 };
+}
+
+function normalizeStats(raw) {
+  const base = emptyStats();
+  if (!raw || typeof raw !== 'object') return base;
+  base.totalSeconds = Math.max(0, Number(raw.totalSeconds) || 0);
+  base.firstAt = Number(raw.firstAt) || 0;
+  base.updatedAt = Number(raw.updatedAt) || 0;
+  if (raw.days && typeof raw.days === 'object') {
+    for (const [k, v] of Object.entries(raw.days)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k)) base.days[k] = Math.max(0, Number(v) || 0);
+    }
+  }
+  if (Array.isArray(raw.hours)) {
+    for (let i = 0; i < 24; i++) base.hours[i] = Math.max(0, Number(raw.hours[i]) || 0);
+  }
+  if (raw.tracks && typeof raw.tracks === 'object') {
+    for (const [k, v] of Object.entries(raw.tracks)) {
+      if (!v || typeof v !== 'object') continue;
+      base.tracks[k] = {
+        title: String(v.title || '未命名').slice(0, 120),
+        artist: String(v.artist || '未知歌手').slice(0, 80),
+        plays: Math.max(0, Math.floor(Number(v.plays) || 0)),
+        seconds: Math.max(0, Number(v.seconds) || 0),
+        last: Number(v.last) || 0,
+        remote: !!v.remote
+      };
+    }
+  }
+  return base;
+}
+
+function statDayKey(ts = Date.now()) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function statTrackKey(t) {
+  return t && t.file ? `local:${t.id}` : `remote:${t.url || t.id || ''}`;
+}
+
+function fmtStatSpan(sec, short = false) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.round((s % 3600) / 60);
+  if (h) return `${h} 小时${m ? ` ${m} 分` : ''}`;
+  if (m) return `${m} 分钟`;
+  return short ? '0 分钟' : `${s} 秒`;
+}
+
+const statSession = { key: '', lastTick: 0, counted: false };
+let statSaveTimer = 0;
+
+function statEnsureTrack(key, t) {
+  const stats = state.stats;
+  let rec = stats.tracks[key];
+  if (!rec) {
+    rec = stats.tracks[key] = { title: '', artist: '', plays: 0, seconds: 0, last: 0, remote: false };
+  }
+  if (t) {
+    rec.title = String(t.title || t.name || '未命名').slice(0, 120);
+    rec.artist = String(t.artist || '未知歌手').slice(0, 80);
+    rec.remote = !t.file;
+  }
+  return rec;
+}
+
+function statPersistSoon() {
+  clearTimeout(statSaveTimer);
+  statSaveTimer = setTimeout(() => {
+    state.stats.updatedAt = Date.now();
+    saveSetting(STATS_KEY, state.stats);
+  }, STATS_SAVE_MS);
+}
+
+function statPrune() {
+  const rows = Object.entries(state.stats.tracks);
+  if (rows.length <= 600) return;
+  rows.sort((a, b) => (b[1].last || 0) - (a[1].last || 0));
+  const keep = new Set(rows.slice(0, 500).map(([k]) => k));
+  for (const k of Object.keys(state.stats.tracks)) if (!keep.has(k)) delete state.stats.tracks[k];
+}
+
+function statOnPlay() {
+  const t = currentTrack();
+  if (!t) return;
+  const key = statTrackKey(t);
+  if (statSession.key !== key) {
+    statSession.key = key;
+    statSession.lastTick = 0;
+    statSession.counted = false;
+  }
+  const stats = state.stats;
+  if (!stats.firstAt) stats.firstAt = Date.now();
+  const rec = statEnsureTrack(key, t);
+  if (!statSession.counted) {
+    statSession.counted = true;
+    rec.plays += 1;
+    rec.last = Date.now();
+    if (t.file) {
+      t.plays = (t.plays || 0) + 1;
+      t.lastPlayed = Date.now();
+      dbPut('tracks', t).catch(() => {});
+    }
+    statPrune();
+    statPersistSoon();
+    renderReportBadge();
+  }
+  statSession.lastTick = Date.now();
+}
+
+function statTick() {
+  if (!state.playing || !statSession.key) {
+    statSession.lastTick = 0;
+    return;
+  }
+  const now = Date.now();
+  if (!statSession.lastTick) { statSession.lastTick = now; return; }
+  let sec = (now - statSession.lastTick) / 1000;
+  statSession.lastTick = now;
+  if (!(sec > 0)) return;
+  if (sec > 60) sec = 60;
+  const stats = state.stats;
+  if (!stats.firstAt) stats.firstAt = now;
+  stats.totalSeconds += sec;
+  const day = statDayKey(now);
+  stats.days[day] = (stats.days[day] || 0) + sec;
+  const hour = new Date(now).getHours();
+  stats.hours[hour] = (stats.hours[hour] || 0) + sec;
+  const t = currentTrack();
+  const rec = t ? statEnsureTrack(statTrackKey(t), t) : stats.tracks[statSession.key];
+  if (rec) rec.seconds += sec;
+  stats.updatedAt = now;
+  statPersistSoon();
+  renderReportBadge();
+}
+
+function statFlush() {
+  if (state.playing && statSession.key) statTick();
+  statSession.lastTick = 0;
+}
+
+function statPeriodText() {
+  if (!state.stats.firstAt) return '还没有播放记录';
+  const d = new Date(state.stats.firstAt);
+  return `自 ${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日开始记录`;
+}
+
+function statStreak() {
+  let n = 0;
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  for (let i = 0; i < 365; i++) {
+    const key = statDayKey(d.getTime());
+    if ((state.stats.days[key] || 0) > 0) n++;
+    else if (i > 0) break;
+    d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
+
+function renderReportBadge() {
+  const el = $('reportBadge');
+  if (el) el.textContent = fmtStatSpan(state.stats.totalSeconds, true);
+}
+
+state.stats = normalizeStats(null);
+
 /* ---------------- 配色 ---------------- */
+function hslToRgbTriple(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)].join(', ');
+}
+
 function applyPalette(t) {
   const p = (t && t.colors) || hashPalette(t ? (t.title || t.name) : 'liuli');
   const a = (p.accent || p) || [265, 78, 66];
@@ -233,6 +418,10 @@ function applyPalette(t) {
   root.setProperty('--accent-2', `hsl(${a2[0]} ${a2[1]}% ${a2[2]}%)`);
   root.setProperty('--accent-glow', `hsla(${a[0]}, ${a[1]}%, ${a[2]}%, .5)`);
   root.setProperty('--accent-soft', `hsla(${a[0]}, ${a[1]}%, ${a[2]}%, .15)`);
+  root.setProperty('--accent-rgb', hslToRgbTriple(a[0], a[1], a[2]));
+  root.setProperty('--accent2-rgb', hslToRgbTriple(a2[0], a2[1], a2[2]));
+  root.setProperty('--accent-h', String(a[0]));
+  root.setProperty('--accent2-h', String(a2[0]));
   const bg = $('bgCover');
   const url = t ? coverURL(t) : '';
   bg.style.backgroundImage = url
@@ -356,6 +545,7 @@ function renderNav() {
     badge.textContent = n ? `${n} 个音源` : '未安装';
     badge.classList.toggle('on', n > 0);
   }
+  renderReportBadge();
 }
 
 function renderPlaylists() {
@@ -452,7 +642,7 @@ function emptyLibraryHTML() {
     <div class="empty-actions">
       <button class="pill-btn primary" data-empty="import">${icon('import')}导入音乐</button>
       <button class="pill-btn" data-empty="folder">${icon('import')}选择文件夹</button>
-      <button class="pill-btn" data-empty="demo">${icon('play')}载入内置音乐（6 首）</button>
+      <button class="pill-btn" data-empty="demo">${icon('play')}载入内置音乐（10 首）</button>
     </div>
   </div>`;
 }
@@ -1948,11 +2138,6 @@ function loadTrack(t, autoplay = true, skipFade = false) {
     const total = t.duration || 0;
     if (t.pos > 3 && (!total || t.pos < total - 4)) pendingSeek = t.pos;
   }
-  if (autoplay && t.file) {
-    t.plays = (t.plays || 0) + 1;
-    t.lastPlayed = Date.now();
-    dbPut('tracks', t).catch(() => {});
-  }
   state.lyrics = t.lrc ? parseLRC(t.lrc) : [];
   state.qIndex = state.queue.indexOf(t.id);
   applyPalette(t);
@@ -2795,18 +2980,23 @@ async function importM3U(file) {
   toast(`已导入「${name}」：匹配 ${unique.length} 首${missing ? `，${missing} 首未在曲库找到` : ''}`, missing > 0);
 }
 
-let demoTask = null;function loadDemo(silent = false, auto = false) {
-  if (state.tracks.some(t => t.builtin)) {
+let demoTask = null;
+function loadDemo(silent = false, auto = false) {
+  const expected = BUILTIN.map(d => `${d.title}.mp3`);
+  const present = new Set(state.tracks.filter(t => t.builtin).map(t => t.name));
+  const missing = expected.filter(n => !present.has(n));
+  if (!missing.length) {
     if (!silent) toast('内置音乐已经在库里了');
     return Promise.resolve();
   }
   if (demoTask) return demoTask;
   demoTask = (async () => {
-    if (!silent) toast('正在载入内置音乐…', false, 0);
+    if (!silent) toast(`正在补齐内置音乐（缺 ${missing.length} 首）…`, false, 0);
     try {
-      const tracks = await buildDemoTracks((i, n, title) => {
+      const all = await buildDemoTracks((i, n, title) => {
         if (!silent) toast(n ? `载入中 ${Math.min(i + 1, n)}/${n} ${title || ''}` : '写入音乐库…', false, 0);
       });
+      const tracks = all.filter(t => missing.includes(t.name));
       // 旧版运行时合成的示例曲目已被内置曲目取代，清掉避免重复
       const oldDemo = state.tracks.filter(t => t.demo && !t.builtin);
       for (const t of oldDemo) await dbDelete('tracks', t.id).catch(() => {});
@@ -2814,9 +3004,10 @@ let demoTask = null;function loadDemo(silent = false, auto = false) {
       await dbBulkPut('tracks', tracks);
       state.tracks = state.tracks.concat(tracks);
       await dbSetSetting('builtinLoaded', true).catch(() => {});
-      if (!state.currentId) applyPalette(tracks[0] || null);
+      await dbSetSetting('builtinVersion', BUILTIN.length).catch(() => {});
+      if (!state.currentId) applyPalette((state.tracks.find(t => t.builtin) || tracks[0]) || null);
       renderAll();
-      if (!silent) toast(`内置音乐已就绪（${tracks.length} 首），点任意一首开始`);
+      if (!silent) toast(`内置音乐已就绪（新增 ${tracks.length} 首，共 ${expected.length} 首），点任意一首开始`);
     } catch (e) {
       console.error(e);
       // 自动载入失败不打扰用户，手动载入时才提示
@@ -3234,6 +3425,381 @@ function openBatchTools() {
   card.querySelector('[data-close]').onclick = close;
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
   renderList();
+}
+
+/* ---------------- 听歌报告 ---------------- */
+function reportLastDays(n) {
+  const out = [];
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  for (let i = n - 1; i >= 0; i--) {
+    const x = new Date(d);
+    x.setDate(d.getDate() - i);
+    const key = statDayKey(x.getTime());
+    out.push({
+      key,
+      value: state.stats.days[key] || 0,
+      label: `${x.getMonth() + 1}/${x.getDate()}`,
+      week: '日一二三四五六'[x.getDay()],
+      today: i === 0
+    });
+  }
+  return out;
+}
+
+function reportTopTracks(limit = 5) {
+  return Object.entries(state.stats.tracks)
+    .filter(([, r]) => (r.plays || 0) > 0 || (r.seconds || 0) > 5)
+    .sort((a, b) => (b[1].plays || 0) - (a[1].plays || 0) || (b[1].seconds || 0) - (a[1].seconds || 0))
+    .slice(0, limit)
+    .map(([key, r]) => {
+      const id = key.startsWith('local:') ? key.slice(6) : '';
+      return { key, ...r, track: id ? trackById(id) : null };
+    });
+}
+
+function reportTopArtists(limit = 5) {
+  const map = new Map();
+  for (const r of Object.values(state.stats.tracks)) {
+    const name = (r.artist || '未知歌手').trim();
+    if (!name) continue;
+    const cur = map.get(name) || { name, plays: 0, seconds: 0 };
+    cur.plays += r.plays || 0;
+    cur.seconds += r.seconds || 0;
+    map.set(name, cur);
+  }
+  return [...map.values()].filter(a => a.plays > 0).sort((a, b) => b.plays - a.plays || b.seconds - a.seconds).slice(0, limit);
+}
+
+function reportHourBuckets() {
+  const defs = [
+    { label: '清晨', hint: '5–9 点', hours: [5, 6, 7, 8] },
+    { label: '白天', hint: '9–17 点', hours: [9, 10, 11, 12, 13, 14, 15, 16] },
+    { label: '傍晚', hint: '17–22 点', hours: [17, 18, 19, 20, 21] },
+    { label: '深夜', hint: '22–5 点', hours: [22, 23, 0, 1, 2, 3, 4] }
+  ];
+  return defs.map(d => {
+    const sec = d.hours.reduce((n, h) => n + (state.stats.hours[h] || 0), 0);
+    return { ...d, sec };
+  });
+}
+
+function reportHeatLevel(sec) {
+  if (sec <= 0) return 0;
+  if (sec < 600) return 1;
+  if (sec < 1800) return 2;
+  if (sec < 3600) return 3;
+  return 4;
+}
+
+function reportHeatHTML() {
+  const days = reportLastDays(35);
+  return days.map(d => {
+    const min = Math.round(d.value / 60);
+    return `<span class="heat l${reportHeatLevel(d.value)}" title="${d.key} · ${min ? `${min} 分钟` : '没有播放'}"></span>`;
+  }).join('');
+}
+
+function reportBarsHTML() {
+  const days = reportLastDays(7);
+  const max = Math.max(60, ...days.map(d => d.value));
+  return days.map(d => {
+    const pct = Math.max(d.value > 0 ? 4 : 0, (d.value / max) * 100);
+    const mins = Math.round(d.value / 60);
+    return `<div class="report-bar${d.today ? ' today' : ''}" title="${d.key} · ${mins} 分钟">
+      <span class="bar-v">${mins >= 60 ? `${Math.floor(mins / 60)}h` : (mins || '')}</span>
+      <i style="height:${pct.toFixed(1)}%"></i>
+      <em>${d.today ? '今天' : `周${d.week}`}</em>
+      <small>${d.label}</small>
+    </div>`;
+  }).join('');
+}
+
+function reportTrackRow(r, i) {
+  const t = r.track;
+  const url = t ? coverURL(t) : (typeof r.cover === 'string' ? r.cover : '');
+  const cover = url ? `<img src="${url}" alt="" loading="lazy">` : `<span>${esc((r.title || '?').slice(0, 1))}</span>`;
+  return `<div class="report-rank">
+    <div class="report-rank-num">${i + 1}</div>
+    <div class="report-rank-cover">${cover}</div>
+    <div class="report-rank-main"><strong>${esc(r.title || '未命名')}</strong><em>${esc(r.artist || '未知歌手')}${r.remote ? ' · 在线' : ''}</em></div>
+    <div class="report-rank-meta"><b>${r.plays || 0}</b> 次<small>${fmtStatSpan(r.seconds || 0)}</small></div>
+  </div>`;
+}
+
+function reportArtistRow(a, i) {
+  return `<div class="report-rank artist">
+    <div class="report-rank-num">${i + 1}</div>
+    <div class="report-rank-main"><strong>${esc(a.name)}</strong><em>累计 ${fmtStatSpan(a.seconds || 0)}</em></div>
+    <div class="report-rank-meta"><b>${a.plays || 0}</b> 次</div>
+  </div>`;
+}
+
+function openListeningReport() {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  state.reportOpen = true;
+  const stats = state.stats;
+  const totalPlays = Object.values(stats.tracks).reduce((n, r) => n + (r.plays || 0), 0);
+  const topTracks = reportTopTracks(5);
+  const topArtists = reportTopArtists(5);
+  const buckets = reportHourBuckets();
+  const bucketMax = Math.max(1, ...buckets.map(b => b.sec));
+  const dayList = reportLastDays(35);
+  const activeDays = dayList.filter(d => d.value > 0).length;
+  const todaySec = dayList[dayList.length - 1].value;
+  card.className = 'modal-card report-card';
+  card.innerHTML = `
+    <div class="report-head">
+      <div>
+        <h3>听歌报告</h3>
+        <p class="report-sub">${statPeriodText()} · 只保存在本机</p>
+      </div>
+      <button class="icon-btn" data-report-close aria-label="关闭">${icon('close')}</button>
+    </div>
+    <div class="report-hero">
+      <span>累计聆听</span>
+      <strong>${fmtStatSpan(stats.totalSeconds)}</strong>
+      <div class="report-hero-foot">
+        <span>${todaySec > 0 ? `今天已听 ${fmtStatSpan(todaySec)}` : '今天还没有开始听'}</span>
+        <span>${activeDays ? `近 5 周有 ${activeDays} 天在听` : '播放后自动记录'}</span>
+      </div>
+    </div>
+    <div class="report-metrics">
+      <div><b>${totalPlays}</b><span>播放次数</span></div>
+      <div><b>${state.tracks.length}</b><span>曲库曲目</span></div>
+      <div><b>${state.tracks.filter(t => t.fav).length}</b><span>我的喜欢</span></div>
+      <div><b>${statStreak()}</b><span>连续天数</span></div>
+    </div>
+    <section class="report-section">
+      <div class="report-section-head"><strong>近 7 天</strong><span>每天的真实播放时长</span></div>
+      <div class="report-bars">${reportBarsHTML()}</div>
+    </section>
+    <section class="report-section">
+      <div class="report-section-head"><strong>最近 5 周</strong><span>颜色越亮，听得越久</span></div>
+      <div class="report-heat">${reportHeatHTML()}</div>
+      <div class="report-heat-legend"><span>少</span><i class="heat l1"></i><i class="heat l2"></i><i class="heat l3"></i><i class="heat l4"></i><span>多</span></div>
+    </section>
+    <div class="report-cols">
+      <section class="report-section">
+        <div class="report-section-head"><strong>最常播放</strong><span>TOP 5</span></div>
+        <div class="report-ranks">${topTracks.length ? topTracks.map(reportTrackRow).join('') : '<div class="report-empty">还没有播放记录<br>点一首歌，统计就开始</div>'}</div>
+      </section>
+      <section class="report-section">
+        <div class="report-section-head"><strong>最常听的歌手</strong><span>TOP 5</span></div>
+        <div class="report-ranks">${topArtists.length ? topArtists.map(reportArtistRow).join('') : '<div class="report-empty">还没有足够的歌手数据</div>'}</div>
+      </section>
+    </div>
+    <section class="report-section">
+      <div class="report-section-head"><strong>你都什么时候听</strong><span>按一天 24 小时汇总</span></div>
+      <div class="report-hours">${buckets.map(b => `
+        <div class="report-hour">
+          <span>${b.label}<small>${b.hint}</small></span>
+          <i><b style="width:${Math.max(b.sec > 0 ? 3 : 0, (b.sec / bucketMax) * 100).toFixed(1)}%"></b></i>
+          <em>${b.sec >= 60 ? fmtStatSpan(b.sec) : (b.sec > 0 ? '<1 分钟' : '—')}</em>
+        </div>`).join('')}</div>
+    </section>
+    <div class="report-actions">
+      <button class="btn" data-report-reset>清空统计</button>
+      <button class="btn" data-report-close>关闭</button>
+      <button class="btn primary" data-report-share>${icon('export')}生成分享卡片</button>
+    </div>
+    <p class="report-note">统计只覆盖本机与已安装音源的播放；清空统计不会删除曲库、歌单或音频文件。</p>`;
+  card.scrollTop = 0;
+
+  const close = () => {
+    state.reportOpen = false;
+    $('modal').hidden = true;
+    $('modal').onclick = null;
+    card.className = 'modal-card';
+  };
+  card.querySelectorAll('[data-report-close]').forEach(b => { b.onclick = close; });
+  card.querySelector('[data-report-reset]').onclick = async () => {
+    const ok = await confirmModal('清空听歌统计？', '累计时长、每日记录、歌曲与歌手排名都会归零；曲库、收藏和歌单不受影响。');
+    if (!ok) return;
+    state.stats = emptyStats();
+    state.stats.updatedAt = Date.now();
+    await dbSetSetting(STATS_KEY, state.stats).catch(() => {});
+    close();
+    renderNav();
+    toast('听歌统计已清空');
+  };
+  card.querySelector('[data-report-share]').onclick = async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await downloadReportCard();
+    } catch (err) {
+      toast(`分享卡片生成失败：${err.message || '未知错误'}`, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+}
+
+async function downloadReportCard() {
+  const stats = state.stats;
+  if (!stats.totalSeconds && !Object.values(stats.tracks).some(r => r.plays)) {
+    toast('先播放几首歌，再来生成分享卡片', true);
+    return;
+  }
+  const top = reportTopTracks(3);
+  const days = reportLastDays(7);
+  const maxDay = Math.max(60, ...days.map(d => d.value));
+  const totalPlays = Object.values(stats.tracks).reduce((n, r) => n + (r.plays || 0), 0);
+  const coverImgs = await Promise.all(top.map(r => {
+    const u = r.track ? coverURL(r.track) : (typeof r.cover === 'string' ? r.cover : '');
+    return u ? loadCanvasImage(u) : Promise.resolve(null);
+  }));
+  const W = 1080, H = 1440;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const [h1, s1, l1] = palette;
+  const h2 = (h1 + 42) % 360;
+
+  ctx.fillStyle = '#0a0c12';
+  ctx.fillRect(0, 0, W, H);
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, `hsla(${h1}, ${s1}%, ${Math.max(26, l1 - 12)}%, .82)`);
+  bg.addColorStop(0.55, '#0b0d14');
+  bg.addColorStop(1, `hsla(${h2}, ${s2safe(s1)}%, ${Math.max(22, l1 - 20)}%, .75)`);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const glow = (x, y, r, color, alpha) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `hsla(${color}, 100%, 70%, ${alpha})`);
+    g.addColorStop(1, 'transparent');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  };
+  glow(180, 140, 460, h1, 0.5);
+  glow(930, 520, 520, h2, 0.34);
+  glow(240, 1260, 380, h2, 0.25);
+
+  // 玻璃卡片
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,.16)';
+  ctx.lineWidth = 2;
+  ctx.fillStyle = 'rgba(255,255,255,.055)';
+  ctx.beginPath();
+  roundRect(ctx, 74, 86, 932, 1320, 44);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(255,255,255,.55)';
+  ctx.font = '500 30px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText('LIULI MUSIC · 听歌报告', 128, 178);
+  ctx.fillStyle = '#fff';
+  ctx.font = '700 76px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText('我的聆听切片', 128, 290);
+
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  ctx.font = '400 28px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText(statPeriodText(), 128, 342);
+
+  const totalText = fmtStatSpan(stats.totalSeconds);
+  ctx.fillStyle = `hsl(${h1} 90% 82%)`;
+  ctx.font = '700 108px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText(totalText, 128, 500);
+  ctx.fillStyle = 'rgba(255,255,255,.62)';
+  ctx.font = '400 30px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText(`累计播放 ${totalPlays} 次 · 连续 ${statStreak()} 天`, 132, 552);
+
+  // 近 7 天柱状图
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  ctx.font = '500 24px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText('近 7 天', 128, 650);
+  const baseY = 930, chartH = 210, barW = 62, gap = (932 - 96 - barW * 7) / 6;
+  days.forEach((d, i) => {
+    const x = 128 + i * (barW + gap);
+    const h = Math.max(d.value > 0 ? 8 : 2, (d.value / maxDay) * chartH);
+    const grad = ctx.createLinearGradient(0, baseY - h, 0, baseY);
+    grad.addColorStop(0, `hsl(${h1} 90% 76%)`);
+    grad.addColorStop(1, `hsla(${h2}, 85%, 60%, .5)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    roundRect(ctx, x, baseY - h, barW, h, 18);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
+    ctx.font = '400 22px "Segoe UI","Microsoft YaHei",sans-serif';
+    const m = Math.round(d.value / 60);
+    ctx.fillText(m ? `${m}m` : '', x + 2, baseY - h - 16);
+    ctx.fillStyle = 'rgba(255,255,255,.45)';
+    ctx.fillText(d.today ? '今天' : `周${d.week}`, x + 2, baseY + 34);
+  });
+
+  // Top 3
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  ctx.font = '500 24px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText('最常播放', 128, 1030);
+  top.forEach((r, i) => {
+    const y = 1080 + i * 76;
+    ctx.fillStyle = `hsla(${h1}, 80%, 74%, ${1 - i * 0.22})`;
+    ctx.font = '700 32px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.fillText(String(i + 1), 128, y + 42);
+    ctx.save();
+    ctx.beginPath();
+    roundRect(ctx, 168, y + 4, 64, 64, 14);
+    if (coverImgs[i]) ctx.drawImage(coverImgs[i], 168, y + 4, 64, 64);
+    else {
+      const cg = ctx.createLinearGradient(168, y, 232, y + 64);
+      cg.addColorStop(0, `hsla(${h1}, 70%, 58%, .8)`);
+      cg.addColorStop(1, `hsla(${h2}, 70%, 52%, .45)`);
+      ctx.fillStyle = cg;
+      ctx.fill();
+    }
+    ctx.clip();
+    ctx.restore();
+    ctx.fillStyle = '#fff';
+    ctx.font = '600 30px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.fillText(fitCanvasText(ctx, r.title || '未命名', 468), 252, y + 38);
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.font = '400 22px "Segoe UI","Microsoft YaHei",sans-serif';
+    ctx.fillText(fitCanvasText(ctx, `${r.artist || '未知歌手'} · ${r.plays || 0} 次`, 360), 252, y + 68);
+  });
+
+  ctx.fillStyle = 'rgba(255,255,255,.38)';
+  ctx.font = '400 21px "Segoe UI","Microsoft YaHei",sans-serif';
+  ctx.fillText('琉璃音乐 · LIQUID MUSIC', 128, 1376);
+  ctx.textAlign = 'right';
+  ctx.fillText(new Date().toLocaleDateString('zh-CN'), 932, 1376);
+  ctx.textAlign = 'left';
+
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('无法导出图片');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `liuli-听歌报告-${new Date().toISOString().slice(0, 10)}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('分享卡片已生成，在下载目录里');
+}
+
+function s2safe(s) { return clamp(s, 40, 92); }
+
+function fitCanvasText(ctx, text, maxWidth) {
+  let s = String(text || '');
+  if (ctx.measureText(s).width <= maxWidth) return s;
+  while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
+  return s + '…';
+}
+
+function loadCanvasImage(src) {
+  return new Promise(resolve => {
+    if (!src) return resolve(null);
+    const img = new Image();
+    if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
 }
 
 /* ---------------- 曲库备份 / 恢复 ---------------- */
@@ -3820,6 +4386,7 @@ function bindEvents() {
   if ($('btnWatchFolder')) $('btnWatchFolder').onclick = chooseWatchFolder;
   $('btnBatchTools').onclick = openBatchTools;
   $('btnBackup').onclick = openBackupModal;
+  $('btnReport').onclick = openListeningReport;
   $('btnLan').onclick = openLanModal;
   $('relinkInput').onchange = async e => {
     const files = [...e.target.files];
@@ -4123,14 +4690,19 @@ function bindEvents() {
   };
 
   // 音频事件（本地元素与在线流元素共用同一套处理）
-  const onPlay = () => {
+  const onPlay = el => {
     state.playing = true;
     setPlayIcons();
     markPlaying();
     pushLyricsState(true);
+    if (el === player()) statOnPlay();
   };
-  const onPause = () => { state.playing = false; setPlayIcons(); markPlaying(); pushLyricsState(true); rememberPosition(); };
-  const onEnded = () => {
+  const onPause = el => {
+    if (el === player()) statFlush();
+    state.playing = false; setPlayIcons(); markPlaying(); pushLyricsState(true); rememberPosition();
+  };
+  const onEnded = el => {
+    if (el === player()) statFlush();
     const t = currentTrack();
     if (t && t.file) { t.pos = 0; dbPut('tracks', t).catch(() => {}); }
     if (state.sleepTrackEnd) {
@@ -4152,17 +4724,20 @@ function bindEvents() {
     step(1, true);
   };
   [audio, streamAudio].forEach(el => {
-    el.addEventListener('play', onPlay);
-    el.addEventListener('pause', onPause);
-    el.addEventListener('ended', onEnded);
+    el.addEventListener('play', () => onPlay(el));
+    el.addEventListener('pause', () => onPause(el));
+    el.addEventListener('ended', () => onEnded(el));
     el.addEventListener('error', () => {
       if (!el.src) return;
       toast(remoteMode === (el === streamAudio) ? '这个在线音源连不上，换个音源或稍后再试' : '这个文件读不出来，可能已被移动或格式不支持', true);
     });
   });
+  setInterval(statTick, STATS_TICK_MS);
 
-  window.addEventListener('pagehide', rememberPosition);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) rememberPosition(); });
+  window.addEventListener('pagehide', () => { statFlush(); rememberPosition(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { statFlush(); rememberPosition(); }
+  });
   audio.addEventListener('loadedmetadata', () => {
     const t = currentTrack();
     if (t && (!t.duration || Math.abs(t.duration - audio.duration) > 1) && isFinite(audio.duration)) {
@@ -4333,6 +4908,7 @@ async function boot() {
     if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
+    if (settings[STATS_KEY]) state.stats = normalizeStats(settings[STATS_KEY]);
   } catch (e) {
     console.error(e);
   }
@@ -4354,8 +4930,10 @@ async function boot() {
   }
 
   // 首次启动（或库里只有旧版合成示例）自动放入内置音乐。
-  // 不 await：先让界面出来，音频加载完再刷新一次列表。
-  if (!savedSettings.builtinLoaded && state.tracks.every(t => t.demo)) {
+  // 升级后只补新增的曲目，不重复添加用户已经有的内置曲目。
+  const builtinVersion = Number(savedSettings.builtinVersion) || 0;
+  const hasBuiltin = state.tracks.some(t => t.builtin);
+  if ((!savedSettings.builtinLoaded && state.tracks.every(t => t.demo)) || (hasBuiltin && builtinVersion < BUILTIN.length)) {
     loadDemo(true, true);
   }
 
@@ -4434,6 +5012,7 @@ async function boot() {
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     PLUGIN_MARKET, installMarketPlugin, installPluginFromUrl, fetchPluginText,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
+    openListeningReport, statTick, statFlush, downloadReportCard,
     streamAudio, audio,
     probeRemote: url => {
       const t = {
@@ -4457,6 +5036,9 @@ async function boot() {
 /* 关闭 / 页面隐藏时保存状态 */
 window.addEventListener('beforeunload', () => {
   try {
+    statFlush();
+    state.stats.updatedAt = Date.now();
+    dbSetSetting(STATS_KEY, state.stats).catch(() => {});
     dbSetSetting('lastId', state.currentId || '').catch(() => {});
     dbSetSetting('volume', state.volume).catch(() => {});
     if (lyricsChan) lyricsChan.postMessage({ type: 'closed' });

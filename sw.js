@@ -2,7 +2,7 @@
  * 策略：网络优先，失败回落缓存 —— 本地服务在时永远拿最新文件，断网/服务停掉时还能打开壳。
  * 不做跨域缓存（在线音源插件自己处理请求）。
  */
-const CACHE = 'liuli-shell-v12';
+const CACHE = 'liuli-shell-v13';
 
 const CORE = [
   './',
@@ -25,18 +25,30 @@ const CORE = [
   './assets/covers/sea-cover.jpg',
   './assets/covers/morning-cover.jpg',
   './assets/covers/stardust-cover.jpg',
+  './assets/covers/alley-cover.jpg',
+  './assets/covers/tide-cover.jpg',
+  './assets/covers/neon-cover.jpg',
+  './assets/covers/pine-cover.jpg',
   './assets/audio/liuli-night.mp3',
   './assets/audio/liuli-rain.mp3',
   './assets/audio/liuli-flight.mp3',
   './assets/audio/liuli-sea.mp3',
   './assets/audio/liuli-morning.mp3',
   './assets/audio/liuli-stardust.mp3',
+  './assets/audio/liuli-alley.mp3',
+  './assets/audio/liuli-tide.mp3',
+  './assets/audio/liuli-neon.mp3',
+  './assets/audio/liuli-pine.mp3',
   './assets/audio/liuli-night.lrc',
   './assets/audio/liuli-rain.lrc',
   './assets/audio/liuli-flight.lrc',
   './assets/audio/liuli-sea.lrc',
   './assets/audio/liuli-morning.lrc',
-  './assets/audio/liuli-stardust.lrc'
+  './assets/audio/liuli-stardust.lrc',
+  './assets/audio/liuli-alley.lrc',
+  './assets/audio/liuli-tide.lrc',
+  './assets/audio/liuli-neon.lrc',
+  './assets/audio/liuli-pine.lrc'
 ];
 
 self.addEventListener('install', event => {

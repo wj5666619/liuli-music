@@ -1,6 +1,6 @@
 /* ============================================================
  * 琉璃音乐 · demo.js
- * 内置原创曲目：六首程序合成的器乐（无第三方录音/采样），
+ * 内置原创曲目：十首程序合成的器乐（无第三方录音/采样），
  * 随应用一起分发，首次打开自动入库，也可手动“载入内置音乐”。
  * ============================================================ */
 
@@ -37,6 +37,26 @@ export const BUILTIN = [
     file: 'liuli-stardust', title: '星尘回声', album: '内置 · 星尘章',
     mood: '氛围 / 星尘', cover: 'assets/covers/stardust-cover.jpg',
     colors: { accent: [280, 55, 50], accent2: [315, 60, 60] }
+  },
+  {
+    file: 'liuli-alley', title: '雨巷来信', album: '内置 · 雨巷章',
+    mood: 'Lo-fi / 雨巷', cover: 'assets/covers/alley-cover.jpg',
+    colors: { accent: [174, 48, 55], accent2: [196, 52, 62] }
+  },
+  {
+    file: 'liuli-tide', title: '潮汐明信片', album: '内置 · 潮汐章',
+    mood: 'Chill / 潮汐', cover: 'assets/covers/tide-cover.jpg',
+    colors: { accent: [198, 62, 58], accent2: [176, 58, 64] }
+  },
+  {
+    file: 'liuli-neon', title: '霓虹走廊', album: '内置 · 霓虹章',
+    mood: 'Synthwave / 城市夜', cover: 'assets/covers/neon-cover.jpg',
+    colors: { accent: [290, 65, 56], accent2: [210, 75, 62] }
+  },
+  {
+    file: 'liuli-pine', title: '松间风', album: '内置 · 山野章',
+    mood: 'Ambient / 山野', cover: 'assets/covers/pine-cover.jpg',
+    colors: { accent: [138, 35, 48], accent2: [160, 38, 56] }
   }
 ];
 

@@ -390,6 +390,103 @@ function trackStardust() {
   return [pad, piano, boom, shimmer];
 }
 
+function trackAlley() {
+  const rh = makeBus(), drums = makeBus(), bass = makeBus(), bed = makeBus(), air = makeBus();
+  const chords = [[45, 49, 52, 56], [41, 45, 48, 52], [38, 41, 45, 48], [43, 46, 50, 53]];
+  const roots = [33, 29, 26, 31];
+  const beat = 60 / 68;
+  for (let bar = 0; bar < 6; bar++) {
+    const c = chords[bar % 4], t = bar * 8;
+    addPad(rh, c, t, 7.5, 0.011);
+    c.forEach((n, i) => addRhodes(rh, n + 12, t + 0.35 + i * 0.62, 0.010, (i - 1.5) / 3));
+    addBass(bass, roots[bar % 4], t, beat * 7, 0.022);
+    for (let b = 0; b < 8; b++) {
+      const bt = t + b * beat;
+      if (b % 4 === 0) addKick(drums, bt, 0.023);
+      if (b % 4 === 2) addSnare(drums, bt, 0.013, true);
+      if (b % 2 === 1) addHat(drums, bt, 0.0055);
+    }
+    if (bar % 2 === 0) addRhodes(air, c[3] + 12, t + 3.1, 0.007, 0.35);
+    if (bar % 3 === 1) addBell(air, c[2] + 12, t + 5.2, 0.004, -0.3);
+  }
+  addVinyl(bed, 0.0035);
+  addNoiseBed(bed, 0.0015, 0.12);
+  lowpass(rh, 3600); lowpass(drums, 5600);
+  reverb(rh, 0.18); reverb(air, 0.22);
+  return [rh, drums, bass, bed, air];
+}
+
+function trackTide() {
+  const pad = makeBus(), bell = makeBus(), drums = makeBus(), bass = makeBus(), bed = makeBus();
+  const chords = [[38, 43, 47, 50], [36, 40, 43, 47], [45, 48, 52, 55], [41, 45, 48, 52]];
+  const beat = 60 / 74;
+  for (let bar = 0; bar < 6; bar++) {
+    const c = chords[bar % 4], t = bar * 8;
+    addPad(pad, c, t, 8.2, 0.013);
+    addBass(bass, c[0] - 12, t, 7.6, 0.02);
+    [0, 1, 2].forEach(i => addBell(bell, c[(i + bar) % 4] + 12, t + 1.5 + i * 2.1, 0.0055, [-0.35, 0.1, 0.4][i]));
+    for (let b = 0; b < 4; b++) {
+      const bt = t + b * beat * 2;
+      if (b % 2 === 0) addKick(drums, bt, 0.022);
+      if (b === 1) addSnare(drums, bt, 0.012, true);
+    }
+  }
+  const melody = [[2, 67, 2.2, 0.2], [6, 71, 1.6, -0.2], [12, 72, 2.4, 0.15], [18, 67, 1.8, -0.25], [24, 74, 2.6, 0.2], [31, 71, 2.0, -0.1], [38, 67, 2.4, 0.25]];
+  melody.forEach(([t, n, d, p]) => addVoice(bell, midi(n), t, d, 0.0038, p, { type: 'triangle', attack: 0.5, release: 1.2, vibrato: 0.004 }));
+  addNoiseBed(bed, 0.0035, 0.08);
+  lowpass(pad, 2800); lowpass(bell, 6200);
+  reverb(pad, 0.2); reverb(bell, 0.3);
+  return [pad, bell, drums, bass, bed];
+}
+
+function trackNeon() {
+  const pad = makeBus(), arp = makeBus(), drums = makeBus(), bass = makeBus(), lead = makeBus();
+  const chords = [[45, 48, 52], [41, 45, 48], [48, 52, 55], [43, 47, 50]];
+  const beat = 60 / 104;
+  for (let bar = 0; bar < 12; bar++) {
+    const c = chords[bar % 4], t = bar * 4;
+    addPad(pad, c, t, 4.4, 0.012, { type: 'saw', attack: 0.6, release: 1.1 });
+    addBass(bass, c[0] - 12, t, beat * 3.6, 0.026);
+    for (let s = 0; s < 16; s++) {
+      const n = c[s % 3] + 12 + (s % 8 === 7 ? 12 : 0);
+      addPluck(arp, n, t + s * beat / 4, 0.008, s % 2 ? 0.32 : -0.32, { len: 0.12 });
+    }
+    for (let b = 0; b < 4; b++) {
+      addKick(drums, t + b * beat, 0.038);
+      if (b === 2) addSnare(drums, t + b * beat, 0.021);
+      addHat(drums, t + b * beat + beat / 2, 0.008);
+    }
+    if (bar % 4 === 2) {
+      addVoice(lead, midi(c[2] + 12), t + 0.9, 2.2, 0.009, 0.15, { type: 'triangle', attack: 0.25, release: 0.8, vibrato: 0.005 });
+    }
+  }
+  lowpass(pad, 2300); lowpass(arp, 5200); lowpass(lead, 5000);
+  reverb(pad, 0.15); reverb(arp, 0.1); reverb(lead, 0.18);
+  return [pad, arp, drums, bass, lead];
+}
+
+function trackPine() {
+  const pad = makeBus(), bell = makeBus(), wind = makeBus(), bass = makeBus();
+  const chords = [[43, 47, 50, 54], [40, 44, 47, 52], [36, 40, 43, 47], [38, 42, 45, 49]];
+  chords.forEach((c, k) => {
+    const t = k * 12;
+    addPad(pad, c, t, 12.6, 0.017, { type: 'triangle' });
+    addBass(bass, c[0] - 12, t, 11.5, 0.014);
+  });
+  const motif = [
+    [1.0, 74], [3.4, 79], [5.8, 74], [9.0, 71], [12.0, 74], [14.4, 78], [17.6, 74], [21.0, 71],
+    [24.0, 74], [26.8, 81], [29.4, 78], [33.0, 74], [36.0, 71], [38.2, 74], [41.4, 69], [44.0, 74]
+  ];
+  motif.forEach(([t, n], i) => {
+    addBell(bell, n, t, i % 3 === 0 ? 0.0055 : 0.0038, ((i % 5) - 2) / 4);
+  });
+  addNoiseBed(wind, 0.004, 0.05);
+  addVinyl(wind, 0.0015);
+  lowpass(pad, 2100); lowpass(bell, 5600); lowpass(wind, 1200);
+  reverb(pad, 0.24); reverb(bell, 0.34);
+  return [pad, bell, wind, bass];
+}
+
 tracks.push({
   file: 'liuli-night', title: '琉璃夜色', artist: 'Liuli Studio', album: '内置 · 夜色章',
   cover: 'assets/covers/night-cover.jpg', colors: { accent: [264, 62, 58], accent2: [292, 70, 62] },
@@ -449,6 +546,46 @@ tracks.push({
     [39.0, '宇宙很大，而此刻很小'], [44.0, '小到刚好装下一首歌']
   ],
   render: trackStardust
+});
+tracks.push({
+  file: 'liuli-alley', title: '雨巷来信', artist: 'Liuli Studio', album: '内置 · 雨巷章',
+  cover: 'assets/covers/alley-cover.jpg', colors: { accent: [174, 48, 55], accent2: [196, 52, 62] },
+  lyrics: [
+    [1.0, '雨把窄巷洗成一条发亮的线'], [5.8, '脚步声在玻璃上轻轻回弹'], [10.4, '有人把伞收好，靠在旧墙边'],
+    [15.2, '信纸被风翻到没有写完的那页'], [20.4, '青苔和霓虹一起亮起来'], [25.6, '我把心事折成很小的方块'],
+    [31.0, '投进巷口那只沉默的邮筒'], [36.4, '雨还在下，回信应该不远'], [42.0, '再等一会儿，灯就亮了']
+  ],
+  render: trackAlley
+});
+tracks.push({
+  file: 'liuli-tide', title: '潮汐明信片', artist: 'Liuli Studio', album: '内置 · 潮汐章',
+  cover: 'assets/covers/tide-cover.jpg', colors: { accent: [198, 62, 58], accent2: [176, 58, 64] },
+  lyrics: [
+    [1.2, '海水把一层光推到脚边'], [6.0, '像一张没有署名的明信片'], [10.8, '背面写着：今天风很轻'],
+    [15.6, '浪花在礁石上练习呼吸'], [20.8, '远处的船把黄昏拖得很长'], [26.0, '我把鞋提在手里，慢慢走'],
+    [31.4, '潮水退去，留下细小的金'], [36.8, '有些告别，其实会再回来'], [42.0, '等下一次潮汐，把信寄出']
+  ],
+  render: trackTide
+});
+tracks.push({
+  file: 'liuli-neon', title: '霓虹走廊', artist: 'Liuli Studio', album: '内置 · 霓虹章',
+  cover: 'assets/covers/neon-cover.jpg', colors: { accent: [290, 65, 56], accent2: [210, 75, 62] },
+  lyrics: [
+    [1.0, '走廊尽头有一条不肯睡的灯'], [5.2, '紫色和蓝色在玻璃上换班'], [9.6, '电梯门开了又合，没有人出来'],
+    [13.8, '我把影子留在自动售货机旁'], [18.4, '城市的心跳从地板下传来'], [23.0, '每一步都踩在细碎的电光'],
+    [27.8, '拐角之后，是另一段霓虹'], [33.0, '别回头，夜还很长'], [38.6, '灯会一直亮到明早'], [43.0, '我们也是']
+  ],
+  render: trackNeon
+});
+tracks.push({
+  file: 'liuli-pine', title: '松间风', artist: 'Liuli Studio', album: '内置 · 山野章',
+  cover: 'assets/covers/pine-cover.jpg', colors: { accent: [138, 35, 48], accent2: [160, 38, 56] },
+  lyrics: [
+    [2.4, '风从松针之间侧身走过'], [8.0, '带起一点树脂和晨雾的味道'], [14.0, '山谷还没有完全醒'],
+    [19.6, '远处的钟声被树叶轻轻接住'], [25.0, '我坐在石阶上，听见光落下来'], [30.6, '很慢，很轻，像一场没有结束的呼吸'],
+    [36.2, '松间风不问来处'], [41.4, '只把今天吹得更长一点']
+  ],
+  render: trackPine
 });
 
 /* ---------------- 输出 ---------------- */

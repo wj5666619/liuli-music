@@ -1,7 +1,7 @@
 {
   "name": "琉璃音乐 · Liquid Music",
   "short_name": "琉璃音乐",
-  "description": "本地优先的全平台音乐播放器：封面取色毛玻璃、滚动歌词、频谱可视化。",
+  "description": "本地优先的全平台音乐播放器：封面取色毛玻璃、滚动歌词、频谱、听歌报告与分享卡片。",
   "lang": "zh-CN",
   "start_url": "./index.html",
   "scope": "./",
