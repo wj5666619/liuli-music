@@ -70,6 +70,9 @@
     </div>
 
     <nav class="nav">
+      <button class="nav-item" data-view="home">
+        <svg class="ic"><use href="#i-style"/></svg><span>发现</span><em>每日</em>
+      </button>
       <button class="nav-item" data-view="library">
         <svg class="ic"><use href="#i-disc"/></svg><span>音乐库</span><em id="cntLibrary">0</em>
       </button>
@@ -100,37 +103,40 @@
     <div class="pl-list" id="plList"></div>
 
     <div class="side-foot">
-      <button class="side-link" id="btnPlugins">
-        <svg class="ic"><use href="#i-plug"/></svg><span>音源插件</span><em id="pluginBadge">未安装</em>
-      </button>
-      <button class="side-link" id="btnServers">
-        <svg class="ic"><use href="#i-server"/></svg><span>音乐服务器</span><em id="serverBadge">未连接</em>
-      </button>
-      <button class="side-link" id="btnAiApi">
-        <svg class="ic"><use href="#i-plug"/></svg><span>AI 控制接口</span><em id="aiBadge">本地</em>
-      </button>
-      <button class="side-link" id="btnBatchTools">
-        <svg class="ic"><use href="#i-edit"/></svg><span>批量与清理</span><em id="dupBadge">0 重复</em>
-      </button>
-      <button class="side-link" id="btnDownloads">
-        <svg class="ic"><use href="#i-import"/></svg><span>下载队列</span><em id="dlBadge">空闲</em>
-      </button>
-      <button class="side-link" id="btnBackup">
-        <svg class="ic"><use href="#i-export"/></svg><span>备份 / 恢复</span>
-      </button>
-      <button class="side-link" id="btnReport">
-        <svg class="ic"><use href="#i-chart"/></svg><span>听歌报告</span><em id="reportBadge">0 分钟</em>
-      </button>
-      <button class="side-link" id="btnLan">
-        <svg class="ic"><use href="#i-globe"/></svg><span>手机 / 局域网</span>
-      </button>
+      <div class="tool-grid">
+        <button class="side-link tool-tile" id="btnPlugins" title="音源插件">
+          <svg class="ic"><use href="#i-plug"/></svg><span>音源</span><em id="pluginBadge">未安装</em>
+        </button>
+        <button class="side-link tool-tile" id="btnServers" title="音乐服务器">
+          <svg class="ic"><use href="#i-server"/></svg><span>服务器</span><em id="serverBadge">未连接</em>
+        </button>
+        <button class="side-link tool-tile" id="btnAiApi" title="AI 控制接口">
+          <svg class="ic"><use href="#i-plug"/></svg><span>AI</span><em id="aiBadge">本地</em>
+        </button>
+        <button class="side-link tool-tile" id="btnDownloads" title="下载队列">
+          <svg class="ic"><use href="#i-import"/></svg><span>下载</span><em id="dlBadge">空闲</em>
+        </button>
+        <button class="side-link tool-tile" id="btnBatchTools" title="批量与清理">
+          <svg class="ic"><use href="#i-edit"/></svg><span>批量</span><em id="dupBadge">0 重复</em>
+        </button>
+        <button class="side-link tool-tile" id="btnBackup" title="备份 / 恢复">
+          <svg class="ic"><use href="#i-export"/></svg><span>备份</span>
+        </button>
+        <button class="side-link tool-tile" id="btnReport" title="听歌报告">
+          <svg class="ic"><use href="#i-chart"/></svg><span>报告</span><em id="reportBadge">0 分钟</em>
+        </button>
+        <button class="side-link tool-tile" id="btnLan" title="手机 / 局域网">
+          <svg class="ic"><use href="#i-globe"/></svg><span>局域网</span>
+        </button>
+      </div>
       <button class="import-btn" id="btnImport">
         <svg class="ic"><use href="#i-import"/></svg><span>导入音乐</span>
       </button>
-      <button class="import-folder" id="btnImportFolder">或选择整个文件夹</button>
-      <button class="import-folder" id="btnWatchFolder" title="选一个文件夹，新增音频自动入库">监听文件夹</button>
-      <button class="import-folder" id="btnImportM3U">导入 M3U 歌单</button>
-      <div class="side-tip">音频、整个文件夹或 M3U 歌单都可拖入，自动读取封面与 ID3 标签</div>
+      <div class="side-mini-actions">
+        <button id="btnImportFolder" title="选择整个文件夹导入"><svg class="ic"><use href="#i-import"/></svg><span>文件夹</span></button>
+        <button id="btnWatchFolder" title="监听文件夹，新增音频自动入库"><svg class="ic"><use href="#i-refresh"/></svg><span>监听</span></button>
+        <button id="btnImportM3U" title="导入 M3U 歌单"><svg class="ic"><use href="#i-queue"/></svg><span>M3U</span></button>
+      </div>
     </div>
   </aside>
 
@@ -208,6 +214,7 @@
   </div>
 
   <nav class="tabbar" id="tabbar">
+    <button data-view="home"><svg class="ic"><use href="#i-style"/></svg><span>发现</span></button>
     <button data-view="library"><svg class="ic"><use href="#i-disc"/></svg><span>音乐库</span></button>
     <button data-view="browse"><svg class="ic"><use href="#i-grid"/></svg><span>浏览</span></button>
     <button data-view="favorites"><svg class="ic"><use href="#i-heart"/></svg><span>喜欢</span></button>
@@ -325,3 +332,4 @@
 <script type="module" src="assets/js/app.js"></script>
 </body>
 </html>
+

@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.9.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.9.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.9.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.9.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.10.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.10.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -27,6 +27,9 @@
 | 断点续播 / 视图滚动记忆 / 行内进度 | MusicPlayer2 / foobar2000 | 每首单独记录进度，封面底部显示已听比例；重开应用自动落回上次位置，切换视图保留滚动位置 |
 | 迷你播放器 | AlgerMusicPlayer | 独立紧凑窗口态，一键收起 |
 | 歌单 / 收藏 / 最近 / 搜索 / 排序 | museeks | IndexedDB 持久化，全部本地 |
+| 首页发现 / 每日推荐 | AlgerMusicPlayer / Rufin | 打开应用先看到今日推荐、继续收听、最近添加与常听歌手；推荐按日期种子、收藏、播放次数和最近播放加权，同歌手最多两首，可一键换一批 |
+| 继续收听 | AlgerMusicPlayer / YesPlayMusic | 从每首独立记录的播放位置里挑出未播完的曲目，卡片底部显示进度，点一下从断点接着放 |
+| 歌单封面拼贴 | MusicFree | 侧栏歌单与歌单详情自动取前四首封面拼成 2×2 拼贴，空歌单保留图标占位 |
 | 播放队列 | museeks | 侧边栏独立队列视图：曲目可「下一首播放」、拖动或右键上移/下移调整顺序、移除、清空，与播放列表共用同一份顺序 |
 | M3U 歌单导入 / 导出 | museeks | 导出当前视图为 UTF-8 `.m3u8`；导入按「路径 → 文件名 → 歌手+标题」匹配曲库，保留顺序 |
 | M3U 缺失重定位 | museeks | 歌单内未匹配的曲目会保留为缺失项；选一个文件夹即可按文件名重新接回，不必重导整张歌单 |
@@ -213,6 +216,22 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.10.0 新增：首页发现、每日推荐与歌单拼贴
+
+对照 AlgerMusicPlayer 的每日推荐、Rufin 的可定制 Home 与推荐 mixes、YesPlayMusic 的发现页后，本轮优先补的是“打开就有内容”的发现入口，而不是再加一个设置项。
+
+- **首页「发现」**：默认进入首页，顶部是今日推荐主视觉、曲库统计与播放 / 换一批按钮，下面依次是继续收听、今日推荐、最近添加、常听歌手。空曲库时仍然落到原来的导入引导。
+- **每日推荐**：以日期和“换一批”次数做种子，对收藏、播放次数、最近播放和未听完的曲目加权，再按固定随机序抽取；同一位歌手最多两首，曲库只有一两位歌手时自动补齐。每天首次打开会得到一组新顺序，点「换一批」立即重排。
+- **继续收听**：读取每首本地曲目独立保存的播放位置，只挑出听到 5 秒以上、距结尾还有 5 秒以上的未完成曲目；没有未完成曲目时回退到最近播放。
+- **常听歌手**：按累计播放次数聚合歌手，卡片显示曲目数与播放次数，点进去直接打开歌手详情，不会把“推荐”做成无法继续浏览的死胡同。
+- **歌单拼贴**：侧栏 26px、歌单网格 46px、歌单详情 92px 三档封面拼贴都从歌单前四首曲目取图；少于四首时自动切成 1–3 格，空歌单保留图标，不产生空白格。
+- **侧栏收纳**：把 8 个维护工具收进 4 列小工具架，导入音乐保留主按钮，文件夹 / 监听 / M3U 收成一行次级操作；歌单列表高度从被挤到几十像素恢复到能显示 3–4 个歌单，窄屏抽屉同样适用。
+- **搜索与排序衔接**：在首页直接搜索或改排序时自动切回音乐库，不会出现“搜了但首页不显示结果”的空状态；清空搜索后仍留在音乐库。
+
+![首页发现](docs/preview-home.png)
+
+![歌单拼贴](docs/preview-playlists.png)
 
 ## 0.8.1 新增：一行插件导入聚合音源
 
@@ -475,12 +494,15 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 均衡器（8 段 BiquadFilter + 预设）
 - [x] 专辑 / 歌手 / 文件夹浏览、批量标签、重复清理、M3U 重定位、曲库备份、切歌淡入淡出
 - [x] 播放统计与听歌报告（累计时长、7 天柱状图、5 周热力图、Top 歌曲 / 歌手、时段分布、分享卡片）
+- [x] 首页发现 / 每日推荐 / 继续收听 / 常听歌手 / 歌单封面拼贴
 - [ ] 歌词逐字（KRC）解析
+- [ ] 歌词翻译、Jellyfin / Emby、Last.fm / ListenBrainz（下一轮连接能力）
 - [x] GitHub Actions 打包三平台安装包
 
 ## 许可
 
 MIT。示例音源为程序合成或公开网络电台，不含任何第三方录音制品。
+
 
 
 
