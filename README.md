@@ -2,12 +2,12 @@
 
 本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、8 段均衡器、频谱可视化，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.13.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，音频由你自行安装的音源插件解析；其余音乐来自你的本地文件、自建音乐服务器，或你安装的音源插件。
+这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.13.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.13.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.13.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.13.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.14.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -56,8 +56,9 @@
 | 睡眠定时 | museeks / MusicPlayer2 | 15 / 30 / 60 分钟或「播完当前歌」暂停，最后 15 秒音量渐弱；到点自动停，不打断手动调音量 |
 | 随机不重复 | LX Music / foobar2000 | 随机播放改为洗牌池：一轮内每首只出现一次，播完再重新洗牌，避免连续抽到同一首 |
 | A-B 循环 | museeks / foobar2000 | 沉浸页按当前时间设 A、B 两点，循环播放这一小段；再点一次关闭 |
-| 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS 文件安装、可启停删除 |
-| 开源网络音频源 | MusicFree / Wikimedia Commons | 内置「开源音频源」一键安装：搜索 Wikimedia Commons 的自由许可音频，带作者与许可信息，无需 API Key，不在本地转发或缓存音频 |
+| 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS / 网络地址安装、可启停删除；首次启动自动装好国内平台音源 |
+| 国内平台音源目录 | MusicFree / 社区插件 | 内置 15 个国内平台音源：网易云、QQ、酷狗、酷我、咪咕、汽水、千千、华为、5sing、B 站、喜马拉雅、蜻蜓、荔枝、番茄、猫耳；首次升级自动清理旧示例 / 电台插件并逐个从镜像下载 |
+| 跨平台自动换源 | MusicFree / Musicdl | 热歌榜只带元数据；播放时先试原平台，失败后按「歌名 + 歌手」在其它已装平台搜索同曲并解析，命中后自动切源，会员 / 下架曲目会明确报错 |
 | 在线歌词匹配 | YesPlayMusic / MusicFree | 一键从 LRCLIB 搜索同步 LRC，按标题、歌手与时长打分，只采用带时间轴的结果；写入曲目并即时刷新沉浸歌词页 |
 | 自动封面 / 元数据 | YesPlayMusic / MusicFree | 右键「补封面 / 专辑」从 iTunes Search API 匹配封面、专辑与年份，封面转 data URL 存进曲库，离线也能显示 |
 | 检查更新 | — | 顶部工具栏刷新按钮读取 GitHub 最新 Release 并比较版本；桌面端由主进程请求，网页端直接请求 GitHub API，有新版本时可打开发布页 |
@@ -65,14 +66,13 @@
 | ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
 | 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
-| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗内置开源音频源、全球电台、SomaFM、公共电台精选、示例音源五张卡片，一键下载安装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
+| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗列出 15 个国内平台音源，显示安装进度与失败原因，可单个安装、批量补装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
 | MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，自动映射 `search`、`getMediaSource`、`getLyric`、`importMusicSheet`、`getMusicComments`；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
 | 网易云账号 | YesPlayMusic / MusicFree | 支持扫码登录与 Cookie 登录，读取账号资料与「我的歌单」；Cookie 只写本机 IndexedDB，不内置版权音源，歌单交给平台插件解析 |
 | 评论与 MV 入口 | MusicFree | 在线曲目详情页可拉取插件提供的评论，显示头像、IP 属地、点赞与时间；有作品页的曲目可一键打开 MV / 原视频 |
 | 播客 / 视频音源扩展 | MusicFree | MusicFree 的 B 站等插件把视频音轨当音乐播放，配合本机媒体代理解决防盗链；不下载、不转存视频 |
-| SomaFM 电台全集 | MusicFree / SomaFM | 内置 51 个 SomaFM 公开频道，氛围、电子、独立、爵士、金属、复古等；直接连官方 128k MP3 流，不需要 API Key |
-| 公共电台精选 | MusicFree / Radio Paradise | 收录 Radio Paradise 五种混音、KEXP、WFMU 共 7 条公开流，适合当背景声或发现歌单 |
+| 有声 / 播客音源 | MusicFree | 喜马拉雅、蜻蜓、荔枝、番茄、猫耳与 B 站音频插件按同一套协议加载；可搜索、取播放地址，DRM / 付费内容仍受平台限制 |
 | 内容指纹去重 | MusicPlayer2 / foobar2000 | 对音频首尾各 64KB 加文件大小、时长做 SHA-256，能找出改过标签的同一份副本；结果写回曲库，清理时同步修正歌单、队列与洗牌池 |
 | 手机 / 局域网入口 | — | 「手机 / 局域网」列出本机所有 IPv4 地址与端口，复制到手机浏览器即可打开同一套 Web 界面；桌面端保持运行，防火墙需放行端口 |
 | 全平台 + PWA + 响应式 | — | 纯 Web 技术栈，可安装到桌面与手机；Service Worker 缓存外壳，断网也能打开 |
@@ -90,18 +90,20 @@
 - 榜单是 `assets/js/hot.js` 里的快照（更新于 2026-12-10），后续可以替换成自己的榜单；页面上的「刷新」不会改写你的本地曲库。
 - 也可以直接在控制台执行 `liuli.openHotPlaylist()`，或用 `?demo=1` 打开这张歌单。
 
-## 开源音频源
+## 国内平台音源
 
-侧边栏「在线音源」里可以一键安装 **开源音频源**：它从 Wikimedia Commons 检索自由许可 / 公共领域的音频，不需要注册 API Key，也不经过本项目的服务器。
+0.14.0 起，应用不再内置开源音频源、示例电台和 SomaFM / Radio Paradise 电台。第一次启动会自动清空这些旧插件，然后从网络安装 15 个国内平台音源：
 
-- 默认按音乐、钢琴、爵士拉取一批可播放曲目；顶部搜索框会直接搜 Commons，例如 `piano`、`jazz`、`Kevin MacLeod`。
-- 每条结果显示作者、许可证和格式；右侧地球按钮打开 Commons 原页面，可查看完整署名要求和文件说明。
-- 只接受浏览器能直接播放的 MP3 / OGG / WAV / FLAC / M4A 等直链，过滤 MIDI、语音访谈和过短的音效片段。
-- 音频由 `upload.wikimedia.org` 直链提供，支持 Range 拖动；本项目不下载、不转存，也不把在线曲目写进本地曲库。
+- 网易云音乐、QQ 音乐、酷狗音乐、酷我音乐、咪咕音乐、汽水音乐、千千音乐、华为音乐、5sing 原创音乐。
+- B 站音频、喜马拉雅、蜻蜓 FM、荔枝 FM、番茄畅听、猫耳 FM。
+- 插件由 MusicFree 社区维护，琉璃只负责下载、执行和把结果映射到播放器；插件源码不随安装包分发。
+- 下载线路依次为 jsDelivr、jsDelivr Fastly、GitHub Pages；某一条失败会自动换下一条。
+- 可以在「在线音源」里看到每个平台的安装状态；失败的会保留具体错误，点「一键补装全部」重试。
+- 播放热歌榜或在线曲目时，原平台没有播放地址会自动到其它平台按「歌名 + 歌手」找同曲，命中后换源播放。
 
-![开源音频源](docs/preview-open-audio.png)
+![国内平台音源](docs/preview-plugin-catalog.png)
 
-在线流走独立的 `<audio>` 元素，所以均衡器和频谱只对本地文件生效，这是浏览器跨域音频的限制。
+插件从网络下载后在本机执行，请只安装你信任的来源。VIP、付费、DRM 或已下架曲目仍可能无法播放，这是平台版权限制，不是播放器跳过错误。
 
 ## 歌单搬家（M3U）
 
@@ -150,8 +152,6 @@
 - **多源聚合搜索**：在线音源页顶部「聚合搜索」会在已启用音源之间并行查询，按音频 URL 去重，最多合并 80 条；某个源超时或报错只提示失败数量，其余结果照常显示。聚合开关会记住。
 - **在线音频离线缓存**：在线列表每行新增下载按钮。下载后生成独立本地曲目，路径记为 `在线缓存/<文件名>`，保留 `sourceName / license / licenseUrl / pageUrl`，断网可播；同名同大小视为已下载。直播流或无法确定扩展名的 URL 会拒绝下载，单文件上限 512MB。
 - **第三方音源直链**：离线缓存和聚合只处理插件返回的直链；版权与许可仍以原站点为准，下载前请确认该音频允许保存。
-
-![开源音频源](docs/preview-open-audio.png)
 
 ## 0.3.0 新增：在线歌词、自动封面、智能歌单
 
@@ -312,8 +312,7 @@
 ## 0.8.1 新增：一行插件导入聚合音源
 
 - **一行导入**：插件管理顶部新增「一行导入」输入框，粘贴一个插件地址、一个订阅 JSON 地址、或用空格 / 换行分开的多个地址，即可一次安装多个音源。
-- **订阅格式**：订阅是一个 JSON 文件，`plugins` 数组里每项包含 `name` 和 `url`；`url` 支持相对路径。示例见 `plugins/subscription.json`，一行导入 `plugins/subscription.json` 可一次装齐 4 个开源源。
-- **一键示例**：弹窗里提供「琉璃开源聚合源（4 个）」按钮，点一下就会导入开源音频源、Radio Browser、SomaFM、公共电台精选。
+- **订阅格式**：订阅是一个 JSON 文件，`plugins` 数组里每项包含 `name` 和 `url`；`url` 支持相对路径。0.14.0 起随包订阅文件已删除，仍可粘贴外部订阅地址。
 - **去重与进度**：按插件地址去重，重复导入会自动跳过；完成后提示新增 / 跳过 / 失败数量。
 - **兼容范围**：当前运行时不支持 MusicFree / LX 的插件代码格式，遇到这类插件会明确提示，不会静默安装失败。
 
@@ -400,15 +399,15 @@ node serve.mjs --host 0.0.0.0   # 让手机通过局域网访问
 
 ## 音源插件
 
-侧边栏底部「音源插件」进入管理面板，可以安装本地 `.js` 插件、启用/停用、删除。顶部「插件市场」有 5 张官方卡片：
+侧边栏底部「音源插件」进入管理面板，可以安装本地 `.js` 插件、启用/停用、删除。0.14.0 起不再提供开源音频源、Radio Browser、SomaFM、公共电台和示例音源；面板顶部改为 15 个国内平台音源，可单个安装，也可一键补装：
 
-- **开源音频源**：Wikimedia Commons 自由许可音频，可搜索，不需要 Key；
-- **全球电台**：Radio Browser 公开电台，按台名 / 国家 / 风格搜索；
-- **SomaFM 全集**：51 个公开频道，直接连官方 128k MP3 流；
-- **公共电台精选**：Radio Paradise 五种混音 + KEXP + WFMU；
-- **示例音源**：3 条现场合成的离线音轨，用来验证插件链路。
+- 网易云音乐、QQ 音乐、酷狗音乐、酷我音乐、咪咕音乐、汽水音乐；
+- 千千音乐、华为音乐、5sing、B 站音频；
+- 喜马拉雅、蜻蜓 FM、荔枝 FM、番茄畅听、猫耳 FM。
 
-除了琉璃自己的 `liuli.registerSource` 协议，0.12.0 也兼容 MusicFree 的单文件插件。以 [MusicFreePlugins](https://github.com/maotoumao/MusicFreePlugins) 为例：下载 `dist/<平台>/index.js`，在插件面板选择这个文件或粘贴内容即可，安装时会自动识别 `module.exports`。内置依赖覆盖大多数插件：
+首次启动会清空旧示例 / 电台插件，再从 jsDelivr / Fastly / GitHub Pages 三级镜像逐个下载安装，失败的会记录在面板里，重试即可。
+
+除了琉璃自己的 `liuli.registerSource` 协议，0.12.0 起也兼容 MusicFree 的单文件插件。以 [MusicFreePlugins](https://github.com/maotoumao/MusicFreePlugins) 为例：下载 `dist/<平台>/index.js`，在插件面板选择这个文件或粘贴内容即可。0.14.0 不再依赖源码里是否出现 `module.exports` 字面量：没有 `liuli.registerSource` 时先按 MusicFree 协议执行，失败再回退到琉璃原生协议，因此 `jsjiami.com.v7` 混淆后的 QQ / 酷狗 / 酷我 / 咪咕 / 汽水插件也能安装。内置依赖覆盖大多数插件：
 
 - `axios`（基于 fetch / 桌面 IPC）、`cheerio`（DOMParser 实现）、`crypto-js`、`dayjs`、`he`；
 - 不支持 `webdav`，需要云同步请用琉璃内置的 WebDAV；
@@ -444,7 +443,7 @@ liuli.registerSource({
 });
 ```
 
-完整协议见 `plugins/README.md`。入口与限制：
+下面保留最小协议示例。旧 `plugins/README.md` 已随示例插件目录在 0.14.0 删除。
 
 - **一行导入**：插件管理顶部输入框可以粘贴插件地址、订阅 JSON 地址，或用空格 / 换行分开的多个地址。订阅格式如下，`url` 支持相对路径：
 
@@ -452,18 +451,18 @@ liuli.registerSource({
   {
     "name": "我的聚合音源",
     "plugins": [
-      { "name": "开源音频源", "url": "https://example.com/open-audio.js" },
-      { "name": "我的电台", "url": "https://example.com/radio.js" }
+      { "name": "QQ 音乐", "url": "https://example.com/qq.js" },
+      { "name": "酷狗音乐", "url": "https://example.com/kugou.js" }
     ]
   }
   ```
 
-  随包示例 `plugins/subscription.json` 一次装齐 4 个开源源；弹窗里的「琉璃开源聚合源（4 个）」按钮就是导入它。重复地址会跳过，完成后显示新增 / 跳过 / 失败数量。
+  随包不再附带订阅 JSON；一行导入会逐个下载，重复地址跳过，完成后显示新增 / 跳过 / 失败数量。
 
 - 插件装进 IndexedDB（`plugins` 表），启动时自动激活已启用的插件；停用会立刻从侧边栏与搜索中移除。
 - 执行方式是 `new Function`，**不是安全沙箱**，只装你信任的文件；插件能读页面里的 IndexedDB 和网络。
 - 远程音频走独立的 `<audio>` 元素，不受 `createMediaElementSource` 的 CORS 静音限制；代价是均衡器与频谱**只对本地文件生效**，远程流显示静默波形。
-- 示例里的 SomaFM 是公开电台，能否播放取决于你的网络环境；播不动就换本地合成音源那条。
+- 会员 / 付费 / DRM 曲目拿不到播放地址时，播放器会尝试其它平台换源；都失败会明确报错。
 
 ## 桌面歌词
 
@@ -526,14 +525,11 @@ B1/
 │   └── js/
 │       ├── core.js            # 标签解析、LRC、取色、IndexedDB（纯逻辑）
 │       ├── hot.js             # 华语热歌榜元数据与歌单生成
+│       ├── plugin-catalog.js  # 15 个国内平台音源目录与三级镜像
 │       ├── lyrics-win.js      # 桌面歌词窗逻辑
 │       └── app.js             # 播放引擎 + 插件运行时 + 界面编排
 ├── tools/
 │   └── make-builtin-music.mjs # 旧版内置器乐的合成脚本（0.13.0 起不再随包使用）
-├── plugins/
-│   ├── demo-radio.js          # 示例音源插件
-│   ├── musicfree-demo.js      # MusicFree 单文件兼容示例
-│   └── README.md              # 插件协议
 ├── electron/
 │   ├── main.cjs               # 桌面外壳（本地静态服务、媒体代理、歌词窗）
 │   ├── preload.cjs            # 暴露 liuliDesktop
@@ -564,7 +560,7 @@ B1/
 
 LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三方平台接口，靠"仅供学习"的免责声明兜底，实际处于版权灰区，插件源随时会失效。这个项目不内置任何平台接口，只提供**装载能力**：音源由你自己写或自己找，播放器负责播放、队列、歌词、桌面歌词这些"壳"的部分。
 
-示例插件用的是公开电台和程序合成的音频，不涉及版权录音制品。
+0.14.0 起不再随包附带示例插件；首次启动安装的 15 个平台插件由 MusicFree 社区维护，播放地址由各平台接口返回，是否可用取决于平台版权与登录状态。
 
 ## 已知限制
 
@@ -588,6 +584,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 首页发现 / 每日推荐 / 继续收听 / 常听歌手 / 歌单封面拼贴
 - [x] 歌词逐字（LRC 词级时间轴）
 - [x] MusicFree 单文件插件兼容、平台链接解析、网易云扫码 / Cookie 账号
+- [x] 0.14.0：清空示例 / 电台音源，自动安装 15 个国内平台插件，热歌榜跨平台换源
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ 音乐 / 酷狗账号与个人歌单（依赖对应插件）

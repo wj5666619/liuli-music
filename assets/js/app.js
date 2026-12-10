@@ -14,10 +14,11 @@ import {
   openDB, dbAll, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
 } from './core.js';
 import { HOT_CHART, buildHotTracks } from './hot.js';
+import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-catalog.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.13.0';
+const APP_VERSION = '0.14.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
@@ -188,38 +189,9 @@ function applyCrossfadeButton() {
 const onlineMap = new Map();       // 在线条目 id -> item
 const pluginSources = new Map();   // sourceId -> source（含插件元信息）
 let pluginErrors = [];
-const PLUGIN_MARKET = [
-  {
-    id: 'open-audio', name: '开源音频源', version: '1.0', author: '琉璃音乐',
-    desc: 'Wikimedia Commons 自由许可音频，带作者与许可证，无 Key。',
-    file: 'plugins/open-audio.js', badge: '自由许可'
-  },
-  {
-    id: 'radio-browser', name: '全球电台', version: '1.0', author: '琉璃音乐',
-    desc: 'Radio Browser 公开电台，可搜台名、国家或风格，适合当背景声。',
-    file: 'plugins/radio-browser.js', badge: '官方 · 电台'
-  },
-  {
-    id: 'soma-radio', name: 'SomaFM 全集', version: '1.0', author: '琉璃音乐',
-    desc: 'SomaFM 51 个公开频道，氛围、电子、独立、爵士、金属都有。',
-    file: 'plugins/soma-radio.js', badge: '官方 · 51 台'
-  },
-  {
-    id: 'public-radio', name: '公共电台精选', version: '1.0', author: '琉璃音乐',
-    desc: 'Radio Paradise 五种混音、KEXP 与 WFMU，精选 7 条公开流。',
-    file: 'plugins/public-radio.js', badge: '官方 · 精选'
-  },
-  {
-    id: 'demo-radio', name: '示例音源', version: '1.2', author: '琉璃音乐',
-    desc: '3 条离线合成音轨，用来验证插件加载与播放链路。',
-    file: 'plugins/demo-radio.js', badge: '示例'
-  },
-  {
-    id: 'mf-demo', name: 'MusicFree 示例源', version: '1.0', author: '琉璃音乐',
-    desc: '用 MusicFree 单文件协议写的示例源，验证 module.exports / search / getMediaSource 兼容链路。',
-    file: 'plugins/musicfree-demo.js', badge: 'MusicFree'
-  }
-];
+let lastPluginError = '';
+const PLUGIN_MARKET = PLUGIN_CATALOG;
+let pluginCatalogTask = null;
 
 const lyricsChan = 'BroadcastChannel' in window ? new BroadcastChannel('liuli-lyrics') : null;
 let lyricsWin = null;
@@ -987,7 +959,7 @@ function hotHomeHTML(pl) {
       <div class="home-hero-copy">
         <span class="hero-eyebrow">LIULI CHART · ${HOT_CHART.updatedAt}</span>
         <h2>华语热歌榜，<br><em>今天最火的 10 首。</em></h2>
-        <p>榜单来自网易云音乐「热歌榜」。琉璃只保存榜单元数据，不随包分发版权录音；播放前请先在「在线音源」安装可用插件。</p>
+        <p>榜单来自网易云音乐「热歌榜」。琉璃只保存榜单元数据，不随包分发版权录音；国内平台音源会自动安装，播放时自动换到可用平台。</p>
         <div class="home-hero-actions">
           <button class="pill-btn primary" data-home="hot">${icon('play')}播放热歌榜</button>
           <button class="pill-btn" data-home="hotopen">${icon('disc')}打开歌单</button>
@@ -1625,17 +1597,15 @@ function onlineRowsHTML() {
 
 function onlineHTML() {
   const sources = activeSources();
-  const hasOpenAudio = state.plugins.some(p => p.name === '开源音频源');
   if (!sources.length) {
     return `<div class="empty">
       <div class="empty-orb">${icon('plug')}</div>
       <h3>还没有音源</h3>
-      <p>可以连接自己的 Navidrome / Subsonic 音乐服务器；也可以装一个「开源音频源」，从 Wikimedia Commons 取自由许可音乐，不用注册 API Key。</p>
+      <p>国内音乐平台音源正在自动安装。也可以连接自己的 Navidrome / Subsonic 音乐服务器，或粘贴 MusicFree 插件地址手动安装。</p>
       <div class="empty-actions">
-        <button class="pill-btn primary" data-online="server">${icon('server')}连接音乐服务器</button>
-        <button class="pill-btn" data-online="open-audio">${icon('globe')}安装开源音频源</button>
-        <button class="pill-btn" data-online="demo">${icon('plug')}安装示例电台</button>
-        <button class="pill-btn" data-online="manage">${icon('plus')}安装 .js 插件</button>
+        <button class="pill-btn primary" data-online="plugins">${icon('plug')}安装国内平台音源（${PLUGIN_MARKET.length}）</button>
+        <button class="pill-btn" data-online="server">${icon('server')}连接音乐服务器</button>
+        <button class="pill-btn" data-online="manage">${icon('plus')}管理插件</button>
       </div>
       ${pluginErrors.length ? `<p class="err-note">有 ${pluginErrors.length} 个插件加载失败，详情见插件管理</p>` : ''}
     </div>`;
@@ -1669,7 +1639,6 @@ function onlineHTML() {
         <button class="pill-btn" data-online="link">${icon('link')}链接解析</button>
         <button class="pill-btn" data-online="account">${icon('user')}账号</button>
         <button class="pill-btn" data-online="server">${icon('server')}音乐服务器</button>
-        ${hasOpenAudio ? '' : `<button class="pill-btn primary" data-online="open-audio">${icon('globe')}添加开源音频源</button>`}
         <button class="pill-btn" data-online="reload">${icon('import')}刷新</button>
         ${state.onlineList?.length ? `<button class="pill-btn" data-online="downloadall">${icon('import')}下载全部</button>` : ''}
         <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
@@ -2954,41 +2923,66 @@ function musicFreeSource(def, plugin) {
 
 async function hydrateMusicFreeTrack(t) {
   if (!t || !t.needsResolve) return t;
-  let src = sourceForTrack(t);
-  // 热歌榜只带平台元数据；如果用户装的是别的平台插件，先按歌名 + 歌手搜索一次，
-  // 找到同曲目就把播放地址和插件曲目对象补上。这样网易云 / QQ / B 站插件都能兜底。
-  if (!src) {
-    const norm = s => String(s || '').toLowerCase().replace(/[\s\-_·・()（）[\]【】]/g, '');
-    const wantTitle = norm(t.title);
-    const wantArtist = norm(String(t.artist || '').split('/')[0]);
-    for (const s of activeSources().slice(0, 5)) {
-      if (typeof s.search !== 'function') continue;
+  const norm = s => String(s || '').toLowerCase().replace(/[\s\-_·・()（）[\]【】]/g, '');
+  const wantTitle = norm(t.title);
+  const wantArtist = norm(String(t.artist || '').split('/')[0]);
+  const sources = activeSources();
+  if (!sources.length) throw new Error('还没有可用的音源。请到「在线音源」安装国内平台插件，或导入本地音频。');
+
+  const own = sourceForTrack(t);
+  const candidates = [];
+  if (own) candidates.push({ src: own, direct: true });
+  for (const src of sources) {
+    if (src === own || typeof src.search !== 'function') continue;
+    candidates.push({ src, direct: false });
+    if (candidates.length >= 8) break;
+  }
+
+  let lastError = '';
+  for (const { src, direct } of candidates) {
+    let attempt = t;
+    if (!direct) {
       try {
-        const rows = await s.search([t.title, t.artist].filter(Boolean).join(' '));
+        const rows = await src.search([t.title, t.artist].filter(Boolean).join(' '));
         if (!Array.isArray(rows) || !rows.length) continue;
         const hit = rows.find(r => norm(r.title) === wantTitle && (!wantArtist || norm(r.artist).includes(wantArtist)))
-          || rows.find(r => norm(r.title) === wantTitle);
+          || rows.find(r => norm(r.title) === wantTitle)
+          || rows.find(r => wantTitle && norm(r.title).includes(wantTitle));
         if (!hit) continue;
-        src = s;
-        t.sourceId = hit.sourceId || '';
-        t.sourceName = hit.sourceName || s.name || '';
-        t.platform = hit.platform || s.platform || '';
-        t.mfItem = hit.mfItem || t.mfItem;
-        t.url = hit.url || '';
-        if (hit.cover && !t.cover) t.cover = hit.cover;
-        break;
-      } catch (e) { /* 单个音源搜索失败不影响下一个 */ }
+        attempt = {
+          ...t,
+          sourceId: hit.sourceId || '',
+          sourceName: hit.sourceName || src.name || '',
+          platform: hit.platform || src.platform || '',
+          mfItem: hit.mfItem || t.mfItem,
+          url: hit.url || ''
+        };
+      } catch (e) {
+        lastError = e.message || String(e);
+        continue;
+      }
+    }
+    try {
+      const r = await src.resolve(attempt);
+      if (!r?.url) throw new Error('音源没有返回播放地址');
+      if (attempt !== t) {
+        t.sourceId = attempt.sourceId;
+        t.sourceName = attempt.sourceName;
+        t.platform = attempt.platform;
+        t.mfItem = attempt.mfItem;
+      }
+      t.url = r.url;
+      t.needsResolve = false;
+      if (r.lrc && !t.lrc) t.lrc = r.lrc;
+      if (r.format) t.format = r.format;
+      if (r.quality) t.quality = r.quality;
+      if (attempt !== t && attempt.sourceName) t.sourceName = attempt.sourceName;
+      return t;
+    } catch (e) {
+      lastError = e.message || String(e);
     }
   }
-  if (!src || typeof src.resolve !== 'function') throw new Error('还没有可用的音源。请到「在线音源」安装网易云 / QQ 等插件，或导入本地音频。');
-  const r = await src.resolve(t);
-  if (!r?.url) throw new Error('音源没有返回播放地址');
-  t.url = r.url;
-  t.needsResolve = false;
-  if (r.lrc && !t.lrc) t.lrc = r.lrc;
-  if (r.format) t.format = r.format;
-  if (r.quality) t.quality = r.quality;
-  return t;
+  throw new Error(lastError || '所有已安装音源都没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
 }
 
 function activatePlugin(def) {
@@ -3038,7 +3032,8 @@ async function loadPlugins() {
 }
 
 async function installPluginText(code, fallbackName, extra = {}) {
-  if (!code || !code.trim()) { toast('插件文件是空的', true); return false; }
+  if (!code || !code.trim()) { lastPluginError = '插件文件是空的'; toast('插件文件是空的', true); return false; }
+  lastPluginError = '';
   const def = {
     id: uid(),
     name: fallbackName || '未命名插件',
@@ -3046,31 +3041,40 @@ async function installPluginText(code, fallbackName, extra = {}) {
     code, enabled: true, createdAt: Date.now(),
     meta: {},
     marketId: extra.marketId || '',
+    catalogId: extra.catalogId || '',
     sourceUrl: extra.sourceUrl || ''
   };
   let list;
   try {
-    if (!code.includes('liuli.registerSource') && isMusicFreePlugin(code)) {
-      def.kind = 'musicfree';
-      const plugin = execMusicFreePlugin(def);
-      list = [musicFreeSource(def, plugin)];
-      def.meta.name = plugin.platform || plugin.title || fallbackName || 'MusicFree 音源';
-      def.meta.version = plugin.version || '';
-      def.meta.author = plugin.author || 'MusicFree 插件';
-      def.meta.desc = plugin.description || 'MusicFree 单文件插件兼容';
-    } else {
-      if (!code.includes('liuli.registerSource') && /\brequire\s*\(/.test(code)) {
-        throw new Error('这是 MusicFree / LX 等外部播放器的插件格式，琉璃运行时暂不兼容');
+    if (!code.includes('liuli.registerSource')) {
+      // 现代 MusicFree 插件大多是打包 / 混淆后的 CommonJS，不能靠源码里是否出现
+      // module.exports 来判断。直接按 MusicFree 协议执行，失败后再尝试琉璃原生协议。
+      try {
+        def.kind = 'musicfree';
+        const plugin = execMusicFreePlugin(def);
+        list = [musicFreeSource(def, plugin)];
+        def.meta.name = plugin.platform || plugin.title || fallbackName || 'MusicFree 音源';
+        def.meta.version = plugin.version || '';
+        def.meta.author = plugin.author || 'MusicFree 插件';
+        def.meta.desc = plugin.description || 'MusicFree 单文件插件兼容';
+      } catch (mfErr) {
+        try {
+          list = execPlugin(def);
+        } catch (nativeErr) {
+          throw new Error(`插件加载失败：${mfErr.message || mfErr}`);
+        }
       }
+    } else {
       list = execPlugin(def);
     }
     if (!list.length) throw new Error('插件没有注册任何音源（需要调用 liuli.registerSource）');
   } catch (e) {
     console.warn('[plugin] load failed:', e);
+    lastPluginError = e.message || '代码有误';
     if (!extra.quiet) toast('插件加载失败：' + (e.message || '代码有误'), true);
     return false;
   }
-  def.name = def.meta.name || list[0].name || fallbackName || '未命名插件';
+  def.name = extra.displayName || def.meta.name || list[0].name || fallbackName || '未命名插件';
   def.version = def.meta.version || '';
   def.author = def.meta.author || '';
   def.desc = def.meta.desc || '';
@@ -3102,20 +3106,100 @@ async function fetchPluginText(url) {
   return res.text();
 }
 
+async function installCatalogEntry(entry, { quiet = false } = {}) {
+  if (!entry) return { ok: false, error: '目录里没有这个音源' };
+  let lastError = '';
+  for (const url of pluginMirrors(entry)) {
+    try {
+      const code = await fetchPluginText(url);
+      const ok = await installPluginText(code, entry.name, {
+        quiet: true,
+        marketId: entry.id,
+        catalogId: entry.id,
+        displayName: entry.name,
+        sourceUrl: url
+      });
+      if (ok) return { ok: true, url };
+      lastError = lastPluginError || '插件执行失败';
+    } catch (e) {
+      lastError = e.message || String(e);
+    }
+  }
+  if (!quiet) toast(`安装「${entry.name}」失败：${lastError || '网络不可用'}`, true, 4200);
+  return { ok: false, error: lastError || '网络不可用' };
+}
+
+async function removePluginDef(def) {
+  if (!def) return;
+  deactivatePlugin(def.id);
+  await dbDelete('plugins', def.id).catch(() => {});
+  state.plugins = state.plugins.filter(p => p.id !== def.id);
+}
+
+async function clearAllPlugins() {
+  const old = state.plugins.slice();
+  for (const def of old) await removePluginDef(def);
+  state.plugins = [];
+  pluginErrors = [];
+  lastPluginError = '';
+  return old.length;
+}
+
+async function installAllDomesticPlugins({ quiet = false, force = false } = {}) {
+  if (pluginCatalogTask) return pluginCatalogTask;
+  pluginCatalogTask = (async () => {
+    let ok = 0, skip = 0, fail = 0;
+    const errors = [];
+    for (const entry of PLUGIN_MARKET) {
+      const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
+      if (!force && installed && !installed.error) {
+        skip++;
+        continue;
+      }
+      if (installed) await removePluginDef(installed);
+      const result = await installCatalogEntry(entry, { quiet: true });
+      if (result.ok) ok++;
+      else { fail++; errors.push(`${entry.name}：${result.error}`); }
+      if (!quiet) {
+        const done = ok + skip + fail;
+        toast(`正在安装国内平台音源 ${done}/${PLUGIN_MARKET.length} · ${entry.name}`, fail > 0, 2400);
+      }
+    }
+    await dbSetSetting('pluginCatalogVersion', PLUGIN_CATALOG_VERSION).catch(() => {});
+    await dbSetSetting('pluginCatalogFailures', errors).catch(() => {});
+    await dbSetSetting('pluginCatalogInstalledAt', Date.now()).catch(() => {});
+    renderAll();
+    if (!quiet) {
+      toast(`国内平台音源：新增 ${ok} 个${skip ? `，已是最新 ${skip} 个` : ''}${fail ? `，失败 ${fail} 个` : ''}`, fail > 0, 4600);
+    }
+    return { ok, skip, fail, errors };
+  })().finally(() => { pluginCatalogTask = null; });
+  return pluginCatalogTask;
+}
+
+async function ensureDomesticPlugins(savedSettings = {}) {
+  const version = Number(savedSettings.pluginCatalogVersion) || 0;
+  if (version >= PLUGIN_CATALOG_VERSION) return;
+  const oldCount = state.plugins.length;
+  if (oldCount) await clearAllPlugins();
+  const result = await installAllDomesticPlugins({ quiet: true, force: true });
+  if (oldCount && result.ok) {
+    toast(`已删除 ${oldCount} 个旧音源，安装 ${result.ok} 个国内平台音源`, false, 4800);
+  } else if (result.fail) {
+    toast(`旧音源已清空；${result.fail} 个国内平台音源安装失败，可在「在线音源」重试`, true, 5200);
+  }
+}
+
 async function installMarketPlugin(id) {
   const entry = PLUGIN_MARKET.find(x => x.id === id);
   if (!entry) return;
-  if (state.plugins.some(p => p.name === entry.name || p.marketId === entry.id)) {
-    toast(`「${entry.name}」已经安装`);
-    return;
-  }
-  try {
-    const code = await fetchPluginText(entry.file);
-    const ok = await installPluginText(code, entry.name, { marketId: entry.id });
-    if (ok && entry.id !== 'demo-radio') setView('online');
-  } catch (e) {
-    toast(`安装「${entry.name}」失败：${e.message || e}`, true, 4000);
-  }
+  const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
+  if (installed) await removePluginDef(installed);
+  const result = await installCatalogEntry(entry, { quiet: false });
+  if (!result.ok) return;
+  if (state.view.type === 'online') renderMain();
+  else setView('online');
+  toast(`已安装「${entry.name}」`);
 }
 
 async function installPluginFromUrl(url) {
@@ -3228,48 +3312,11 @@ async function importPluginLine(line) {
 }
 
 async function installDemoPlugin() {
-  if (state.plugins.some(p => p.name === '示例音源')) {
-    if (state.view.type === 'online') loadOnlineSource(state.onlineSource, true);
-    else setView('online');
-    toast('示例插件已经装好了');
-    return;
-  }
-  try {
-    const res = await fetch('plugins/demo-radio.js', { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const code = await res.text();
-    await installPluginText(code, '示例电台');
-    if (state.view.type !== 'online') setView('online');
-    else renderMain();
-  } catch (e) {
-    toast('读不到示例插件：' + (e.message || '未知错误') + '（请通过 http:// 打开，而不是双击文件）', true, 4000);
-  }
-}
-
-function focusOpenAudio() {
-  const src = [...pluginSources.values()].find(s => s.pluginName === '开源音频源');
-  if (!src) return false;
-  state.onlineSource = src.sourceId;
-  if (state.view.type !== 'online') setView('online');
-  else loadOnlineSource(src.sourceId, true);
-  return true;
+  await installAllDomesticPlugins({ quiet: false });
 }
 
 async function installOpenAudioPlugin() {
-  if (state.plugins.some(p => p.name === '开源音频源')) {
-    if (!focusOpenAudio()) toast('开源音频源已安装，但在插件管理里被关闭了', true);
-    else toast('开源音频源已经装好了');
-    return;
-  }
-  try {
-    const res = await fetch('plugins/open-audio.js', { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const code = await res.text();
-    await installPluginText(code, '开源音频源');
-    focusOpenAudio();
-  } catch (e) {
-    toast('读不到开源音频源：' + (e.message || '未知错误') + '（请通过 http:// 打开，而不是双击文件）', true, 4000);
-  }
+  await installAllDomesticPlugins({ quiet: false });
 }
 
 function openPluginManager() {
@@ -3288,7 +3335,8 @@ function openPluginManager() {
     </div>`).join('');
 
   const market = PLUGIN_MARKET.map(entry => {
-    const installed = state.plugins.some(p => p.marketId === entry.id || p.name === entry.name);
+    const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
+    const same = !!installed;
     return `
       <div class="market-row">
         <div class="plug-ic">${icon('plug')}</div>
@@ -3296,33 +3344,39 @@ function openPluginManager() {
           <strong>${esc(entry.name)}<em>v${esc(entry.version)}</em><span class="market-badge">${esc(entry.badge)}</span></strong>
           <span>${esc(entry.author)} · ${esc(entry.desc)}</span>
         </div>
-        <button class="mini-link" data-market-install="${entry.id}" ${installed ? 'disabled' : ''}>${installed ? '已安装' : '安装'}</button>
+        <button class="mini-link" data-market-install="${entry.id}" ${same ? 'disabled' : ''}>${same ? '已安装' : (installed ? '更新' : '安装')}</button>
       </div>`;
   }).join('');
+  const installedCatalog = state.plugins.filter(p => p.catalogId || p.marketId).length;
 
   card.innerHTML = `
     <h3>音源插件</h3>
-    <p>支持琉璃协议与 <strong>MusicFree 单文件插件</strong>（自动识别 <code>module.exports</code>）。插件只在你安装并开启后执行，请只安装你信任的作者。</p>
+    <p>已内置 <strong>MusicFree 单文件插件兼容层</strong>，支持打包 / 混淆后的 CommonJS 模块。插件从网络下载后保存在本机，只在你安装并开启后执行，请只安装你信任的作者。</p>
     <div class="market-head">一行导入 <em>插件 / 订阅 / MusicFree 链接</em></div>
     <div class="market-url">
       <input type="text" id="pluginLine" placeholder="粘贴 MusicFree 插件 .js 地址、订阅 JSON 或琉璃插件地址">
       <button class="mini-link" data-line-install>导入</button>
     </div>
-    <p class="market-tip">MusicFree 依赖的 axios / cheerio / crypto-js / dayjs / he 已内置；webdav 模块请改用琉璃内置同步。示例：<button class="mini-link" data-mf-demo>MusicFree 示例</button> · <button class="mini-link" data-sub-demo>琉璃开源聚合源（4 个）</button></p>
-    <div class="market-head">插件市场 <em>官方内置源，一键安装</em></div>
+    <p class="market-tip">依赖 axios / cheerio / crypto-js / dayjs / he 已内置；插件优先从 jsDelivr 下载，失败自动切 GitHub Pages。VIP、付费、DRM 曲目仍可能无法播放。</p>
+    <div class="market-head">国内平台音源 <em>${installedCatalog}/${PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-all>${pluginCatalogTask ? '安装中…' : '一键补装全部'}</button></div>
     <div class="plugin-list market-list">${market}</div>
     <div class="market-head">已安装 <em>${state.plugins.length} 个</em></div>
-    <div class="plugin-list">${list || '<div class="pl-empty">还没有插件。<br>可以从上面的市场装一个，或安装本地 .js。</div>'}</div>
+    <div class="plugin-list">${list || '<div class="pl-empty">还没有插件。<br>点上面的「一键补装全部」，或安装本地 .js。</div>'}</div>
     <div class="modal-actions">
       <button class="btn" data-close>关闭</button>
-      <button class="btn" data-demo>安装示例</button>
+      <button class="btn" data-market-all-bottom>${pluginCatalogTask ? '正在安装…' : '一键安装全部'}</button>
       <button class="btn primary" data-install>安装 .js</button>
     </div>`;
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
   card.onclick = async e => {
     if (e.target.closest('[data-close]')) { close(); return; }
     if (e.target.closest('[data-install]')) { close(); $('pluginInput').click(); return; }
-    if (e.target.closest('[data-demo]')) { close(); installDemoPlugin(); return; }
+    if (e.target.closest('[data-market-all]') || e.target.closest('[data-market-all-bottom]')) {
+      close();
+      await installAllDomesticPlugins({ quiet: false });
+      openPluginManager();
+      return;
+    }
     const marketBtn = e.target.closest('[data-market-install]');
     if (marketBtn) {
       close();
@@ -3334,20 +3388,6 @@ function openPluginManager() {
       const line = card.querySelector('#pluginLine')?.value.trim();
       close();
       await importPluginLine(line);
-      openPluginManager();
-      return;
-    }
-    if (e.target.closest('[data-mf-demo]')) {
-      close();
-      try { await installPluginFromUrl(absolutePluginUrl('plugins/musicfree-demo.js')); }
-      catch (err) { toast('MusicFree 示例安装失败：' + (err.message || err), true, 4200); }
-      openPluginManager();
-      return;
-    }
-    if (e.target.closest('[data-sub-demo]')) {
-      close();
-      try { await installPluginSubscription('plugins/subscription.json'); }
-      catch (err) { toast('导入订阅失败：' + (err.message || err), true, 4200); }
       openPluginManager();
       return;
     }
@@ -7463,8 +7503,7 @@ function bindEvents() {
     const onlineBtn = e.target.closest('[data-online]');
     if (onlineBtn) {
       const kind = onlineBtn.dataset.online;
-      if (kind === 'demo') installDemoPlugin();
-      if (kind === 'open-audio') installOpenAudioPlugin();
+      if (kind === 'plugins') installAllDomesticPlugins({ quiet: false });
       if (kind === 'server') openServerModal();
       if (kind === 'link') openLinkModal();
       if (kind === 'account') openAccountModal();
@@ -8039,7 +8078,7 @@ async function boot() {
       state.view = { type: 'playlist', id: hot.id };
       renderNav();
       renderMain();
-      if (hadBuiltin) toast('已移除内置的 10 首器乐，换成华语热歌榜 Top 10；播放前请先在「在线音源」安装插件', false, 5200);
+      if (hadBuiltin) toast('已移除内置的 10 首器乐，换成华语热歌榜 Top 10；国内平台音源正在自动安装', false, 5200);
     }
   } catch (e) {
     console.error(e);
@@ -8047,12 +8086,16 @@ async function boot() {
 
   // 插件可能很大，别挡首屏；先让界面出来，激活完再补一次导航与在线视图
   registerAllServers();
-  loadPlugins().then(() => {
+  loadPlugins().then(async () => {
     renderNav();
     if (state.view.type === 'online') {
       if (!state.onlineSource && activeSources().length) loadOnlineSource(activeSources()[0].sourceId);
       else renderMain();
     }
+    // 0.14.0：清空旧的示例 / 电台插件，一次性安装国内主流音乐平台音源。
+    try { await ensureDomesticPlugins(savedSettings); } catch (e) { console.warn('国内平台音源初始化失败', e); }
+    renderNav();
+    if (state.view.type === 'online') renderMain();
   }).catch(() => {});
 
   // 桌面歌词：把播放状态按固定节拍推给独立窗口
@@ -8129,7 +8172,8 @@ async function boot() {
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
-    PLUGIN_MARKET, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin,
+    PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin,
+    installAllDomesticPlugins, clearAllPlugins, ensureDomesticPlugins,
     importPluginLine, installPluginSubscription,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,
