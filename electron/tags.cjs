@@ -50,6 +50,38 @@ function id3TextFrame(id, value) {
   return Buffer.concat([head, body]);
 }
 
+function id3PictureFrame(data, mime = 'image/jpeg') {
+  if (!data || !data.length) return null;
+  const body = Buffer.concat([
+    Buffer.from([0]), // ISO-8859-1 描述
+    Buffer.from(String(mime || 'image/jpeg') + '\0', 'latin1'),
+    Buffer.from([3]), // front cover
+    Buffer.from('\0', 'latin1'),
+    data
+  ]);
+  const head = Buffer.alloc(10);
+  head.write('APIC', 0, 'ascii');
+  head.writeUInt32BE(body.length, 4);
+  return Buffer.concat([head, body]);
+}
+
+function id3LyricsFrame(text) {
+  const lyrics = String(text || '').trim();
+  if (!lyrics) return null;
+  const b = Buffer.from('\uFEFF' + lyrics, 'utf16le');
+  const body = Buffer.concat([
+    Buffer.from([1]), // UTF-16
+    Buffer.from('chi', 'latin1'),
+    Buffer.from('\uFEFF' + '歌词', 'utf16le'),
+    Buffer.from([0, 0]),
+    b
+  ]);
+  const head = Buffer.alloc(10);
+  head.write('USLT', 0, 'ascii');
+  head.writeUInt32BE(body.length, 4);
+  return Buffer.concat([head, body]);
+}
+
 function picToApic(data) {
   if (!data || data.length < 5) return null;
   const enc = data[0];
@@ -120,10 +152,14 @@ function packFrame(f) {
 }
 
 function rewriteId3(raw, tags) {
-  const old = parseId3(raw);
+  const hasTag = raw.subarray(0, 3).toString('ascii') === 'ID3';
+  const old = hasTag ? parseId3(raw) : { version: 3, frames: [], audioStart: 0 };
+  const hasCover = !!(tags.cover && tags.cover.data && tags.cover.data.length);
+  const hasLyrics = !!String(tags.lyrics || '').trim();
   const kept = [];
   for (const f of old.frames) {
-    if (TEXT_IDS.has(f.id) || (!f.id.startsWith('T') && f.id !== 'APIC')) continue;
+    if (TEXT_IDS.has(f.id) || (!f.id.startsWith('T') && !['APIC', 'USLT'].includes(f.id))) continue;
+    if ((f.id === 'APIC' && hasCover) || (f.id === 'USLT' && hasLyrics)) continue;
     if (!safeFrame(f)) continue;
     kept.push(f);
   }
@@ -132,7 +168,16 @@ function rewriteId3(raw, tags) {
     const value = String(tags[key] || '').trim();
     if (value) text.push(id3TextFrame(id, value));
   }
-  const body = Buffer.concat([...kept.map(packFrame), ...text, Buffer.alloc(1024)]);
+  const extra = [];
+  if (hasCover) {
+    const pic = id3PictureFrame(tags.cover.data, tags.cover.mime || 'image/jpeg');
+    if (pic) extra.push(pic);
+  }
+  if (hasLyrics) {
+    const lyr = id3LyricsFrame(tags.lyrics);
+    if (lyr) extra.push(lyr);
+  }
+  const body = Buffer.concat([...kept.map(packFrame), ...text, ...extra, Buffer.alloc(1024)]);
   const header = Buffer.alloc(10);
   header.write('ID3', 0, 'ascii');
   header[3] = 3; // 统一写成 ID3v2.3，兼容性最好
@@ -177,6 +222,26 @@ function buildComments(vendor, list) {
   return Buffer.concat(parts);
 }
 
+function u32beBuffer(n) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n >>> 0, 0);
+  return b;
+}
+
+function flacPictureBlock(data, mime = 'image/jpeg') {
+  if (!data || !data.length) return null;
+  const mimeBuf = Buffer.from(String(mime || 'image/jpeg'), 'ascii');
+  const desc = Buffer.alloc(0);
+  const nums = Buffer.alloc(16); // width / height / depth / colors 都写 0，播放器仍能显示
+  return Buffer.concat([
+    Buffer.from([0, 0, 0, 3]), // picture type 3 = front cover
+    u32beBuffer(mimeBuf.length), mimeBuf,
+    u32beBuffer(desc.length), desc,
+    nums,
+    u32beBuffer(data.length), data
+  ]);
+}
+
 function rewriteFlac(raw, tags) {
   let p = 4;
   const blocks = [];
@@ -199,16 +264,31 @@ function rewriteFlac(raw, tags) {
     vendor = parsed.vendor || vendor;
     list = parsed.list;
   }
-  const wanted = new Set(['TITLE', 'ARTIST', 'ALBUM', 'DATE']);
-  list = list.filter(c => !wanted.has(String(c.key).toUpperCase()));
+  const hasCover = !!(tags.cover && tags.cover.data && tags.cover.data.length);
+  const hasLyrics = !!String(tags.lyrics || '').trim();
+  const wanted = new Set(['TITLE', 'ARTIST', 'ALBUM', 'DATE', 'LYRICS', 'UNSYNCEDLYRICS']);
+  list = list.filter(c => {
+    const key = String(c.key).toUpperCase();
+    if (!wanted.has(key)) return true;
+    if (key === 'LYRICS' || key === 'UNSYNCEDLYRICS') return !hasLyrics;
+    return false;
+  });
   const add = (key, value) => { if (String(value || '').trim()) list.push({ key, value: String(value).trim() }); };
   add('TITLE', tags.title);
   add('ARTIST', tags.artist);
   add('ALBUM', tags.album);
   add('DATE', tags.year);
+  if (hasLyrics) add('LYRICS', tags.lyrics);
   const commentBlock = buildComments(vendor, list);
   if (idx >= 0) blocks[idx] = { type: 4, data: commentBlock };
   else blocks.splice(Math.min(1, blocks.length), 0, { type: 4, data: commentBlock });
+
+  if (hasCover) {
+    const pic = flacPictureBlock(tags.cover.data, tags.cover.mime || 'image/jpeg');
+    const oldPic = blocks.findIndex(b => b.type === 6);
+    if (oldPic >= 0) blocks.splice(oldPic, 1);
+    if (pic) blocks.splice(Math.min(1, blocks.length), 0, { type: 6, data: pic });
+  }
 
   const out = [Buffer.from('fLaC', 'ascii')];
   blocks.forEach((b, i) => {
@@ -223,15 +303,23 @@ function rewriteFlac(raw, tags) {
   return Buffer.concat(out);
 }
 
+function isMpegAudio(raw) {
+  if (!raw || raw.length < 4) return false;
+  if (raw[0] !== 0xff || (raw[1] & 0xe0) !== 0xe0) return false;
+  const version = (raw[1] >>> 3) & 0x03;
+  const layer = (raw[1] >>> 1) & 0x03;
+  return version !== 1 && layer !== 0;
+}
+
 function writeAudioTags(filePath, tags) {
   if (!filePath || !path.isAbsolute(filePath)) throw new Error('无效的文件路径');
   const stat = fs.statSync(filePath);
   if (!stat.isFile()) throw new Error('目标不是文件');
   const raw = fs.readFileSync(filePath);
   let out;
-  if (raw.subarray(0, 3).toString('ascii') === 'ID3') out = rewriteId3(raw, tags || {});
+  if (raw.subarray(0, 3).toString('ascii') === 'ID3' || isMpegAudio(raw)) out = rewriteId3(raw, tags || {});
   else if (raw.subarray(0, 4).toString('ascii') === 'fLaC') out = rewriteFlac(raw, tags || {});
-  else throw new Error('只支持 MP3（ID3v2）与 FLAC 文件');
+  else throw new Error('只支持 MP3（ID3v2 或无标签 MP3）与 FLAC 文件');
 
   const backup = `${filePath}.liuli-bak`;
   let madeBackup = false;

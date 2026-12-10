@@ -17,7 +17,7 @@ import { buildDemoTracks, BUILTIN } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.8.1';
+const APP_VERSION = '0.9.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
@@ -57,6 +57,17 @@ const state = {
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0],
   rgEnabled: true,
   webdav: { url: '', user: '', pass: '', file: 'liuli-backup.json' },
+  downloads: {
+    dir: '',
+    template: '{artist} - {title}',
+    concurrency: 2,
+    embedCover: true,
+    embedLyrics: true,
+    autoWebdav: false,
+    webdavDir: 'liuli-music'
+  },
+  downloadQueue: [],
+  downloadRunning: 0,
   sleepMinutes: 0,
   sleepEnd: 0,
   sleepTrackEnd: false,
@@ -73,6 +84,7 @@ const state = {
 const STATS_KEY = 'listenStats';
 const STATS_TICK_MS = 10000;
 const STATS_SAVE_MS = 6000;
+const DL_QUEUE_KEY = 'liuli-download-queue-v1';
 
 const EQ_BANDS = [62, 125, 250, 500, 1000, 2000, 4000, 8000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
@@ -197,6 +209,10 @@ let lyricsTimer = null;
 
 /* ---------------- 小工具 ---------------- */
 const icon = (name, cls = 'ic') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
+async function copyText(text, okMsg = '已复制') {
+  try { await navigator.clipboard.writeText(String(text || '')); toast(okMsg); }
+  catch (e) { toast('复制失败，请手动选择内容', true); }
+}
 const trackById = id => state.tracks.find(t => t.id === id) || onlineMap.get(id) || null;
 function currentTrack() {
   return trackById(state.currentId);
@@ -1251,6 +1267,7 @@ function onlineHTML() {
         <button class="pill-btn" data-online="server">${icon('server')}音乐服务器</button>
         ${hasOpenAudio ? '' : `<button class="pill-btn primary" data-online="open-audio">${icon('globe')}添加开源音频源</button>`}
         <button class="pill-btn" data-online="reload">${icon('import')}刷新</button>
+        ${state.onlineList?.length ? `<button class="pill-btn" data-online="downloadall">${icon('import')}下载全部</button>` : ''}
         <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
       </div>
     </div>
@@ -1376,59 +1393,461 @@ function playOnlineIndex(i) {
   loadTrack(item, true);
 }
 
-function downloadNameFor(t) {
-  let name = String(t.title || '在线音频').replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || '在线音频';
+function dlFileExt(t) {
   const urlExt = extOf(String(t.url || '').split('?')[0]);
   const map = { MP3: 'mp3', OGG: 'ogg', OGA: 'oga', WAV: 'wav', FLAC: 'flac', M4A: 'm4a', AAC: 'aac', OPUS: 'opus', WEBM: 'webm' };
-  const ext = AUDIO_EXT.includes(urlExt) ? urlExt : (map[String(t.format || '').toUpperCase()] || 'mp3');
-  return `${name}.${ext}`;
+  return AUDIO_EXT.includes(urlExt) ? urlExt : (map[String(t.format || '').toUpperCase()] || 'mp3');
+}
+
+function dlCleanPart(s, fallback = '') {
+  return String(s || fallback).replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ').trim();
+}
+
+function downloadNameFor(t, index = 0) {
+  const ext = dlFileExt(t);
+  const vars = {
+    title: dlCleanPart(t.title, '未命名'),
+    artist: dlCleanPart(t.artist, '未知歌手'),
+    album: dlCleanPart(t.album, '未知专辑'),
+    year: dlCleanPart(t.year, ''),
+    source: dlCleanPart(t.sourceName || (t.remote ? '在线' : '本地'), '在线'),
+    index: String(index + 1).padStart(2, '0'),
+    ext
+  };
+  let name = String(state.downloads.template || '{artist} - {title}')
+    .replace(/\{(title|artist|album|year|source|index|ext)\}/gi, (_, key) => vars[String(key).toLowerCase()])
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 170) || `${vars.artist} - ${vars.title}`;
+  if (!name.toLowerCase().endsWith(`.${ext}`)) name += `.${ext}`;
+  return name;
+}
+
+function dlFindExisting(task) {
+  return state.downloadQueue.find(x => x !== task && x.url === task.url && ['queued', 'downloading', 'paused'].includes(x.status));
+}
+
+function queueDownload(t, opts = {}) {
+  if (!t || !t.url) { toast('这条在线音频没有可下载地址', true); return null; }
+  if (!t.duration && !/\.(mp3|flac|wav|ogg|oga|m4a|aac|opus|webm)(?:$|\?)/i.test(t.url)) {
+    toast('直播流不支持离线下载', true);
+    return null;
+  }
+  const task = {
+    id: `dl:${uid()}`,
+    title: t.title || '在线音频',
+    artist: t.artist || '',
+    album: t.album || '',
+    year: t.year || '',
+    duration: Number(t.duration) || 0,
+    format: t.format || '',
+    url: t.url,
+    sourceId: t.sourceId || '',
+    sourceName: t.sourceName || (t.remote ? '在线音源' : '本地'),
+    license: t.license || '',
+    licenseUrl: t.licenseUrl || '',
+    pageUrl: t.pageUrl || '',
+    status: 'queued',
+    progress: 0,
+    addedAt: Date.now(),
+    error: '',
+    filePath: '',
+    webdavStatus: ''
+  };
+  const same = dlFindExisting(task);
+  if (same) { toast('这首已经在下载队列里了', true); return null; }
+  state.downloadQueue.push(task);
+  downloadQueueSave();
+  renderDownloadBadge();
+  if (opts.open) openDownloadsModal();
+  if (opts.silent !== true) toast(`已加入下载队列：${task.title}`);
+  pumpDownloads();
+  return task;
+}
+
+function queueDownloads(list, opts = {}) {
+  const rows = (list || []).slice(0, 200);
+  let added = 0;
+  for (const t of rows) {
+    if (queueDownload(t, { silent: true }) ) added++;
+  }
+  if (opts.open !== false) openDownloadsModal();
+  toast(added ? `已加入 ${added} 首到下载队列` : '这些曲目都已经在队列里了', !added);
+  return added;
 }
 
 async function downloadOnline(t) {
-  if (!t || !t.url) { toast('这条在线音频没有可下载地址', true); return; }
-  if (!t.duration && !/\.(mp3|flac|wav|ogg|oga|m4a|aac|opus|webm)(?:$|\?)/i.test(t.url)) {
-    toast('直播流不支持离线下载', true);
-    return;
-  }
-  const name = downloadNameFor(t);
-  toast(`正在下载「${t.title || name}」…`, false, 0);
+  return queueDownload(t, { open: true });
+}
+
+function downloadQueueSave() {
   try {
-    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ac ? setTimeout(() => ac.abort(), 180000) : null;
-    const res = await fetch(t.url, {
-      mode: 'cors',
-      signal: ac ? ac.signal : undefined
+    const minimal = state.downloadQueue.slice(-120).map(x => ({
+      id: x.id, title: x.title, artist: x.artist, album: x.album, year: x.year,
+      duration: x.duration, format: x.format, url: x.url, sourceId: x.sourceId, sourceName: x.sourceName,
+      license: x.license, licenseUrl: x.licenseUrl, pageUrl: x.pageUrl,
+      status: ['done', 'error', 'canceled', 'paused'].includes(x.status) ? x.status : 'paused',
+      progress: x.status === 'done' ? 100 : x.progress, addedAt: x.addedAt, error: x.error || '', filePath: x.filePath || '', webdavStatus: x.webdavStatus || ''
+    }));
+    localStorage.setItem(DL_QUEUE_KEY, JSON.stringify(minimal));
+  } catch (e) { /* 隐私模式或配额不足就跳过 */ }
+}
+
+function downloadQueueLoad() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(DL_QUEUE_KEY) || '[]');
+    if (!Array.isArray(rows)) return;
+    state.downloadQueue = rows.filter(x => x && x.url && /^https?:/i.test(x.url)).map(x => ({
+      ...x,
+      id: String(x.id || `dl:${uid()}`),
+      status: ['done', 'error', 'canceled'].includes(x.status) ? x.status : 'paused',
+      progress: Number(x.progress) || 0
+    }));
+  } catch (e) { state.downloadQueue = []; }
+}
+
+function renderDownloadBadge() {
+  const active = state.downloadQueue.filter(x => ['queued', 'downloading', 'paused'].includes(x.status)).length;
+  const el = $('dlBadge');
+  if (el) el.textContent = active ? `${active} 首` : '空闲';
+  const done = state.downloadQueue.filter(x => x.status === 'done').length;
+  const btn = $('btnDownloads');
+  if (btn) btn.title = `下载队列：${active} 待处理 · ${done} 已完成`;
+  if ($('modal')?.hidden === false && $('dlList')) renderDownloadQueuePanel();
+}
+
+function pumpDownloads() {
+  const max = Math.max(1, Math.min(3, Number(state.downloads.concurrency) || 2));
+  while (state.downloadRunning < max) {
+    const task = state.downloadQueue.find(x => x.status === 'queued');
+    if (!task) break;
+    task.status = 'downloading';
+    task.progress = 0;
+    state.downloadRunning++;
+    downloadTaskRun(task).catch(e => {
+      if (task.status !== 'paused' && task.status !== 'canceled') {
+        task.status = 'error';
+        task.error = e.message || '下载失败';
+      }
+    }).finally(() => {
+      state.downloadRunning = Math.max(0, state.downloadRunning - 1);
+      downloadQueueSave();
+      renderDownloadBadge();
+      pumpDownloads();
     });
-    if (timer) clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  }
+  downloadQueueSave();
+  renderDownloadBadge();
+}
+
+function dlTaskTrack(task) {
+  const t = trackById(task.id) || task._track || null;
+  if (t) return t;
+  return {
+    ...task,
+    id: task.id,
+    remote: true,
+    cover: null,
+    colors: hashPalette(task.title)
+  };
+}
+
+async function readDownloadBody(res, task) {
+  const total = Number(res.headers.get('content-length')) || 0;
+  if (!res.body || !res.body.getReader) {
     const blob = await res.blob();
+    task.progress = 100;
+    return blob;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    if (total) task.progress = Math.min(99, Math.round(received / total * 100));
+    else task.progress = Math.min(96, Math.round((received / (1024 * 1024)) * 2));
+    renderDownloadBadge();
+  }
+  return new Blob(chunks, { type: res.headers.get('content-type') || 'audio/mpeg' });
+}
+
+async function lookupDownloadLyrics(t) {
+  if (t.lrc) return t.lrc;
+  const queries = [`${t.title || ''} ${t.artist || ''}`.trim(), t.title || ''].filter(Boolean);
+  let results = [];
+  for (const q of queries) {
+    try {
+      const res = await withTimeout(fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(12000)
+      }), 14000, '歌词请求超时');
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data) && data.length) { results = data; break; }
+    } catch (e) { /* 换下一个查询 */ }
+  }
+  const synced = results.filter(x => x && x.syncedLyrics && !x.instrumental);
+  if (!synced.length) return '';
+  const nt = normMatch(t.title), na = normMatch(t.artist);
+  const scored = synced.map(x => {
+    let score = 0;
+    if (normMatch(x.trackName) === nt) score += 100;
+    else if (normMatch(x.trackName).includes(nt) || nt.includes(normMatch(x.trackName))) score += 45;
+    if (na && normMatch(x.artistName) === na) score += 60;
+    else if (na && (normMatch(x.artistName).includes(na) || na.includes(normMatch(x.artistName)))) score += 20;
+    if (t.duration && x.duration) {
+      const d = Math.abs(Number(x.duration) - Number(t.duration));
+      if (d <= 2) score += 30;
+      else if (d <= 8) score += 10;
+      else score -= Math.min(30, d / 10);
+    }
+    return { x, score };
+  }).sort((a, b) => b.score - a.score);
+  return scored[0]?.x?.syncedLyrics || '';
+}
+
+async function lookupDownloadCover(t) {
+  if (t.cover) {
+    try {
+      if (typeof t.cover === 'string') {
+        const res = await withTimeout(fetch(t.cover, { mode: 'cors' }), 12000, '封面图片超时');
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob.size && blob.size < 6 * 1024 * 1024) return { data: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || 'image/jpeg' };
+        }
+      } else if (t.cover instanceof Blob) {
+        return { data: new Uint8Array(await t.cover.arrayBuffer()), mime: t.cover.type || 'image/jpeg' };
+      }
+    } catch (e) { /* 继续走 iTunes */ }
+  }
+  try {
+    const term = [t.title, t.artist].filter(Boolean).join(' ').trim();
+    const res = await withTimeout(fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=8`, {
+      signal: AbortSignal.timeout(12000)
+    }), 14000, '封面请求超时');
+    if (!res.ok) return null;
+    const data = await res.json();
+    const results = Array.isArray(data.results) ? data.results : [];
+    const best = results.find(x => x && x.artworkUrl100);
+    if (!best) return null;
+    const img = String(best.artworkUrl100).replace(/\/100x100bb(-\d+)?\./, '/600x600bb$1.');
+    const ir = await fetch(img, { mode: 'cors' });
+    if (!ir.ok) return null;
+    const blob = await ir.blob();
+    if (!blob.size || blob.size > 6 * 1024 * 1024) return null;
+    return { data: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || 'image/jpeg', url: img };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function copyLocalTrack(t) {
+  if (!window.liuliDesktop?.copyDownload) { toast('只有桌面版支持另存', true); return; }
+  const r = await window.liuliDesktop.chooseDownloadDir();
+  if (!r?.ok) return;
+  const ext = extOf(t.name || '') || dlFileExt(t);
+  const name = t.name && extOf(t.name) ? t.name : downloadNameFor(t);
+  const out = await window.liuliDesktop.copyDownload({ src: t.absPath, dir: r.dir, name });
+  if (out?.ok) toast(`已另存：${out.filePath}`, false, 3600);
+  else toast(out?.error || '另存失败', true);
+}
+
+function downloadWebdavBase() {
+  return String(state.webdav.url || '').trim().replace(/\/+$/, '');
+}
+
+function downloadWebdavPath(fileName) {
+  const dir = dlCleanPart(state.downloads.webdavDir || 'liuli-music').replace(/\\/g, '/');
+  const base = downloadWebdavBase();
+  return `${base}/${dir.split('/').map(encodeURIComponent).join('/')}/${encodeURIComponent(fileName)}`;
+}
+
+async function ensureDownloadWebdavDir() {
+  const base = downloadWebdavBase();
+  if (!base) throw new Error('还没有配置 WebDAV 地址');
+  const dir = dlCleanPart(state.downloads.webdavDir || 'liuli-music').replace(/\\/g, '/');
+  const segs = dir.split('/').filter(Boolean);
+  let cur = base;
+  for (const seg of segs) {
+    cur += `/${encodeURIComponent(seg)}`;
+    const r = await webdavRequest('MKCOL', cur, basicAuthHeader(state.webdav.user, state.webdav.pass));
+    if (!r.ok) throw new Error(r.error || 'WebDAV 目录创建失败');
+    if (![200, 201, 204, 301, 405].includes(Number(r.status))) throw new Error(`WebDAV 目录创建失败 · HTTP ${r.status}`);
+  }
+  return `${cur}/`;
+}
+
+async function uploadDownloadedTask(task) {
+  if (!window.liuliDesktop?.webdavPutFile) return { ok: false, error: '网页版不能上传二进制文件' };
+  if (!task.filePath) return { ok: false, error: '文件还没保存到磁盘' };
+  if (!downloadWebdavBase()) return { ok: false, error: '还没有配置 WebDAV 地址' };
+  const folder = await ensureDownloadWebdavDir();
+  const url = `${folder}${encodeURIComponent(task.fileName || task.title)}`;
+  const r = await window.liuliDesktop.webdavPutFile({
+    url,
+    filePath: task.filePath,
+    headers: basicAuthHeader(state.webdav.user, state.webdav.pass),
+    contentType: 'audio/mpeg'
+  });
+  if (r.ok && r.status < 400) return { ok: true, url };
+  return { ok: false, error: r.ok ? `HTTP ${r.status}` : (r.error || '上传失败') };
+}
+
+async function downloadTaskRun(task) {
+  if (!task || task.status !== 'downloading') return;
+  const t = state.onlineList.find(x => x.id === task.id) || onlineMap.get(task.id) || dlTaskTrack(task);
+  t.title = t.title || task.title;
+  t.artist = t.artist || task.artist;
+  task.fileName = downloadNameFor(t, state.downloadQueue.indexOf(task));
+  task._track = t;
+  const ac = new AbortController();
+  task._ac = ac;
+  const timer = setTimeout(() => ac.abort(), 300000);
+  try {
+    const res = await fetch(t.url, { mode: 'cors', signal: ac.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await readDownloadBody(res, task);
     if (blob.size > 512 * 1024 * 1024) throw new Error('文件超过 512MB，已取消');
-    const file = new File([blob], name, {
-      type: blob.type || 'audio/mpeg',
-      lastModified: Date.now()
-    });
+    if (!blob.size) throw new Error('下载结果为 0 字节');
+    const file = new File([blob], task.fileName, { type: blob.type || 'audio/mpeg', lastModified: Date.now() });
+    const cover = state.downloads.embedCover ? await lookupDownloadCover(t) : null;
+    const lyrics = state.downloads.embedLyrics ? await lookupDownloadLyrics(t) : '';
+    if (lyrics && !t.lrc) { t.lrc = lyrics; dbPut('tracks', t).catch(() => {}); }
+    if (cover?.url && !t.cover) t.cover = cover.url;
+
     const track = await buildTrackFromFile(file, {
       title: t.title, artist: t.artist, album: t.album, year: t.year, duration: t.duration
     });
-    track.path = `在线缓存/${name}`;
-    track.absPath = '';
+    track.path = `在线缓存/${task.fileName}`;
     track.remote = false;
-    track.sourceId = t.sourceId;
-    track.sourceName = t.sourceName;
-    track.license = t.license;
-    track.licenseUrl = t.licenseUrl;
-    track.pageUrl = t.pageUrl;
-    track.cover = null;
-    track.colors = t.colors || hashPalette(t.title || name);
+    track.sourceId = t.sourceId || task.sourceId;
+    track.sourceName = t.sourceName || task.sourceName;
+    track.license = t.license || task.license;
+    track.licenseUrl = t.licenseUrl || task.licenseUrl;
+    track.pageUrl = t.pageUrl || task.pageUrl;
+    track.cover = cover ? new Blob([cover.data], { type: cover.mime }) : null;
+    track.colors = t.colors || hashPalette(t.title || task.title);
+    track.lrc = lyrics || t.lrc || null;
+
+    let saveResult = null;
+    if (window.liuliDesktop?.saveDownload) {
+      const dir = state.downloads.dir || (await window.liuliDesktop.defaultDownloadDir())?.dir || '';
+      saveResult = await window.liuliDesktop.saveDownload({
+        dir,
+        name: task.fileName,
+        bytes: new Uint8Array(await blob.arrayBuffer()),
+        tags: { title: track.title, artist: track.artist, album: track.album, year: track.year },
+        cover: cover ? { data: cover.data, mime: cover.mime } : null,
+        lyrics,
+        embedCover: !!state.downloads.embedCover,
+        embedLyrics: !!state.downloads.embedLyrics
+      });
+      if (saveResult?.ok) {
+        track.absPath = saveResult.filePath;
+        task.filePath = saveResult.filePath;
+        task.warning = saveResult.warning || '';
+        if (state.downloads.autoWebdav) {
+          const up = await uploadDownloadedTask(task);
+          task.webdavStatus = up.ok ? '已同步 WebDAV' : `WebDAV：${up.error}`;
+        }
+      } else {
+        task.warning = saveResult?.error || '桌面临时目录保存失败，已保留在应用曲库';
+      }
+    } else {
+      task.warning = '网页版只保留在应用曲库；桌面版才会保存文件并内嵌封面 / 歌词';
+      try {
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = task.fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+      } catch (e) { /* ignore */ }
+    }
+
     const dup = state.tracks.find(x => x.name === track.name && Math.abs(Number(x.size || 0) - track.size) < 1024);
-    if (dup) { toast('这首已经下载过了'); return; }
-    await dbPut('tracks', track);
-    state.tracks.push(track);
+    if (!dup) {
+      await dbPut('tracks', track);
+      state.tracks.push(track);
+    }
+    task.status = 'done';
+    task.progress = 100;
+    task.error = '';
+    task.trackId = dup?.id || track.id;
     renderAll();
-    toast(`已下载到本地曲库：${track.title}`);
+    toast(`下载完成：${track.title}${task.webdavStatus ? ' · ' + task.webdavStatus : ''}`, false, 3200);
   } catch (e) {
-    toast('下载失败：' + (e.message || '网络或跨域限制'), true, 3600);
+    if (task.status === 'paused' || task.status === 'canceled' || e.name === 'AbortError') {
+      if (task.status === 'downloading') task.status = 'paused';
+    } else {
+      task.status = 'error';
+      task.error = e.message || '下载失败';
+      toast(`下载失败：${task.title} · ${task.error}`, true, 3600);
+    }
+  } finally {
+    clearTimeout(timer);
+    task._ac = null;
+    renderDownloadBadge();
   }
+}
+
+function pauseDownloads() {
+  for (const task of state.downloadQueue) {
+    if (task.status === 'queued') task.status = 'paused';
+    if (task.status === 'downloading' && task._ac) { task.status = 'paused'; task._ac.abort(); }
+  }
+  downloadQueueSave();
+  renderDownloadBadge();
+  toast('下载队列已暂停');
+}
+
+function resumeDownloads() {
+  for (const task of state.downloadQueue) if (task.status === 'paused') task.status = 'queued';
+  downloadQueueSave();
+  renderDownloadBadge();
+  pumpDownloads();
+  toast('继续下载');
+}
+
+function retryDownload(task) {
+  if (!task || task.status !== 'error') return;
+  task.status = 'queued';
+  task.error = '';
+  task.progress = 0;
+  downloadQueueSave();
+  pumpDownloads();
+}
+
+function clearFinishedDownloads() {
+  const keep = state.downloadQueue.filter(x => !['done', 'canceled'].includes(x.status));
+  state.downloadQueue = keep;
+  downloadQueueSave();
+  renderDownloadBadge();
+  if ($('dlList')) renderDownloadQueuePanel();
+  toast('已清理完成的下载记录');
+}
+
+function removeDownloadTask(task) {
+  if (!task) return;
+  if (task.status === 'downloading' && task._ac) task._ac.abort();
+  state.downloadQueue = state.downloadQueue.filter(x => x.id !== task.id);
+  downloadQueueSave();
+  renderDownloadBadge();
+}
+
+function downloadStatusLabel(task) {
+  if (task.status === 'queued') return '排队中';
+  if (task.status === 'downloading') return task.progress ? `下载中 ${task.progress}%` : '下载中';
+  if (task.status === 'paused') return '已暂停';
+  if (task.status === 'done') return task.webdavStatus || '已完成';
+  if (task.status === 'error') return '失败';
+  return '已取消';
 }
 
 function normMatch(s) {
@@ -2212,9 +2631,13 @@ function renderLyrics() {
     state.lyricIndex = -1;
     return;
   }
-  box.innerHTML = state.lyrics.map((l, i) =>
-    `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span></div>`
-  ).join('');
+  box.innerHTML = state.lyrics.map((l, i) => {
+    if (l.words?.length) {
+      const inner = l.words.map(w => `<span class="word" data-wt="${Number(w.t).toFixed(3)}">${esc(w.text)}</span>`).join('');
+      return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke words">${inner}</span></div>`;
+    }
+    return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span></div>`;
+  }).join('');
   state.lyricEls = [...box.querySelectorAll('.lyr-line')];
   state.lyricIndex = -1;
   box.scrollTop = 0;
@@ -2245,6 +2668,7 @@ function updateLyric(t) {
       if (i !== idx) {
         const k = el.querySelector('.karaoke');
         if (k) k.style.setProperty('--p', '0%');
+        el.querySelectorAll('.word').forEach(w => w.classList.remove('done', 'cur'));
       }
     });
     state.lyricIndex = idx;
@@ -2257,9 +2681,19 @@ function updateLyric(t) {
     const next = state.lyrics[idx + 1];
     const end = next ? next.t : cur.t + Math.max(2.5, (state.lyrics.length > 1 ? 3 : 4));
     const span = Math.max(0.6, end - cur.t);
-    const p = clamp((ct - cur.t) / span, 0, 1);
-    const k = line.querySelector('.karaoke');
-    if (k) k.style.setProperty('--p', (p * 100).toFixed(1) + '%');
+    if (cur.words?.length) {
+      const els = [...line.querySelectorAll('.word')];
+      let last = -1;
+      els.forEach((el, i) => { if (Number(el.dataset.wt) <= ct + 0.03) last = i; });
+      els.forEach((el, i) => {
+        el.classList.toggle('done', i <= last);
+        el.classList.toggle('cur', i === last);
+      });
+    } else {
+      const p = clamp((ct - cur.t) / span, 0, 1);
+      const k = line.querySelector('.karaoke');
+      if (k) k.style.setProperty('--p', (p * 100).toFixed(1) + '%');
+    }
   }
 }
 
@@ -2805,7 +3239,187 @@ function pushTrayState() {
     artist: t?.artist || '',
     playing: !!state.playing
   });
+  publishApiState();
 }
+
+/* ---------------- 本地 AI 控制接口（页面侧执行器） ---------------- */
+function apiTrack(t) {
+  if (!t) return null;
+  return {
+    id: t.id,
+    title: t.title || '',
+    artist: t.artist || '',
+    album: t.album || '',
+    year: t.year || '',
+    duration: Number(t.duration || 0) || 0,
+    remote: !!t.remote,
+    source: t.sourceName || (t.remote ? 'online' : 'local'),
+    fav: !!t.fav
+  };
+}
+
+function apiSnapshot() {
+  const t = currentTrack();
+  const el = player();
+  const d = trackDuration();
+  const pos = Number(el.currentTime || 0) || 0;
+  const lyrics = state.lyrics || [];
+  return {
+    ok: true,
+    app: 'liuli-music',
+    version: APP_VERSION,
+    playing: !!state.playing,
+    position: Math.round(pos * 10) / 10,
+    duration: Math.round(d * 10) / 10,
+    volume: Math.round(state.volume * 100) / 100,
+    muted: !!state.muted,
+    mode: state.mode,
+    rate: state.rate,
+    track: apiTrack(t),
+    queue: {
+      index: state.qIndex,
+      length: state.queue.length,
+      items: state.queue.slice(0, 200).map(id => apiTrack(trackById(id))).filter(Boolean)
+    },
+    lyric: lyrics.length ? {
+      count: lyrics.length,
+      index: state.lyricIndex,
+      line: lyrics[Math.max(0, state.lyricIndex)]?.text || ''
+    } : null
+  };
+}
+
+async function apiSearch(query, limit = 20) {
+  const q = String(query || '').trim();
+  const n = Math.min(80, Math.max(1, Number(limit) || 20));
+  if (!q) return [];
+  const local = state.tracks
+    .filter(t => `${t.title || ''} ${t.artist || ''} ${t.album || ''}`.toLowerCase().includes(q.toLowerCase()))
+    .slice(0, n);
+  if (!activeSources().length) return local.map(apiTrack);
+  await searchOnline(q);
+  const online = (state.onlineList || []).slice(0, n).map(apiTrack);
+  return [...local, ...online].slice(0, n);
+}
+
+async function handleApiCommand(action, payload = {}) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  if (action === 'state') return { state: apiSnapshot() };
+
+  if (action === 'play') {
+    let target = null;
+    if (p.id && trackById(String(p.id))) target = trackById(String(p.id));
+    else if (p.query) {
+      const results = await apiSearch(String(p.query), Math.max(5, Number(p.limit) || 10));
+      target = trackById(results[Number(p.index) || 0]?.id) || results[Number(p.index) || 0] || null;
+      if (!target) throw new Error(`没有找到「${p.query}」`);
+      if (target.remote) {
+        state.queue = (state.onlineList || []).map(x => x.id);
+        state.qIndex = Math.max(0, state.queue.indexOf(target.id));
+      }
+    } else if (Number.isFinite(Number(p.index)) && state.queue.length) {
+      target = trackById(state.queue[clamp(Number(p.index), 0, state.queue.length - 1)]);
+    }
+    if (target) {
+      if (state.queue.indexOf(target.id) < 0) {
+        state.queue = [target.id];
+        state.qIndex = 0;
+      }
+      loadTrack(target, p.autoplay !== false);
+    } else if (state.currentId) {
+      const el = player();
+      if (el.paused) await el.play().catch(err => { throw new Error('播放失败：' + err.message); });
+    } else {
+      throw new Error('当前没有可播放的曲目');
+    }
+    return { state: apiSnapshot(), track: apiTrack(currentTrack()) };
+  }
+
+  if (action === 'pause') {
+    if (!player().paused) player().pause();
+    return { state: apiSnapshot() };
+  }
+
+  if (action === 'resume') {
+    const el = player();
+    if (el.paused) await el.play().catch(err => { throw new Error('播放失败：' + err.message); });
+    return { state: apiSnapshot() };
+  }
+
+  if (action === 'toggle') {
+    togglePlay();
+    return { state: apiSnapshot() };
+  }
+
+  if (action === 'next' || action === 'prev') {
+    step(action === 'next' ? 1 : -1);
+    return { state: apiSnapshot(), track: apiTrack(currentTrack()) };
+  }
+
+  if (action === 'seek') {
+    const el = player();
+    const total = trackDuration();
+    let next = Number(p.seconds);
+    if (!Number.isFinite(next)) next = Number(el.currentTime || 0) + (Number(p.delta) || 0);
+    next = clamp(next, 0, total || 0);
+    try { el.currentTime = next; } catch (e) { /* ignore */ }
+    updateProgress();
+    return { state: apiSnapshot() };
+  }
+
+  if (action === 'volume') {
+    const level = Number(p.level ?? p.volume);
+    if (!Number.isFinite(level)) throw new Error('volume 需要 0–1 的数字');
+    state.muted = false;
+    state.volume = clamp(level, 0, 1);
+    applyVolume();
+    saveSetting('volume', state.volume);
+    pushTrayState();
+    return { state: apiSnapshot() };
+  }
+
+  if (action === 'search') {
+    const results = await apiSearch(String(p.query || ''), Number(p.limit) || 20);
+    return { query: String(p.query || ''), results, state: apiSnapshot() };
+  }
+
+  if (action === 'enqueue') {
+    const ids = Array.isArray(p.ids) ? p.ids : (p.id ? [p.id] : []);
+    const added = [];
+    for (const id of ids.slice(0, 200)) {
+      const t = trackById(String(id));
+      if (!t) continue;
+      if (!state.queue.includes(t.id)) state.queue.push(t.id);
+      added.push(t.id);
+    }
+    state.qIndex = state.currentId ? state.queue.indexOf(state.currentId) : -1;
+    renderNav();
+    if (state.view.type === 'queue') renderMain();
+    return { state: apiSnapshot(), added };
+  }
+
+  throw new Error(`不支持的控制：${action}`);
+}
+
+function installApiBridge() {
+  if (!window.liuliDesktop?.onApiCommand) return;
+  window.liuliDesktop.onApiCommand(async msg => {
+    const { id, action, payload } = msg || {};
+    try {
+      const result = await handleApiCommand(String(action || ''), payload || {});
+      window.liuliDesktop.apiReply(id, { ok: true, result });
+      publishApiState();
+    } catch (e) {
+      window.liuliDesktop.apiReply(id, { ok: false, error: e.message || '控制失败' });
+    }
+  });
+}
+
+function publishApiState() {
+  if (!window.liuliDesktop?.setApiState) return;
+  try { window.liuliDesktop.setApiState(apiSnapshot()); } catch (e) { /* ignore */ }
+}
+
 
 function updateMediaSession(t) {
   if (!('mediaSession' in navigator) || !t) return;  try {
@@ -3372,6 +3986,31 @@ async function importM3U(file) {
   renderAll();
   setView('playlist', pl.id);
   toast(`已导入「${name}」：匹配 ${unique.length} 首${missing ? `，${missing} 首未在曲库找到` : ''}`, missing > 0);
+}
+
+async function refreshBuiltinLyrics() {
+  const builtins = state.tracks.filter(t => t.builtin);
+  if (!builtins.length) return;
+  const byName = new Map(BUILTIN.map(d => [`${d.title}.mp3`, d.file]));
+  let changed = 0;
+  for (const t of builtins) {
+    const file = byName.get(t.name);
+    if (!file) continue;
+    try {
+      const res = await fetch(`assets/audio/${file}.lrc`, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const text = await res.text();
+      if (!text.includes('<') || text.length < 40) continue;
+      if (t.lrc === text) continue;
+      t.lrc = text;
+      await dbPut('tracks', t);
+      changed++;
+    } catch (e) { /* 离线或资源缺失时保留原歌词 */ }
+  }
+  if (changed) {
+    if (state.currentId) renderLyrics();
+    toast('内置曲目歌词已升级为逐字版本', false, 2600);
+  }
 }
 
 let demoTask = null;
@@ -4385,6 +5024,257 @@ async function webdavDownload() {
 }
 
 /* ---------------- 手机 / 局域网入口 ---------------- */
+/* ---------------- 下载队列 ---------------- */
+function readDownloadFields() {
+  const card = $('modalCard');
+  const pick = id => card.querySelector(id)?.value ?? '';
+  state.downloads = {
+    ...state.downloads,
+    dir: pick('#dlDir').trim(),
+    template: pick('#dlTemplate').trim() || '{artist} - {title}',
+    concurrency: clamp(Number(pick('#dlConcurrency')) || 2, 1, 3),
+    embedCover: !!card.querySelector('#dlEmbedCover')?.checked,
+    embedLyrics: !!card.querySelector('#dlEmbedLyrics')?.checked,
+    autoWebdav: !!card.querySelector('#dlAutoWebdav')?.checked,
+    webdavDir: pick('#dlWebdavDir').trim() || 'liuli-music'
+  };
+  saveSetting('downloads', state.downloads);
+  return state.downloads;
+}
+
+function saveDownloadFields() {
+  const cfg = readDownloadFields();
+  toast(`下载设置已保存 · ${cfg.concurrency} 路并发`);
+}
+
+async function chooseDownloadFolder() {
+  if (!window.liuliDesktop?.chooseDownloadDir) {
+    toast('网页版由浏览器决定保存位置；桌面版可以选择目录', true);
+    return;
+  }
+  const r = await window.liuliDesktop.chooseDownloadDir();
+  if (!r?.ok) return;
+  state.downloads.dir = r.dir;
+  saveSetting('downloads', state.downloads);
+  const input = $('dlDir');
+  if (input) input.value = r.dir;
+  toast('下载目录已更新');
+}
+
+async function openDownloadFolder() {
+  const dir = state.downloads.dir || (await window.liuliDesktop?.defaultDownloadDir?.())?.dir;
+  if (!dir) { toast('还没有下载目录', true); return; }
+  if (!window.liuliDesktop?.openDownloadDir) { toast('网页版请在浏览器下载列表里打开', true); return; }
+  const r = await window.liuliDesktop.openDownloadDir(dir);
+  if (!r?.ok) toast(r?.error || '打开目录失败', true);
+}
+
+async function testDownloadWebdav() {
+  readDownloadFields();
+  const base = downloadWebdavBase();
+  if (!base) { toast('先填 WebDAV 地址', true); return; }
+  const r = await webdavRequest('PROPFIND', base, {
+    Depth: '0',
+    ...basicAuthHeader(state.webdav.user, state.webdav.pass)
+  });
+  if (r.ok && [200, 207, 301, 302, 404].includes(Number(r.status))) {
+    toast(`WebDAV 可访问 · HTTP ${r.status}`);
+  } else {
+    toast(`WebDAV 连接失败 · ${r.ok ? 'HTTP ' + r.status : (r.error || '未知错误')}`, true);
+  }
+}
+
+function renderDownloadQueuePanel() {
+  const list = $('dlList');
+  if (!list) return;
+  const tasks = state.downloadQueue;
+  if (!tasks.length) {
+    list.innerHTML = '<div class="dl-empty">队列是空的。去「在线音源」点下载，或把搜索结果一次批量加入。</div>';
+    return;
+  }
+  const order = { downloading: 0, queued: 1, paused: 2, error: 3, done: 4, canceled: 5 };
+  list.innerHTML = [...tasks].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9)).map(task => {
+    const badge = task.status === 'done' ? '✓ 完成' : task.status === 'error' ? '失败' : task.status === 'paused' ? '已暂停' : task.status === 'queued' ? '排队中' : `${task.progress || 0}%`;
+    const p = task.status === 'done' ? 100 : task.progress || 0;
+    return `<div class="dl-row" data-dl-id="${esc(task.id)}">
+      <div class="dl-row-main">
+        <strong>${esc(task.title)}</strong>
+        <em>${esc(task.artist || task.sourceName || '未知歌手')} · ${esc(task.fileName || downloadNameFor(task))}</em>
+        <div class="dl-bar"><i style="width:${p}%"></i></div>
+        ${task.error ? `<span class="dl-err">${esc(task.error)}</span>` : ''}
+        ${task.warning ? `<span class="dl-warn">${esc(task.warning)}</span>` : ''}
+        ${task.webdavStatus ? `<span class="dl-note">${esc(task.webdavStatus)}</span>` : ''}
+      </div>
+      <div class="dl-row-side">
+        <b class="${task.status}">${badge}</b>
+        ${task.status === 'error' ? `<button class="mini-link" data-dl-act="retry">重试</button>` : ''}
+        ${task.status === 'downloading' || task.status === 'queued' ? `<button class="mini-link" data-dl-act="pause">暂停</button>` : ''}
+        ${task.status === 'done' && task.filePath ? `<button class="mini-link" data-dl-act="open">打开目录</button>` : ''}
+        <button class="mini-link danger" data-dl-act="remove">移除</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function openDownloadsModal() {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card dl-card';
+  const cfg = state.downloads;
+  card.innerHTML = `
+    <h3>下载队列 <span class="ai-pill" id="dlActive">${state.downloadRunning || 0} 路运行</span></h3>
+    <p>批量下载在线音源，文件按模板命名；桌面版可把封面与歌词写进 MP3 / FLAC，并可自动同步到 WebDAV。</p>
+    <div class="dl-fields">
+      <label class="wide">下载目录 <input type="text" id="dlDir" placeholder="留空使用系统音乐目录 / 琉璃音乐" value="${esc(cfg.dir)}"></label>
+      <button class="mini-link dl-choose" data-dl-choose>选择目录</button>
+      <label class="wide">文件命名模板 <input type="text" id="dlTemplate" placeholder="{artist} - {title}" value="${esc(cfg.template)}"></label>
+      <label>并发下载
+        <select id="dlConcurrency">
+          ${[1, 2, 3].map(n => `<option value="${n}" ${Number(cfg.concurrency) === n ? 'selected' : ''}>${n} 路</option>`).join('')}
+        </select>
+      </label>
+      <label class="wide">WebDAV 音乐目录 <input type="text" id="dlWebdavDir" placeholder="liuli-music" value="${esc(cfg.webdavDir)}"></label>
+    </div>
+    <div class="dl-checks">
+      <label><input type="checkbox" id="dlEmbedCover" ${cfg.embedCover ? 'checked' : ''}> 内嵌封面</label>
+      <label><input type="checkbox" id="dlEmbedLyrics" ${cfg.embedLyrics ? 'checked' : ''}> 内嵌歌词</label>
+      <label><input type="checkbox" id="dlAutoWebdav" ${cfg.autoWebdav ? 'checked' : ''}> 完成后同步 WebDAV</label>
+    </div>
+    <div class="dl-toolbar">
+      <button class="mini-link" data-dl-save>保存设置</button>
+      <button class="mini-link" data-dl-resume>继续</button>
+      <button class="mini-link" data-dl-pause>暂停</button>
+      <button class="mini-link" data-dl-open>打开目录</button>
+      <button class="mini-link" data-dl-webdav>测试 WebDAV</button>
+      <button class="mini-link danger" data-dl-clear>清除已完成</button>
+    </div>
+    <div class="dl-list" id="dlList"></div>
+    <div class="dl-hint">命名变量：{title} {artist} {album} {year} {source} {index} {ext}。WebDAV 使用「备份 / 恢复」里的服务器与账号。</div>
+    <div class="modal-actions">
+      <button class="btn" data-close>关闭</button>
+      <button class="btn primary" data-dl-batch>把当前搜索结果加入队列</button>
+    </div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  card.querySelector('[data-dl-choose]').onclick = chooseDownloadFolder;
+  card.querySelector('[data-dl-save]').onclick = saveDownloadFields;
+  card.querySelector('[data-dl-resume]').onclick = resumeDownloads;
+  card.querySelector('[data-dl-pause]').onclick = pauseDownloads;
+  card.querySelector('[data-dl-open]').onclick = openDownloadFolder;
+  card.querySelector('[data-dl-webdav]').onclick = testDownloadWebdav;
+  card.querySelector('[data-dl-clear]').onclick = clearFinishedDownloads;
+  card.querySelector('[data-dl-batch]').onclick = () => queueDownloads(state.onlineList, { open: false });
+  card.querySelectorAll('input,select').forEach(el => el.addEventListener('change', () => readDownloadFields()));
+  card.querySelector('#dlList').addEventListener('click', e => {
+    const btn = e.target.closest('[data-dl-act]');
+    if (!btn) return;
+    const row = btn.closest('.dl-row');
+    const task = state.downloadQueue.find(x => x.id === row?.dataset.dlId);
+    if (!task) return;
+    if (btn.dataset.dlAct === 'retry') retryDownload(task);
+    if (btn.dataset.dlAct === 'pause') { task.status = 'paused'; task._ac?.abort(); downloadQueueSave(); renderDownloadBadge(); }
+    if (btn.dataset.dlAct === 'remove') removeDownloadTask(task);
+    if (btn.dataset.dlAct === 'open') openDownloadFolder();
+  });
+  card.querySelector('#dlActive').textContent = `${state.downloadRunning || 0} 路运行`;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  renderDownloadQueuePanel();
+}
+
+
+function aiBadge(info) {
+  const el = $('aiBadge');
+  if (!el) return;
+  el.textContent = info?.enabled ? `${info.port || '本地'} · ${info.clients || 0} 客户端` : '未启用';
+}
+
+async function refreshAiBadge() {
+  if (!window.liuliDesktop?.apiInfo) {
+    const btn = $('btnAiApi');
+    if (btn) btn.hidden = true;
+    return;
+  }
+  try { aiBadge(await window.liuliDesktop.apiInfo()); } catch (e) { /* ignore */ }
+}
+
+async function openAiApiModal() {
+  if (!window.liuliDesktop?.apiInfo) { toast('AI 控制接口只在桌面版提供', true); return; }
+  const info = await window.liuliDesktop.apiInfo();
+  aiBadge(info);
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card ai-card';
+  if (!info.enabled) {
+    card.innerHTML = `<h3>AI 控制接口</h3>
+      <p>本地服务没有启动成功。请确认端口 4789 没有被别的程序占用，然后重启应用。</p>
+      <div class="modal-actions"><button class="btn" data-close>关闭</button></div>`;
+    card.querySelector('[data-close]').onclick = () => { $('modal').hidden = true; card.className = 'modal-card'; };
+    return;
+  }
+  const base = info.baseUrl;
+  const token = info.token;
+  card.innerHTML = `
+    <h3>AI 控制接口 <span class="ai-pill">HTTP + SSE</span></h3>
+    <p>只监听 <code>127.0.0.1</code>，所有请求都要 Bearer token。适合本机 AI、脚本或快捷指令控制播放器，不会暴露到局域网。</p>
+    <div class="ai-grid">
+      <div class="ai-item"><span>服务地址</span><code id="aiBase">${esc(base)}</code></div>
+      <div class="ai-item"><span>在线客户端</span><strong>${info.clients || 0}</strong></div>
+    </div>
+    <div class="ai-token-row">
+      <label>访问 token</label>
+      <code id="aiToken">${'•'.repeat(28)}</code>
+      <button class="mini-link" data-ai-reveal>显示</button>
+      <button class="mini-link" data-ai-copy>复制</button>
+      <button class="mini-link danger" data-ai-reset>重置</button>
+    </div>
+    <div class="ai-examples">
+      <div class="market-head">试试这些请求 <em>复制到终端或 AI 工具</em></div>
+      <pre data-ai-example="state">curl -H "Authorization: Bearer &lt;token&gt;" ${esc(base)}/v1/state</pre>
+      <pre data-ai-example="play">curl -X POST -H "Authorization: Bearer &lt;token&gt;" -H "Content-Type: application/json" -d '{"query":"晴天"}' ${esc(base)}/v1/play</pre>
+      <pre data-ai-example="events">curl -N -H "Authorization: Bearer &lt;token&gt;" ${esc(base)}/v1/events</pre>
+      <div class="ai-example-actions">
+        <button class="mini-link" data-ai-copy-example="state">复制状态请求</button>
+        <button class="mini-link" data-ai-copy-example="play">复制播放请求</button>
+        <button class="mini-link" data-ai-copy-example="events">复制 SSE</button>
+      </div>
+    </div>
+    <p class="ai-note">接口支持：状态、播放/暂停、上一首/下一首、进度、音量、搜索、队列和 SSE 状态流。重置 token 会让已接入的客户端立即断开。</p>
+    <div class="modal-actions">
+      <button class="btn" data-close>关闭</button>
+      <button class="btn primary" data-ai-copy-all>复制接入信息</button>
+    </div>`;
+  let shown = false;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  card.querySelector('[data-ai-reveal]').onclick = e => {
+    shown = !shown;
+    card.querySelector('#aiToken').textContent = shown ? token : '•'.repeat(28);
+    e.currentTarget.textContent = shown ? '隐藏' : '显示';
+  };
+  card.querySelector('[data-ai-copy]').onclick = () => copyText(token, 'token 已复制');
+  card.querySelector('[data-ai-copy-all]').onclick = () => copyText(
+    `琉璃音乐 AI 控制接口\n地址：${base}\ntoken：${token}\n状态：${base}/v1/state\nSSE：${base}/v1/events\n文档：${base}/v1`,
+    '接入信息已复制'
+  );
+  card.querySelector('[data-ai-reset]').onclick = async () => {
+    const ok = await confirmModal('重置访问 token？', '已接入的客户端会立即断开，需要用新 token 重新连接。');
+    if (!ok) return;
+    const next = await window.liuliDesktop.regenerateApiToken();
+    toast('token 已重置');
+    await openAiApiModal();
+    aiBadge(next);
+  };
+  const example = type => {
+    if (type === 'state') return `curl -H "Authorization: Bearer ${token}" ${base}/v1/state`;
+    if (type === 'play') return `curl -X POST -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d '{"query":"晴天"}' ${base}/v1/play`;
+    return `curl -N -H "Authorization: Bearer ${token}" ${base}/v1/events`;
+  };
+  card.querySelectorAll('[data-ai-copy-example]').forEach(btn => {
+    btn.onclick = () => copyText(example(btn.dataset.aiCopyExample), '请求已复制');
+  });
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+}
+
 async function openLanModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -4490,6 +5380,8 @@ function showCtxMenu(t, x, y) {
     <button data-ctx="fav">${icon('heart')}${t.fav ? '取消喜欢' : '喜欢'}</button>
     <button data-ctx="next">${icon('queue')}下一首播放</button>
     <button data-ctx="add">${icon('plus')}加入歌单</button>
+    ${window.liuliDesktop?.isDesktop && t.absPath ? `<button data-ctx="reveal">${icon('disc')}在文件夹中显示</button>
+    <button data-ctx="copy">${icon('import')}另存一份到…</button>` : ''}
     ${state.view.type === 'queue' ? `
     <button data-ctx="up">↑ 上移一位</button>
     <button data-ctx="down">↓ 下移一位</button>` : ''}
@@ -4512,6 +5404,8 @@ async function runCtxAction(action) {
   if (action === 'fav') { await toggleFav(t); renderAll(); return; }
   if (action === 'next') { playNext(t); return; }
   if (action === 'add') { openPlaylistPicker(t); return; }
+  if (action === 'reveal') { window.liuliDesktop?.revealFile?.(t.absPath).then(r => { if (!r?.ok) toast(r?.error || '找不到文件', true); }); return; }
+  if (action === 'copy') { copyLocalTrack(t); return; }
   if (action === 'up') { moveQueueBy(t, -1); return; }
   if (action === 'down') { moveQueueBy(t, 1); return; }
   if (action === 'del') {
@@ -4781,8 +5675,10 @@ function bindEvents() {
   if ($('btnWatchFolder')) $('btnWatchFolder').onclick = chooseWatchFolder;
   $('btnBatchTools').onclick = openBatchTools;
   $('btnBackup').onclick = openBackupModal;
+  if ($('btnDownloads')) $('btnDownloads').onclick = openDownloadsModal;
   $('btnReport').onclick = openListeningReport;
   $('btnLan').onclick = openLanModal;
+  if ($('btnAiApi')) $('btnAiApi').onclick = openAiApiModal;
   $('relinkInput').onchange = async e => {
     const files = [...e.target.files];
     e.target.value = '';
@@ -4940,6 +5836,7 @@ function bindEvents() {
         return;
       }
       if (kind === 'reload') loadOnlineSource(state.onlineSource, true);
+      if (kind === 'downloadall') queueDownloads(state.onlineList, { open: true });
       return;
     }
     const srcChip = e.target.closest('[data-src]');
@@ -5312,6 +6209,17 @@ async function boot() {
         file: String(settings.webdav.file || 'liuli-backup.json')
       };
     }
+    if (settings.downloads && typeof settings.downloads === 'object') {
+      state.downloads = {
+        dir: String(settings.downloads.dir || ''),
+        template: String(settings.downloads.template || '{artist} - {title}'),
+        concurrency: clamp(Number(settings.downloads.concurrency) || 2, 1, 3),
+        embedCover: settings.downloads.embedCover !== false,
+        embedLyrics: settings.downloads.embedLyrics !== false,
+        autoWebdav: !!settings.downloads.autoWebdav,
+        webdavDir: String(settings.downloads.webdavDir || 'liuli-music')
+      };
+    }
     if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
@@ -5340,7 +6248,9 @@ async function boot() {
   renderSleep();
   setInterval(checkSleepTimer, 1000);
   renderNav();
+  downloadQueueLoad();
   renderAll();
+  renderDownloadBadge();
   applyCrossfadeButton();
 
   // 桌面端文件夹监听：启动时恢复上次目录，文件有变化就自动入库
@@ -5356,6 +6266,7 @@ async function boot() {
   if ((!savedSettings.builtinLoaded && state.tracks.every(t => t.demo)) || (hasBuiltin && builtinVersion < BUILTIN.length)) {
     loadDemo(true, true);
   }
+  if (hasBuiltin) refreshBuiltinLyrics();
 
   // 插件可能很大，别挡首屏；先让界面出来，激活完再补一次导航与在线视图
   registerAllServers();
@@ -5380,6 +6291,10 @@ async function boot() {
   }
   renderAll();
   pushTrayState();
+  installApiBridge();
+  publishApiState();
+  setInterval(publishApiState, 1000);
+  refreshAiBadge();
   requestAnimationFrame(loop);
 
   // PWA：缓存外壳，断网也能打开；网络优先，不会拿到旧代码

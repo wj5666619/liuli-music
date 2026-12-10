@@ -70,6 +70,32 @@ function applyStatic() {
   }
 }
 
+function fillLine(el, lyric) {
+  if (!lyric) { el.textContent = ''; el.className = 'kara'; return; }
+  if (lyric.words?.length) {
+    el.className = 'kara words';
+    el.innerHTML = lyric.words.map(w => `<span class="word" data-wt="${Number(w.t).toFixed(3)}">${escapeHtml(w.text)}</span>`).join('');
+  } else {
+    el.className = 'kara';
+    el.textContent = lyric.text || '';
+  }
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function paintWords(el, t) {
+  const words = [...el.querySelectorAll('.word')];
+  if (!words.length) return;
+  let last = -1;
+  words.forEach((w, i) => { if (Number(w.dataset.wt) <= t + 0.03) last = i; });
+  words.forEach((w, i) => {
+    w.classList.toggle('done', i <= last);
+    w.classList.toggle('cur', i === last);
+  });
+}
+
 function tick() {
   if (payload) {
     const p = payload;
@@ -84,6 +110,7 @@ function tick() {
       dl.classList.add('no-lyrics');
       $('linePrev').textContent = '';
       $('lineNext').textContent = '';
+      $('lineCur').className = 'kara';
       $('lineCur').textContent = p.hasTrack ? '♪ ' + (p.title || '') : '在主窗口里选一首歌';
       $('lineCur').style.setProperty('--p', '0%');
       lastIdx = -2;
@@ -97,7 +124,7 @@ function tick() {
       const cur = lyrics[idx];
       const next = lyrics[idx + 1];
       $('linePrev').textContent = idx > 0 ? lyrics[idx - 1].text : '';
-      $('lineCur').textContent = cur ? cur.text : '♪ ' + (p.title || '');
+      fillLine($('lineCur'), cur || { text: '♪ ' + (p.title || '') });
       $('lineNext').textContent = next ? next.text : '';
     }
 
@@ -106,8 +133,11 @@ function tick() {
       const next = lyrics[idx + 1];
       const end = next ? next.t : cur.t + Math.max(2.5, ((p.duration || 0) - cur.t) || 3);
       const span = Math.max(0.6, end - cur.t);
-      const progress = Math.max(0, Math.min(1, (t - cur.t) / span));
-      $('lineCur').style.setProperty('--p', (progress * 100).toFixed(1) + '%');
+      if (cur.words?.length) paintWords($('lineCur'), t);
+      else {
+        const progress = Math.max(0, Math.min(1, (t - cur.t) / span));
+        $('lineCur').style.setProperty('--p', (progress * 100).toFixed(1) + '%');
+      }
     }
   }
   requestAnimationFrame(tick);

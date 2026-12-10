@@ -12,6 +12,13 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('app:check-update'),
   webdavRequest: payload => ipcRenderer.invoke('webdav:request', payload),
+  webdavPutFile: payload => ipcRenderer.invoke('webdav:put-file', payload),
+  chooseDownloadDir: () => ipcRenderer.invoke('downloads:choose-dir'),
+  defaultDownloadDir: () => ipcRenderer.invoke('downloads:default-dir'),
+  saveDownload: payload => ipcRenderer.invoke('downloads:save', payload),
+  openDownloadDir: dir => ipcRenderer.invoke('downloads:open-dir', { dir }),
+  copyDownload: payload => ipcRenderer.invoke('downloads:copy', payload),
+  revealFile: path => ipcRenderer.invoke('downloads:reveal', { path }),
   fetchText: url => ipcRenderer.invoke('net:fetch-text', { url }),
   lanInfo: () => ipcRenderer.invoke('net:lan-info'),
   chooseFolder: () => ipcRenderer.invoke('library:choose'),
@@ -29,6 +36,14 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   },
   setTrayState: st => ipcRenderer.send('tray:state', st || {}),
   trayStatus: () => ipcRenderer.invoke('desktop:tray-status'),
+  apiInfo: () => ipcRenderer.invoke('api:info'),
+  regenerateApiToken: () => ipcRenderer.invoke('api:regenerate'),
+  setApiState: snapshot => ipcRenderer.send('api:state', snapshot || {}),
+  apiReply: (id, result) => ipcRenderer.send('api:reply', { id, ...(result || {}) }),
+  onApiCommand: cb => {
+    ipcRenderer.removeAllListeners('api:command');
+    ipcRenderer.on('api:command', (_e, msg) => cb(msg));
+  },
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   closeLyrics: () => ipcRenderer.invoke('lyrics:close'),
   setLyricsLock: v => ipcRenderer.invoke('lyrics:lock', !!v),

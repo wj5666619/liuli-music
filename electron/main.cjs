@@ -8,11 +8,14 @@ const path = require('path');
 const http = require('http');
 const os = require('os');
 const fs = require('fs');
+const crypto = require('crypto');
 const { writeAudioTags } = require('./tags.cjs');
+const { createAiApi } = require('./ai-api.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const SMOKE = process.argv.includes('--smoke');
 const PORT = Number(process.env.LIULI_PORT) || 5180;
+const AI_PORT = Number(process.env.LIULI_API_PORT) || 4789;
 
 /* 桌面端固定端口：IndexedDB 与 Service Worker 都按 origin 隔离，
    端口每次随机变会让曲库“每次启动都消失”。配合单实例锁避免端口冲突。 */
@@ -63,6 +66,9 @@ let baseURL = '';
 let quitting = false;
 let lyricsLocked = false;
 let libraryWatch = { root: '', watcher: null, watchers: [], dirs: new Set(), timer: null };
+let aiApi = null;
+let aiStarting = null;
+const aiPending = new Map();
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -320,6 +326,124 @@ function trayIcon() {
   return img;
 }
 
+function aiTokenFile() {
+  return path.join(app.getPath('userData'), 'ai-api.json');
+}
+
+function readAiToken() {
+  try {
+    const data = JSON.parse(fs.readFileSync(aiTokenFile(), 'utf8'));
+    if (/^[a-f0-9]{32,128}$/i.test(String(data.token || ''))) return String(data.token);
+  } catch (e) { /* 首次运行或文件损坏都重新生成 */ }
+  const token = crypto.randomBytes(24).toString('hex');
+  try {
+    fs.mkdirSync(path.dirname(aiTokenFile()), { recursive: true });
+    fs.writeFileSync(aiTokenFile(), JSON.stringify({ token, createdAt: Date.now() }, null, 2), { mode: 0o600 });
+  } catch (e) {
+    console.warn('AI_TOKEN_SAVE_FAIL', e.message);
+  }
+  return token;
+}
+
+function saveAiToken(token) {
+  try {
+    fs.mkdirSync(path.dirname(aiTokenFile()), { recursive: true });
+    fs.writeFileSync(aiTokenFile(), JSON.stringify({ token, createdAt: Date.now() }, null, 2), { mode: 0o600 });
+  } catch (e) {
+    console.warn('AI_TOKEN_SAVE_FAIL', e.message);
+  }
+}
+
+function aiInvoke(action, payload = {}) {
+  return new Promise((resolve, reject) => {
+    if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) {
+      reject(new Error('主窗口还没准备好'));
+      return;
+    }
+    const id = crypto.randomUUID();
+    const timer = setTimeout(() => {
+      aiPending.delete(id);
+      reject(new Error('播放器响应超时'));
+    }, 12000);
+    aiPending.set(id, { resolve, reject, timer });
+    win.webContents.send('api:command', { id, action, payload });
+  });
+}
+
+function setupAiApi() {
+  if (aiApi || aiStarting) return aiStarting;
+  const token = readAiToken();
+  aiApi = createAiApi({
+    token,
+    port: AI_PORT,
+    version: app.getVersion(),
+    invoke: aiInvoke
+  });
+  aiStarting = aiApi.start().then(info => {
+    console.log('AI_API_READY', info.baseUrl, `clients=${info.clients}`);
+    return info;
+  }).catch(err => {
+    console.warn('AI_API_FAIL', err.message);
+    aiApi = null;
+    return null;
+  }).finally(() => { aiStarting = null; });
+  return aiStarting;
+}
+
+function aiInfo() {
+  if (!aiApi) return { enabled: false, host: '127.0.0.1', port: 0, baseUrl: '', token: readAiToken(), clients: 0, endpoints: [] };
+  return aiApi.info();
+}
+
+ipcMain.on('api:reply', (e, msg = {}) => {
+  if (!win || e.sender !== win.webContents) return;
+  const pending = aiPending.get(String(msg.id || ''));
+  if (!pending) return;
+  aiPending.delete(String(msg.id));
+  clearTimeout(pending.timer);
+  if (msg.ok === false) pending.reject(new Error(msg.error || '播放器控制失败'));
+  else pending.resolve(msg.result || {});
+});
+
+ipcMain.on('api:state', (e, snapshot = {}) => {
+  if (!win || e.sender !== win.webContents) return;
+  if (aiApi) aiApi.setState(snapshot);
+});
+
+ipcMain.handle('api:info', () => aiInfo());
+
+ipcMain.handle('api:regenerate', () => {
+  const token = crypto.randomBytes(24).toString('hex');
+  saveAiToken(token);
+  if (aiApi) aiApi.setToken(token);
+  return aiInfo();
+});
+
+function taskbarIcon(name) {
+  const file = path.join(ROOT, 'assets', 'taskbar', `${name}.png`);
+  const img = nativeImage.createFromPath(file);
+  return img.isEmpty() ? null : img;
+}
+
+function updateThumbar(playing) {
+  if (process.platform !== 'win32' || !win || win.isDestroyed()) return false;
+  const prev = taskbarIcon('prev');
+  const next = taskbarIcon('next');
+  const toggle = taskbarIcon(playing ? 'pause' : 'play');
+  if (!prev || !next || !toggle) return false;
+  try {
+    win.setThumbarButtons([
+      { icon: prev, tooltip: '上一首', click: () => sendMediaCommand('prev') },
+      { icon: toggle, tooltip: playing ? '暂停' : '播放', click: () => sendMediaCommand('toggle') },
+      { icon: next, tooltip: '下一首', click: () => sendMediaCommand('next') }
+    ]);
+    return true;
+  } catch (e) {
+    console.warn('THUMBAR_FAIL', e.message);
+    return false;
+  }
+}
+
 function createTray() {
   if (tray) return;
   try {
@@ -383,6 +507,7 @@ async function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.loadURL(`${baseURL}/index.html`);
   registerMediaKeys();
+  updateThumbar(false);
 
   win.on('close', e => {
     if (quitting || !tray || tray.isDestroyed()) return;
@@ -455,15 +580,142 @@ ipcMain.handle('tags:write', (_e, payload = {}) => {
       clean[key] = String(tags[key] == null ? '' : tags[key]).trim().slice(0, 120);
     }
     if (!clean.title) throw new Error('标题不能为空');
+    if (tags.cover && tags.cover.data) clean.cover = { data: Buffer.from(tags.cover.data), mime: String(tags.cover.mime || 'image/jpeg') };
+    if (tags.lyrics) clean.lyrics = String(tags.lyrics).slice(0, 200000);
     return writeAudioTags(filePath, clean);
   } catch (e) {
     return { ok: false, error: e.message || '写回失败' };
   }
 });
 
+ipcMain.handle('downloads:choose-dir', async () => {
+  if (!win) return { ok: false, error: '窗口未就绪' };
+  const r = await dialog.showOpenDialog(win, {
+    title: '选择下载目录',
+    properties: ['openDirectory', 'createDirectory'],
+    buttonLabel: '用这个文件夹'
+  });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+  return { ok: true, dir: r.filePaths[0] };
+});
+
+ipcMain.handle('downloads:default-dir', () => {
+  try { return { ok: true, dir: path.join(app.getPath('music'), '琉璃音乐') }; }
+  catch (e) { return { ok: false, error: e.message || '无法读取音乐目录' }; }
+});
+
+ipcMain.handle('downloads:save', async (_e, payload = {}) => {
+  try {
+    const dir = path.resolve(String(payload.dir || ''));
+    if (!dir || !path.isAbsolute(dir)) throw new Error('下载目录无效');
+    const name = String(payload.name || 'liuli-audio').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 180) || 'liuli-audio';
+    const bytes = payload.bytes && payload.bytes.buffer
+      ? Buffer.from(payload.bytes.buffer, payload.bytes.byteOffset || 0, payload.bytes.byteLength)
+      : Buffer.from(payload.bytes || '');
+    if (!bytes.length) throw new Error('音频数据为空');
+    fs.mkdirSync(dir, { recursive: true });
+    const filePath = path.join(dir, name);
+    const tmp = `${filePath}.liuli-dl-${Date.now()}`;
+    fs.writeFileSync(tmp, bytes);
+    try {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      fs.renameSync(tmp, filePath);
+    } catch (e) {
+      fs.copyFileSync(tmp, filePath);
+      try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const tags = payload.tags && typeof payload.tags === 'object' ? payload.tags : {};
+    const wantCover = !!payload.embedCover;
+    const wantLyrics = !!payload.embedLyrics;
+    let embeddedCover = false;
+    let embeddedLyrics = false;
+    let warning = '';
+    const taggable = ext === '.mp3' || ext === '.flac';
+    if ((wantCover || wantLyrics) && !taggable) warning = '这个格式暂不支持内嵌标签，已改为保存同名封面与歌词文件';
+    if (taggable && (wantCover || wantLyrics)) {
+      const clean = {};
+      for (const key of ['title', 'artist', 'album', 'year']) clean[key] = String(tags[key] == null ? '' : tags[key]).trim().slice(0, 120);
+      if (wantCover && payload.cover && payload.cover.data) clean.cover = { data: Buffer.from(payload.cover.data), mime: String(payload.cover.mime || 'image/jpeg') };
+      if (wantLyrics && payload.lyrics) clean.lyrics = String(payload.lyrics).slice(0, 200000);
+      try {
+        const result = writeAudioTags(filePath, clean);
+        embeddedCover = !!(clean.cover && clean.cover.data);
+        embeddedLyrics = !!clean.lyrics;
+        try { if (result.backup && fs.existsSync(result.backup)) fs.unlinkSync(result.backup); } catch (_) { /* ignore */ }
+      } catch (e) {
+        warning = '标签写入失败：' + (e.message || '未知错误');
+      }
+    }
+    if (wantCover && !embeddedCover && payload.cover && payload.cover.data) {
+      const mime = String(payload.cover.mime || 'image/jpeg');
+      const extPic = /png/i.test(mime) ? '.png' : /webp/i.test(mime) ? '.webp' : '.jpg';
+      try { fs.writeFileSync(filePath.replace(/\.[^.]+$/, '') + extPic, Buffer.from(payload.cover.data)); } catch (e) { /* ignore */ }
+    }
+    if (wantLyrics && !embeddedLyrics && payload.lyrics) {
+      try { fs.writeFileSync(filePath.replace(/\.[^.]+$/, '') + '.lrc', String(payload.lyrics), 'utf8'); } catch (e) { /* ignore */ }
+    }
+    return { ok: true, filePath, name, size: bytes.length, embeddedCover, embeddedLyrics, warning };
+  } catch (e) {
+    return { ok: false, error: e.message || '保存失败' };
+  }
+});
+
+ipcMain.handle('downloads:open-dir', async (_e, payload = {}) => {
+  const dir = path.resolve(String(payload.dir || ''));
+  if (!dir || !fs.existsSync(dir)) return { ok: false, error: '目录不存在' };
+  const r = await shell.openPath(dir);
+  return r ? { ok: false, error: r } : { ok: true };
+});
+
+ipcMain.handle('webdav:put-file', async (_e, payload = {}) => {
+  const url = typeof payload.url === 'string' ? payload.url : '';
+  const filePath = typeof payload.filePath === 'string' ? payload.filePath : '';
+  if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'WebDAV 地址必须是 http(s) 链接' };
+  if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: '本地文件不存在' };
+  try {
+    const body = await fs.promises.readFile(filePath);
+    const headers = payload.headers && typeof payload.headers === 'object' ? payload.headers : {};
+    headers['Content-Type'] = payload.contentType || 'application/octet-stream';
+    const res = await fetch(url, { method: 'PUT', headers, body, redirect: 'follow', signal: AbortSignal.timeout(120000) });
+    const text = await res.text().catch(() => '');
+    return { ok: true, status: res.status, statusText: res.statusText, text: text.slice(0, 500) };
+  } catch (e) {
+    return { ok: false, error: e.message === 'fetch failed' ? '连不上 WebDAV，检查地址与网络' : (e.message || 'WebDAV 上传失败') };
+  }
+});
+
+ipcMain.handle('downloads:copy', async (_e, payload = {}) => {
+  try {
+    const src = typeof payload.src === 'string' ? payload.src : '';
+    let dir = typeof payload.dir === 'string' ? payload.dir : '';
+    if (!src || !fs.existsSync(src)) throw new Error('源文件不存在');
+    if (!dir) dir = path.join(app.getPath('music'), '琉璃音乐');
+    fs.mkdirSync(dir, { recursive: true });
+    let name = String(payload.name || path.basename(src)).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 180) || path.basename(src);
+    let dest = path.join(dir, name);
+    let n = 1;
+    while (fs.existsSync(dest) && path.resolve(dest) !== path.resolve(src)) {
+      const ext = path.extname(name);
+      dest = path.join(dir, `${path.basename(name, ext)} (${n++})${ext}`);
+    }
+    if (path.resolve(dest) !== path.resolve(src)) fs.copyFileSync(src, dest);
+    return { ok: true, filePath: dest };
+  } catch (e) { return { ok: false, error: e.message || '另存失败' }; }
+});
+
+ipcMain.handle('downloads:reveal', async (_e, payload = {}) => {
+  const p = typeof payload.path === 'string' ? payload.path : '';
+  if (!p || !fs.existsSync(p)) return { ok: false, error: '文件不存在' };
+  shell.showItemInFolder(p);
+  return { ok: true };
+});
+
 ipcMain.handle('app:version', () => app.getVersion());
 
 ipcMain.on('tray:state', (_e, s = {}) => {
+  if (s.playing != null) updateThumbar(!!s.playing);
   if (!tray) return;
   const title = String(s.title || '').trim();
   const artist = String(s.artist || '').trim();
@@ -476,7 +728,8 @@ ipcMain.handle('desktop:tray-status', () => ({
   tray: !!tray,
   playPause: globalShortcut.isRegistered('MediaPlayPause'),
   next: globalShortcut.isRegistered('MediaNextTrack'),
-  prev: globalShortcut.isRegistered('MediaPreviousTrack')
+  prev: globalShortcut.isRegistered('MediaPreviousTrack'),
+  thumbar: process.platform === 'win32' && !!win && !win.isDestroyed()
 }));
 
 
@@ -626,7 +879,10 @@ ipcMain.handle('library:unwatch', () => {
   return { ok: true };
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  await createWindow();
+  setupAiApi();
+});
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -643,4 +899,8 @@ app.on('will-quit', () => {
   if (tray && !tray.isDestroyed()) { try { tray.destroy(); } catch (e) { /* ignore */ } tray = null; }
 });
 
-app.on('quit', () => { stopLibraryWatch(); if (server) server.close(); });
+app.on('quit', () => {
+  stopLibraryWatch();
+  if (aiApi) { try { aiApi.stop(); } catch (e) { /* ignore */ } aiApi = null; }
+  if (server) server.close();
+});

@@ -261,22 +261,44 @@ export async function readTags(file) {
 }
 
 /* ---------------- LRC ---------------- */
+function lrcTime(m, offset = 0) {
+  const frac = m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0;
+  return Math.max(0, Number(m[1]) * 60 + Number(m[2]) + frac - offset);
+}
+
+/** 解析增强 LRC：同一行里的 <mm:ss.xx> 是逐字时间轴；普通 LRC 仍然按行滚动。 */
 export function parseLRC(text) {
   const out = [];
   if (!text) return out;
   let offset = 0;
   const off = /\[offset\s*:\s*([+-]?\d+)\]/i.exec(text);
   if (off) offset = Number(off[1]) / 1000;
-  const re = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  const lineRe = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  const wordRe = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
   for (const raw of text.split(/\r?\n/)) {
-    const tags = [...raw.matchAll(re)];
+    const tags = [...raw.matchAll(lineRe)];
     if (!tags.length) continue;
-    const content = raw.replace(re, '').trim();
+    const content = raw.replace(lineRe, '').trim();
     if (!content) continue;
+    const words = [];
+    const marks = [...content.matchAll(wordRe)];
+    if (marks.length) {
+      const prefix = content.slice(0, marks[0].index).trim();
+      if (prefix) words.push({ t: lrcTime(tags[0], offset), text: prefix });
+      marks.forEach((m, i) => {
+        const start = m.index + m[0].length;
+        const end = i + 1 < marks.length ? marks[i + 1].index : content.length;
+        const word = content.slice(start, end);
+        if (word) words.push({ t: lrcTime(m, offset), text: word });
+      });
+    }
     for (const m of tags) {
-      const frac = m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0;
-      const t = Number(m[1]) * 60 + Number(m[2]) + frac - offset;
-      out.push({ t: Math.max(0, t), text: content });
+      const item = {
+        t: lrcTime(m, offset),
+        text: content.replace(wordRe, '').replace(/\s+/g, ' ').trim()
+      };
+      if (words.length) item.words = words.map(w => ({ ...w }));
+      out.push(item);
     }
   }
   out.sort((a, b) => a.t - b.t);

@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.8.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.8.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.9.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.9.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.9.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.9.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -41,6 +41,10 @@
 | 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务：测试连接、最近添加专辑、在线搜索、封面与流播放；支持多台服务器，配置只存本机 |
 | 系统托盘 / 全局媒体键 | YesPlayMusic | Electron 托盘常驻，关闭主窗口自动收进托盘；右键可显示主窗口、播放暂停、上一首、下一首、退出；注册系统媒体键并同步当前曲目到托盘提示 |
 | 在线音频离线缓存 | MusicFree | 在线列表每行可下载到本地曲库，保留作者、许可证和来源页；下载后断网也能播，上限 512MB |
+| 下载队列 | Musicdl / MusicFree | 侧边栏「下载队列」支持 1–3 路并发、`{artist} - {title}` 命名模板、进度 / 暂停 / 继续 / 重试 / 移除；桌面版保存到磁盘并内嵌封面 / 歌词，可自动同步 WebDAV |
+| AI 播放器控制接口 | Musicdl / 自建 | 桌面端本地 HTTP + SSE，只监听 `127.0.0.1`，Bearer token 保护；支持状态、播放 / 暂停、切歌、seek、音量、搜索、入队与多客户端实时事件 |
+| Windows 任务栏缩略图按钮 | MusicPlayer2 / Musicdl | 悬停任务栏缩略图即可上一首、播放 / 暂停、下一首，与托盘、全局媒体键共用播放状态 |
+| 逐字歌词 | MusicPlayer2 | LRC 支持 `<mm:ss.xx>` 词级时间轴，主歌词页与桌面歌词窗按字符逐个点亮；内置 10 首曲目已附带逐字示例 |
 | 歌词偏移校准 | MusicPlayer2 / foobar2000 | 沉浸页按 0.5s 增减、一键归零，修正 LRC 与音频的时间差；桌面歌词窗同步生效 |
 | 睡眠定时 | museeks / MusicPlayer2 | 15 / 30 / 60 分钟或「播完当前歌」暂停，最后 15 秒音量渐弱；到点自动停，不打断手动调音量 |
 | 随机不重复 | LX Music / foobar2000 | 随机播放改为洗牌池：一轮内每首只出现一次，播完再重新洗牌，避免连续抽到同一首 |
@@ -194,6 +198,21 @@
 ![分享卡片](docs/preview-share.png)
 
 ![10 首内置曲目](docs/preview-070-main.png)
+
+## 0.9.0 新增：AI 控制接口、任务栏按钮与逐字歌词、下载队列
+
+- **AI 播放器控制接口**：桌面端启动后监听 `127.0.0.1`（默认端口 4789，被占用时自动换端口），所有 `/v1` 接口除健康检查外都要 Bearer token。侧边栏「AI 控制接口」可查看地址、在线客户端数、复制 / 重置 token 和示例 curl；也支持用 `?token=` 给 SSE 客户端鉴权。
+- **接口范围**：`GET /v1/state` 当前曲目与进度、`GET /v1/events` SSE 实时状态、`POST /v1/play|pause|resume|toggle|next|prev|seek|volume|search|enqueue|command`，以及 `GET|POST /v1/queue`、`GET /v1/lyrics`。请求通过主进程转发给播放器，多个 AI / 脚本客户端可以同时连接。
+- **Windows 任务栏缩略图按钮**：Windows 下窗口缩略图悬停时显示上一首、播放 / 暂停、下一首三个按钮，状态与托盘菜单、系统媒体键、页面播放器同步。
+- **逐字歌词**：LRC 解析器支持 `<mm:ss.xx>` 词级时间轴，当前行按字符着色；主歌词页、桌面歌词窗都能逐字点亮。普通按行 LRC 仍然兼容，不影响旧歌词。
+- **下载队列**：在线音源每行下载按钮改为入队，顶部「下载全部」可批量加入；队列弹窗可设置下载目录、命名模板、1–3 路并发、内嵌封面 / 歌词和完成后同步 WebDAV，支持暂停、继续、重试、清除完成与打开目录。
+- **内嵌与 WebDAV**：桌面端保存时把封面写入 MP3 `APIC` / FLAC Picture、歌词写入 `USLT` / `LYRICS`，无标签 MP3 也能补写；无法内嵌的格式会保存同名封面和 `.lrc`。WebDAV 复用「备份 / 恢复」里的服务器与账号，自动建 `liuli-music` 目录并用二进制 PUT 上传。
+
+![下载队列](docs/preview-downloads.png)
+
+![AI 控制接口](docs/preview-ai-api.png)
+
+![逐字歌词](docs/preview-karaoke.png)
 
 ## 0.8.1 新增：一行插件导入聚合音源
 
