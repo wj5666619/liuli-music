@@ -18,7 +18,7 @@ jobs:
             args: --win
           - name: macos
             os: macos-latest
-            args: --mac
+            args: --mac --x64 --arm64
           - name: linux
             os: ubuntu-latest
             args: --linux AppImage deb
