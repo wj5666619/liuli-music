@@ -44,6 +44,11 @@ liuli.registerSource({
       cover: 'https://example.com/a.jpg',  // 可选，网络图片
       duration: 213,           // 可选，秒
       format: 'MP3',           // 可选
+      variants: [              // 可选：同一首的多音质直链，下载时按设置自动挑
+        { quality: 'lossless', url: 'https://example.com/a.flac', format: 'FLAC' },
+        { quality: 'high',     url: 'https://example.com/a-320.mp3', format: 'MP3' },
+        { quality: 'medium',   url: 'https://example.com/a-128.mp3', format: 'MP3' }
+      ],
       license: 'CC BY 4.0',    // 可选，许可证名称
       licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
       pageUrl: 'https://commons.wikimedia.org/wiki/File:...', // 可选，来源页
@@ -60,6 +65,7 @@ liuli.registerSource({
 
 - 只要 `list` 或 `search` 有一个就能用；两个都提供时，搜索框会调用 `search`。
 - 条目必须有 `url`（直链，浏览器能直接播的音频/流），否则会被过滤掉。支持 `https://`、`blob:`、`data:` —— 插件可以现场合成音频再用 blob URL 播放，示例插件里的「本地合成音源」就是这么做的。
+- `variants` 用于下载音质选择：`quality` 识别 `lossless/flac`、`high/320`、`medium/128`、`low`。用户选「无损优先」但没有无损时，会选最高可用音质并在下载队列里提示；没有 `variants` 时沿用 `url`。
 - 在线条目不会写进本地音乐库，关掉插件就消失。
 - 插件代码在主页面里直接执行，**没有沙箱**。只装你自己写的或信任来源的文件。
 

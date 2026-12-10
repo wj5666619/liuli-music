@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.10.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.10.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.11.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.11.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.11.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.11.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -31,6 +31,9 @@
 | 继续收听 | AlgerMusicPlayer / YesPlayMusic | 从每首独立记录的播放位置里挑出未播完的曲目，卡片底部显示进度，点一下从断点接着放 |
 | 歌单封面拼贴 | MusicFree | 侧栏歌单与歌单详情自动取前四首封面拼成 2×2 拼贴，空歌单保留图标占位 |
 | 客户端视觉与光感 | AlgerMusicPlayer / MusicFree | 未播放时保留琉璃紫品牌色，播放后跟随封面换色；侧栏、信息卡、列表与播放条统一玻璃层次，首页卡片逐个浮现，播放时封面与律动有反馈 |
+| 视觉主题包与自定义背景 | MusicFree | 内置琉璃紫、星夜、樱花、海岸、极光五套主题，固定主色与氛围背景一键切换；可上传本机图片当背景，调浓度 / 虚化，开关「跟随封面取色」；主题图随 Service Worker 离线缓存 |
+| 下载音质偏好 | MusicFree / Musicdl | 插件可在条目里提供 `variants` 多音质地址；下载队列按「无损优先 / 高音质 / 标准 / 省空间」自动挑最合适的直链，无无损时明确提示回退，不伪造来源 |
+| 歌单搬家 2.0 | MusicFree | 粘贴「歌名 - 歌手」、M3U / TXT / CSV，先本地匹配，再用已装在线音源补缺；逐条预览本地 / 在线 / 未找到，勾选后一键建歌单，在线曲目随歌单持久化 |
 | 播放队列 | museeks | 侧边栏独立队列视图：曲目可「下一首播放」、拖动或右键上移/下移调整顺序、移除、清空，与播放列表共用同一份顺序 |
 | M3U 歌单导入 / 导出 | museeks | 导出当前视图为 UTF-8 `.m3u8`；导入按「路径 → 文件名 → 歌手+标题」匹配曲库，保留顺序 |
 | M3U 缺失重定位 | museeks | 歌单内未匹配的曲目会保留为缺失项；选一个文件夹即可按文件名重新接回，不必重导整张歌单 |
@@ -45,7 +48,7 @@
 | 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务：测试连接、最近添加专辑、在线搜索、封面与流播放；支持多台服务器，配置只存本机 |
 | 系统托盘 / 全局媒体键 | YesPlayMusic | Electron 托盘常驻，关闭主窗口自动收进托盘；右键可显示主窗口、播放暂停、上一首、下一首、退出；注册系统媒体键并同步当前曲目到托盘提示 |
 | 在线音频离线缓存 | MusicFree | 在线列表每行可下载到本地曲库，保留作者、许可证和来源页；下载后断网也能播，上限 512MB |
-| 下载队列 | Musicdl / MusicFree | 侧边栏「下载队列」支持 1–3 路并发、`{artist} - {title}` 命名模板、进度 / 暂停 / 继续 / 重试 / 移除；桌面版保存到磁盘并内嵌封面 / 歌词，可自动同步 WebDAV |
+| 下载队列 | Musicdl / MusicFree | 侧边栏「下载队列」支持 1–3 路并发、`{artist} - {title}` 命名模板、音质偏好、进度 / 暂停 / 继续 / 重试 / 移除；桌面版保存到磁盘并内嵌封面 / 歌词，可自动同步 WebDAV |
 | AI 播放器控制接口 | Musicdl / 自建 | 桌面端本地 HTTP + SSE，只监听 `127.0.0.1`，Bearer token 保护；支持状态、播放 / 暂停、切歌、seek、音量、搜索、入队与多客户端实时事件 |
 | Windows 任务栏缩略图按钮 | MusicPlayer2 / Musicdl | 悬停任务栏缩略图即可上一首、播放 / 暂停、下一首，与托盘、全局媒体键共用播放状态 |
 | 逐字歌词 | MusicPlayer2 | LRC 支持 `<mm:ss.xx>` 词级时间轴，主歌词页与桌面歌词窗按字符逐个点亮；内置 10 首曲目已附带逐字示例 |
@@ -217,6 +220,22 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.11.0 更新：主题包、下载音质与歌单搬家 2.0
+
+对照 MusicFree 的主题包、无损下载和歌单搬家后，这一轮先补最影响日常使用的三块：外观主题、下载音质选择和跨软件歌单迁移。
+
+- **五套视觉主题**：顶部「外观」按钮打开主题面板，琉璃紫、星夜、樱花、海岸、极光各有固定的主色与氛围背景；切换立即生效，浅色模式会自动降低背景浓度，保证面板可读。
+- **自定义背景**：可上传本机图片（≤ 6MB，只存 IndexedDB），用滑块调背景浓度与虚化，随时清除；「播放时跟随封面取色」可一键切回动态取色。
+- **下载音质偏好**：下载队列新增音质下拉。插件提供 `variants` 时，按「无损优先 / 高音质 / 标准 / 省空间」选最接近的直链；没有无损会回退最高可用音质，并在队列里标注「该音源没有无损」，不会凭空伪造。
+- **歌单搬家 2.0**：支持每行「歌名 - 歌手」、M3U / M3U8 / TXT / CSV；先本地匹配，再用已安装音源补缺。预览逐条显示本地 / 在线 / 未找到，可取消勾选，确认后生成歌单；在线曲目跟歌单一起保存，重开应用仍在。
+- **兼容边界**：在线曲目的直链可能随源站过期，歌单搬家不承诺永久有效；MusicFree 的插件格式仍不兼容，只支持本项目的 `liuli.registerSource` 协议。
+
+![外观主题](docs/preview-themes.png)
+
+![下载音质](docs/preview-quality.png)
+
+![歌单搬家](docs/preview-migrate.png)
 
 ## 0.10.1 更新：客户端视觉打磨
 
