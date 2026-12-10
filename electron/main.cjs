@@ -60,6 +60,7 @@ let win = null;
 let lyricsWin = null;
 let tray = null;
 let baseURL = '';
+let quitting = false;
 let lyricsLocked = false;
 let libraryWatch = { root: '', watcher: null, watchers: [], dirs: new Set(), timer: null };
 
@@ -383,6 +384,17 @@ async function createWindow() {
   win.loadURL(`${baseURL}/index.html`);
   registerMediaKeys();
 
+  win.on('close', e => {
+    if (quitting || !tray || tray.isDestroyed()) return;
+    e.preventDefault();
+    win.hide();
+    try {
+      if (process.platform === 'win32' && tray.displayBalloon) {
+        tray.displayBalloon({ title: '琉璃音乐', content: '已最小化到托盘，右键托盘图标可以退出。' });
+      }
+    } catch (err) { /* ignore */ }
+  });
+
   win.webContents.once('did-finish-load', async () => {
     if (!SMOKE) return;
     const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -466,6 +478,7 @@ ipcMain.handle('desktop:tray-status', () => ({
   next: globalShortcut.isRegistered('MediaNextTrack'),
   prev: globalShortcut.isRegistered('MediaPreviousTrack')
 }));
+
 
 function versionParts(v) {
   return String(v || '').replace(/^v/i, '').split('.').map(n => Number(n) || 0);
@@ -622,6 +635,8 @@ app.on('activate', () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
+
+app.on('before-quit', () => { quitting = true; });
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
