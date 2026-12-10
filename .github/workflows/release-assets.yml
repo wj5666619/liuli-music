@@ -30,8 +30,8 @@ jobs:
       - name: Checksums
         run: |
           ls -lh artifacts
-          (cd artifacts && sha256sum *.exe *.dmg *.zip *.AppImage *.deb > ../SHA256SUMS.txt)
-          (cd artifacts && sha256sum *.dmg *.zip *.AppImage *.deb > ../SHA256SUMS-macos-linux.txt)
+          (cd artifacts && for f in *.exe *.dmg *.zip *.AppImage *.deb; do if [ -e "$f" ]; then sha256sum "$f"; fi; done > ../SHA256SUMS.txt)
+          (cd artifacts && for f in *.dmg *.zip *.AppImage *.deb; do if [ -e "$f" ]; then sha256sum "$f"; fi; done > ../SHA256SUMS-macos-linux.txt)
           cat SHA256SUMS.txt
 
       - name: Upload to release
