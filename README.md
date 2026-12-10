@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.10.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.10.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.10.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.10.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.10.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -30,6 +30,7 @@
 | 首页发现 / 每日推荐 | AlgerMusicPlayer / Rufin | 打开应用先看到今日推荐、继续收听、最近添加与常听歌手；推荐按日期种子、收藏、播放次数和最近播放加权，同歌手最多两首，可一键换一批 |
 | 继续收听 | AlgerMusicPlayer / YesPlayMusic | 从每首独立记录的播放位置里挑出未播完的曲目，卡片底部显示进度，点一下从断点接着放 |
 | 歌单封面拼贴 | MusicFree | 侧栏歌单与歌单详情自动取前四首封面拼成 2×2 拼贴，空歌单保留图标占位 |
+| 客户端视觉与光感 | AlgerMusicPlayer / MusicFree | 未播放时保留琉璃紫品牌色，播放后跟随封面换色；侧栏、信息卡、列表与播放条统一玻璃层次，首页卡片逐个浮现，播放时封面与律动有反馈 |
 | 播放队列 | museeks | 侧边栏独立队列视图：曲目可「下一首播放」、拖动或右键上移/下移调整顺序、移除、清空，与播放列表共用同一份顺序 |
 | M3U 歌单导入 / 导出 | museeks | 导出当前视图为 UTF-8 `.m3u8`；导入按「路径 → 文件名 → 歌手+标题」匹配曲库，保留顺序 |
 | M3U 缺失重定位 | museeks | 歌单内未匹配的曲目会保留为缺失项；选一个文件夹即可按文件名重新接回，不必重导整张歌单 |
@@ -216,6 +217,24 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.10.1 更新：客户端视觉打磨
+
+这一轮不再增加新的功能入口，只处理每天都在看的部分：品牌色、玻璃层次、播放反馈和移动端拥挤。
+
+- **品牌色与动态取色分开**：没有播放曲目时固定使用琉璃紫，不再让曲库第一首歌的封面颜色决定整个界面；开始播放后才切到当前封面提取的颜色，品牌识别和动态氛围同时保留。
+- **侧栏与信息卡分层**：导航 active 增加左侧光条，歌单 active 同步；信息卡加入封面模糊氛围、顶部柔光与更清楚的描边。歌单详情的背景现在会带当前拼贴的主色，而不是一块纯色面板。
+- **首页重做光感**：主视觉改为更深的双向渐变，拼贴增加轻微漂浮、玻璃高光和色彩光晕；统计数字变成玻璃胶囊，今日推荐卡片按顺序浮现，当前歌曲显示「当前」与律动小条。
+- **列表更像玻璃片**：表头降低不透明底，行使用轻微斜向渐变和内高光；当前播放行增加左侧色条，悬停时有 2px 位移和柔和投影。
+- **播放条反馈**：未播放时也保留清晰的信息层级；播放后封面出现主色光环、标题旁出现律动条、主播放键加强光晕。移动端 390px 收起睡眠 / 淡入淡出 / 均衡器 / 音量图标，给标题留出空间。
+- **浅色模式修正**：修复首页第二行标题在浅色模式下渐变到浅色背景、几乎看不见的问题；补上侧栏分隔线、信息卡描边和封面遮罩，浅色下不再是一整块发白。
+- **可访问性**：补全键盘焦点环，触摸屏上动作按钮直接可见，`prefers-reduced-motion` 下关闭漂浮、浮现和律动动画。
+
+![首页发现](docs/preview-home.png)
+
+![歌单拼贴](docs/preview-playlists.png)
+
+![浅色模式](docs/preview-light.png)
 
 ## 0.10.0 新增：首页发现、每日推荐与歌单拼贴
 

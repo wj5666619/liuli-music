@@ -17,9 +17,10 @@ import { buildDemoTracks, BUILTIN } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.10.0';
+const APP_VERSION = '0.10.1';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
+const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 
 const state = {
   tracks: [],
@@ -427,7 +428,7 @@ function hslToRgbTriple(h, s, l) {
 }
 
 function applyPalette(t) {
-  const p = (t && t.colors) || hashPalette(t ? (t.title || t.name) : 'liuli');
+  const p = (t && (t.colors || (t.accent ? t : null))) || hashPalette(t ? (t.title || t.name || 'liuli') : 'liuli');
   const a = (p.accent || p) || [265, 78, 66];
   const a2 = p.accent2 || [(a[0] + 42) % 360, a[1], clamp(a[2] + 8, 46, 70)];
   palette = a;
@@ -618,6 +619,10 @@ function heroHTML(list) {
   const back = detailLabel ? `<button class="pill-btn" data-hero="browse">${icon('grid')}返回浏览</button>` : '';
   const missing = pl && Array.isArray(pl.entries) ? pl.entries.filter(e => !e.id).length : 0;
   const relink = missing ? `<button class="pill-btn" data-hero="relink">${icon('import')}重定位缺失 ${missing}</button>` : '';
+  const bgTrack = pl ? playlistTracks(pl).find(x => x.cover) : t;
+  const ambient = bgTrack && bgTrack.cover
+    ? `<div class="hero-ambient" style="background-image:url('${esc(coverURL(bgTrack))}')"></div>`
+    : '';
   const actions = state.view.type === 'queue'
     ? `<button class="pill-btn" data-hero="exportm3u">${icon('export')}导出 M3U</button>
        <button class="pill-btn" data-hero="clearqueue">${icon('trash')}清空队列</button>
@@ -632,6 +637,8 @@ function heroHTML(list) {
        <button class="pill-btn" data-hero="shuffle">${icon('music')}随机一首</button>
        <button class="pill-btn" data-hero="exportm3u">${icon('export')}导出 M3U</button>`;
   return `
+    ${ambient}
+    <div class="hero-veil"></div>
     <div class="hero-cover">${cover}</div>
     <div class="hero-text">
       <span class="hero-eyebrow">${eyebrow}</span>
@@ -884,9 +891,10 @@ function homeTrackCard(t, kind, index) {
   const progress = kind === 'continue' && t.duration > 0
     ? Math.min(100, (Number(t.pos) || 0) / t.duration * 100)
     : 0;
-  return `<button class="home-track-card" data-home="song" data-home-kind="${kind}" data-home-id="${esc(t.id)}" data-home-index="${index}">
+  return `<button class="home-track-card${t.id === state.currentId ? ' current' : ''}" data-home="song" data-home-kind="${kind}" data-home-id="${esc(t.id)}" data-home-index="${index}" style="--i:${index}">
     <span class="home-track-art">${homeCover(t)}
       <span class="home-play">${icon('play')}</span>
+      <span class="home-current"><i></i><i></i><i></i><b>当前</b></span>
       ${progress > 0 ? `<span class="home-card-progress"><i style="width:${progress.toFixed(1)}%"></i></span>` : ''}
     </span>
     <span class="home-track-meta"><strong>${esc(t.title)}</strong><em>${esc(t.artist || '未知歌手')}</em></span>
@@ -1086,6 +1094,7 @@ function renderMain() {
 
 function setPlayIcons() {
   const name = state.playing ? 'pause' : 'play';
+  document.body.classList.toggle('is-playing', !!state.playing);
   ['nbPlay', 'ovPlay', 'mpPlay'].forEach(id => {
     const b = $(id); if (!b) return;
     const u = b.querySelector('use'); if (u) u.setAttribute('href', `#i-${name}`);
@@ -1162,6 +1171,8 @@ function markPlaying() {
   rows.forEach(r => r.classList.toggle('playing', r.dataset.id === state.currentId));
   const onlineRows = document.querySelectorAll('.online-row[data-oid]');
   onlineRows.forEach(r => r.classList.toggle('playing', r.dataset.oid === state.currentId));
+  const homeCards = document.querySelectorAll('.home-track-card[data-home-id]');
+  homeCards.forEach(c => c.classList.toggle('current', c.dataset.homeId === state.currentId));
 }
 
 function renderAll() {
@@ -4309,7 +4320,7 @@ function loadDemo(silent = false, auto = false) {
       state.tracks = state.tracks.concat(tracks);
       await dbSetSetting('builtinLoaded', true).catch(() => {});
       await dbSetSetting('builtinVersion', BUILTIN.length).catch(() => {});
-      if (!state.currentId) applyPalette((state.tracks.find(t => t.builtin) || tracks[0]) || null);
+      if (!state.currentId) applyPalette(BRAND_PALETTE);
       renderAll();
       if (!silent) toast(`内置音乐已就绪（新增 ${tracks.length} 首，共 ${expected.length} 首），点任意一首开始`);
     } catch (e) {
@@ -5209,7 +5220,7 @@ async function importLibraryBackup(file) {
     }
     await persistPlaylist(pl);
   }
-  if (!state.currentId && state.tracks[0]) applyPalette(state.tracks[0]);
+  if (!state.currentId && state.tracks[0]) applyPalette(BRAND_PALETTE);
   renderAll();
   toast(`已恢复 ${added.length} 首索引与 ${(data.playlists || []).length} 个歌单${added.length ? '；导入同名音频后会自动补全文件' : ''}`);
 }
@@ -5754,7 +5765,7 @@ async function removeTrack(t) {
     state.currentId = null;
     state.lyrics = [];
     renderLyrics();
-    applyPalette(null);
+    applyPalette(BRAND_PALETTE);
   }
   renderAll();
   toast('已移除');
@@ -6562,7 +6573,7 @@ async function boot() {
     state.queue = visibleTracks().map(x => x.id);
     loadTrack(t, false);
   } else {
-    applyPalette(state.tracks[0] || null);
+    applyPalette(BRAND_PALETTE);
   }
   renderAll();
   pushTrayState();
