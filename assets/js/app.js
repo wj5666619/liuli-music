@@ -13,11 +13,11 @@ import {
   readTags, parseLRC, extractPalette, hashPalette, clamp,
   openDB, dbAll, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
 } from './core.js';
-import { buildDemoTracks, BUILTIN } from './demo.js';
+import { HOT_CHART, buildHotTracks } from './hot.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.12.0';
+const APP_VERSION = '0.13.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
@@ -747,7 +747,7 @@ function emptyLibraryHTML() {
     <div class="empty-actions">
       <button class="pill-btn primary" data-empty="import">${icon('import')}导入音乐</button>
       <button class="pill-btn" data-empty="folder">${icon('import')}选择文件夹</button>
-      <button class="pill-btn" data-empty="demo">${icon('play')}载入内置音乐（10 首）</button>
+      ${hotPlaylist() ? `<button class="pill-btn" data-empty="hot">${icon('play')}打开华语热歌榜（Top 10）</button>` : ''}
     </div>
   </div>`;
 }
@@ -976,9 +976,44 @@ function homeSection(title, eyebrow, more, body) {
   </section>`;
 }
 
+function hotHomeHTML(pl) {
+  const list = playlistTracks(pl);
+  const firstCover = list.find(t => t.cover) || list[0];
+  const mosaic = list.slice(0, 4).map(t => `<span class="home-mosaic-cell">${homeCover(t)}</span>`).join('');
+  return `<div class="home">
+    <section class="home-hero">
+      <div class="home-hero-bg" style="background-image:url('${esc(firstCover ? coverURL(firstCover) : '')}')"></div>
+      <div class="home-hero-glow"></div>
+      <div class="home-hero-copy">
+        <span class="hero-eyebrow">LIULI CHART · ${HOT_CHART.updatedAt}</span>
+        <h2>华语热歌榜，<br><em>今天最火的 10 首。</em></h2>
+        <p>榜单来自网易云音乐「热歌榜」。琉璃只保存榜单元数据，不随包分发版权录音；播放前请先在「在线音源」安装可用插件。</p>
+        <div class="home-hero-actions">
+          <button class="pill-btn primary" data-home="hot">${icon('play')}播放热歌榜</button>
+          <button class="pill-btn" data-home="hotopen">${icon('disc')}打开歌单</button>
+        </div>
+        <div class="home-hero-stats">
+          <span><b>${list.length}</b> 首热歌</span>
+          <span><b>${HOT_CHART.source}</b></span>
+          <span>在线音源</span>
+        </div>
+      </div>
+      <div class="home-hero-art">
+        <div class="home-mosaic">${mosaic || `<span class="home-cover-empty">${icon('music')}</span>`}</div>
+        <span class="home-hero-caption">HOT TOP 10</span>
+      </div>
+    </section>
+
+    ${homeSection('华语热歌榜 · Top 10', 'NETEASE HOT CHART',
+      `<button class="mini-link" data-home="hotopen">${icon('disc')}查看歌单</button>`,
+      `<div class="home-track-grid">${list.map((t, i) => homeTrackCard(t, 'hot', i)).join('')}</div>`)}
+  </div>`;
+}
+
 function homeHTML() {
   if (!state.tracks.length) {
-    return `<div class="home-empty">${emptyLibraryHTML()}</div>`;
+    const hot = hotPlaylist();
+    return hot ? hotHomeHTML(hot) : `<div class="home-empty">${emptyLibraryHTML()}</div>`;
   }
   const mix = dailyMix(8);
   const cont = homeContinue(4);
@@ -1053,12 +1088,15 @@ function handleHomeAction(btn) {
   if (kind === 'library') { setView('library'); return; }
   if (kind === 'browse') { setView('browse'); return; }
   if (kind === 'playcontinue') { playHomeContinue(0); return; }
+  if (kind === 'hot') { playHotChart(0); return; }
+  if (kind === 'hotopen') { openHotPlaylist(); return; }
   if (kind === 'artist') { setView('artist', btn.dataset.homeKey); return; }
   if (kind === 'song') {
     const id = btn.dataset.homeId;
     const index = Number(btn.dataset.homeIndex) || 0;
     if (btn.dataset.homeKind === 'mix') { playHomeMix(index); return; }
     if (btn.dataset.homeKind === 'continue') { playHomeContinue(index); return; }
+    if (btn.dataset.homeKind === 'hot') { playHotChart(index); return; }
     if (btn.dataset.homeKind === 'new') {
       const list = homeNewTracks(6);
       const at = list.findIndex(t => t.id === id);
@@ -1123,7 +1161,7 @@ function renderMain() {
     return;
   }
   hero.style.display = '';
-  if (!state.tracks.length) {
+  if (!state.tracks.length && !visibleTracks().length) {
     hero.innerHTML = '';
     hero.style.display = 'none';
     listBox.innerHTML = emptyLibraryHTML();
@@ -2916,8 +2954,33 @@ function musicFreeSource(def, plugin) {
 
 async function hydrateMusicFreeTrack(t) {
   if (!t || !t.needsResolve) return t;
-  const src = sourceForTrack(t);
-  if (!src || typeof src.resolve !== 'function') throw new Error('这个音源的播放地址已失效，请重新搜索');
+  let src = sourceForTrack(t);
+  // 热歌榜只带平台元数据；如果用户装的是别的平台插件，先按歌名 + 歌手搜索一次，
+  // 找到同曲目就把播放地址和插件曲目对象补上。这样网易云 / QQ / B 站插件都能兜底。
+  if (!src) {
+    const norm = s => String(s || '').toLowerCase().replace(/[\s\-_·・()（）[\]【】]/g, '');
+    const wantTitle = norm(t.title);
+    const wantArtist = norm(String(t.artist || '').split('/')[0]);
+    for (const s of activeSources().slice(0, 5)) {
+      if (typeof s.search !== 'function') continue;
+      try {
+        const rows = await s.search([t.title, t.artist].filter(Boolean).join(' '));
+        if (!Array.isArray(rows) || !rows.length) continue;
+        const hit = rows.find(r => norm(r.title) === wantTitle && (!wantArtist || norm(r.artist).includes(wantArtist)))
+          || rows.find(r => norm(r.title) === wantTitle);
+        if (!hit) continue;
+        src = s;
+        t.sourceId = hit.sourceId || '';
+        t.sourceName = hit.sourceName || s.name || '';
+        t.platform = hit.platform || s.platform || '';
+        t.mfItem = hit.mfItem || t.mfItem;
+        t.url = hit.url || '';
+        if (hit.cover && !t.cover) t.cover = hit.cover;
+        break;
+      } catch (e) { /* 单个音源搜索失败不影响下一个 */ }
+    }
+  }
+  if (!src || typeof src.resolve !== 'function') throw new Error('还没有可用的音源。请到「在线音源」安装网易云 / QQ 等插件，或导入本地音频。');
   const r = await src.resolve(t);
   if (!r?.url) throw new Error('音源没有返回播放地址');
   t.url = r.url;
@@ -4893,68 +4956,72 @@ async function importM3U(file) {
   toast(`已导入「${name}」：匹配 ${unique.length} 首${missing ? `，${missing} 首未在曲库找到` : ''}`, missing > 0);
 }
 
-async function refreshBuiltinLyrics() {
-  const builtins = state.tracks.filter(t => t.builtin);
-  if (!builtins.length) return;
-  const byName = new Map(BUILTIN.map(d => [`${d.title}.mp3`, d.file]));
-  let changed = 0;
-  for (const t of builtins) {
-    const file = byName.get(t.name);
-    if (!file) continue;
-    try {
-      const res = await fetch(`assets/audio/${file}.lrc`, { cache: 'no-store' });
-      if (!res.ok) continue;
-      const text = await res.text();
-      if (!text.includes('<') || text.length < 40) continue;
-      if (t.lrc === text) continue;
-      t.lrc = text;
-      await dbPut('tracks', t);
-      changed++;
-    } catch (e) { /* 离线或资源缺失时保留原歌词 */ }
-  }
-  if (changed) {
-    if (state.currentId) renderLyrics();
-    toast('内置曲目歌词已升级为逐字版本', false, 2600);
-  }
+function hotPlaylist() {
+  return state.playlists.find(p => p && p.hotChart && p.chartKey === HOT_CHART.key)
+    || state.playlists.find(p => p && p.hotChart)
+    || null;
 }
 
-let demoTask = null;
-function loadDemo(silent = false, auto = false) {
-  const expected = BUILTIN.map(d => `${d.title}.mp3`);
-  const present = new Set(state.tracks.filter(t => t.builtin).map(t => t.name));
-  const missing = expected.filter(n => !present.has(n));
-  if (!missing.length) {
-    if (!silent) toast('内置音乐已经在库里了');
-    return Promise.resolve();
-  }
-  if (demoTask) return demoTask;
-  demoTask = (async () => {
-    if (!silent) toast(`正在补齐内置音乐（缺 ${missing.length} 首）…`, false, 0);
-    try {
-      const all = await buildDemoTracks((i, n, title) => {
-        if (!silent) toast(n ? `载入中 ${Math.min(i + 1, n)}/${n} ${title || ''}` : '写入音乐库…', false, 0);
-      });
-      const tracks = all.filter(t => missing.includes(t.name));
-      // 旧版运行时合成的示例曲目已被内置曲目取代，清掉避免重复
-      const oldDemo = state.tracks.filter(t => t.demo && !t.builtin);
-      for (const t of oldDemo) await dbDelete('tracks', t.id).catch(() => {});
-      state.tracks = state.tracks.filter(t => !(t.demo && !t.builtin));
-      await dbBulkPut('tracks', tracks);
-      state.tracks = state.tracks.concat(tracks);
-      await dbSetSetting('builtinLoaded', true).catch(() => {});
-      await dbSetSetting('builtinVersion', BUILTIN.length).catch(() => {});
-      if (!state.currentId) applyPalette(BRAND_PALETTE);
-      renderAll();
-      if (!silent) toast(`内置音乐已就绪（新增 ${tracks.length} 首，共 ${expected.length} 首），点任意一首开始`);
-    } catch (e) {
-      console.error(e);
-      // 自动载入失败不打扰用户，手动载入时才提示
-      if (!silent) toast('内置音乐载入失败：' + e.message, true);
-    } finally {
-      demoTask = null;
+async function ensureHotPlaylist(savedSettings = {}) {
+  const version = Number(savedSettings.hotChartVersion) || 0;
+  const existing = hotPlaylist();
+  if (version >= HOT_CHART.version) return existing;
+
+  const doomed = state.tracks.filter(t => t.builtin || t.demo);
+  const doomedIds = new Set(doomed.map(t => t.id));
+  for (const t of doomed) await dbDelete('tracks', t.id).catch(() => {});
+  if (doomed.length) {
+    state.tracks = state.tracks.filter(t => !doomedIds.has(t.id));
+    for (const pl of state.playlists) {
+      if (!Array.isArray(pl.trackIds) || !pl.trackIds.some(id => doomedIds.has(id))) continue;
+      pl.trackIds = pl.trackIds.filter(id => !doomedIds.has(id));
+      await dbPut('playlists', pl).catch(() => {});
     }
-  })();
-  return demoTask;
+    if (state.currentId && doomedIds.has(state.currentId)) {
+      state.currentId = null;
+      await dbSetSetting('lastId', '').catch(() => {});
+    }
+    await dbSetSetting('builtinLoaded', false).catch(() => {});
+    await dbSetSetting('builtinVersion', 0).catch(() => {});
+  }
+
+  let pl = existing;
+  if (!pl) {
+    pl = {
+      id: `hot-${HOT_CHART.key}`,
+      name: HOT_CHART.name,
+      hotChart: true,
+      chartKey: HOT_CHART.key,
+      trackIds: [],
+      remoteTracks: [],
+      createdAt: Date.now()
+    };
+    state.playlists.push(pl);
+  }
+  pl.name = HOT_CHART.name;
+  pl.source = HOT_CHART.source;
+  pl.sourceUrl = HOT_CHART.sourceUrl;
+  pl.updatedAt = HOT_CHART.updatedAt;
+  pl.remoteTracks = buildHotTracks();
+  await dbPut('playlists', pl);
+  await dbSetSetting('hotChartVersion', HOT_CHART.version);
+  return pl;
+}
+
+async function openHotPlaylist() {
+  const pl = await ensureHotPlaylist(await dbGetSettings().catch(() => ({})));
+  if (!pl) { toast('热歌榜暂时不可用', true); return; }
+  setView('playlist', pl.id);
+}
+
+function playHotChart(index = 0) {
+  const pl = hotPlaylist();
+  if (!pl) { openHotPlaylist(); return; }
+  const list = playlistTracks(pl);
+  if (!list.length) { toast('热歌榜还没有曲目', true); return; }
+  const at = clamp(index, 0, list.length - 1);
+  playQueue(list.map(t => t.id), at);
+  toast(`${HOT_CHART.name}：${list[at].title}（需要可用音源插件）`);
 }
 
 /* ---------------- 歌单 ---------------- */
@@ -7425,7 +7492,7 @@ function bindEvents() {
       const kind = empty.dataset.empty;
       if (kind === 'import') $('fileInput').click();
       if (kind === 'folder') $('folderInput').click();
-      if (kind === 'demo') loadDemo();
+      if (kind === 'hot') openHotPlaylist();
       if (kind === 'newpl') createPlaylist();
       return;
     }
@@ -7962,14 +8029,21 @@ async function boot() {
     if (state.watchFolder) setTimeout(resumeWatchFolder, 1200);
   }
 
-  // 首次启动（或库里只有旧版合成示例）自动放入内置音乐。
-  // 升级后只补新增的曲目，不重复添加用户已经有的内置曲目。
-  const builtinVersion = Number(savedSettings.builtinVersion) || 0;
-  const hasBuiltin = state.tracks.some(t => t.builtin);
-  if ((!savedSettings.builtinLoaded && state.tracks.every(t => t.demo)) || (hasBuiltin && builtinVersion < BUILTIN.length)) {
-    loadDemo(true, true);
+  // 0.13.0 起不再随包内置版权录音：清掉旧的 10 首内置器乐，
+  // 换成「华语热歌榜 · Top 10」在线歌单（元数据随包，音频由音源插件解析）。
+  const firstHotRun = (Number(savedSettings.hotChartVersion) || 0) < HOT_CHART.version;
+  const hadBuiltin = state.tracks.some(t => t.builtin || t.demo);
+  try {
+    const hot = await ensureHotPlaylist(savedSettings);
+    if (hot && firstHotRun) {
+      state.view = { type: 'playlist', id: hot.id };
+      renderNav();
+      renderMain();
+      if (hadBuiltin) toast('已移除内置的 10 首器乐，换成华语热歌榜 Top 10；播放前请先在「在线音源」安装插件', false, 5200);
+    }
+  } catch (e) {
+    console.error(e);
   }
-  if (hasBuiltin) refreshBuiltinLyrics();
 
   // 插件可能很大，别挡首屏；先让界面出来，激活完再补一次导航与在线视图
   registerAllServers();
@@ -8005,15 +8079,19 @@ async function boot() {
     navigator.serviceWorker.register('sw.js').catch(() => { /* 不支持就静默跳过 */ });
   }
 
-  // 调试参数：?demo=1 直接载入示例；?lyrics=1 打开歌词页
+  // 调试参数：?demo=1 打开华语热歌榜；?lyrics=1 打开歌词页
   const params = new URLSearchParams(location.search);
   if (params.get('demo') === '1') {
-    if (!state.tracks.some(t => t.demo)) await loadDemo(true);
-    const first = state.tracks.find(t => t.demo);
-    if (first) {
-      state.queue = visibleTracks().map(x => x.id);
-      loadTrack(first, params.get('autoplay') === '1');
-      renderAll();
+    const hot = hotPlaylist();
+    if (hot) {
+      setView('playlist', hot.id);
+      const list = playlistTracks(hot);
+      const first = list[0];
+      if (first) {
+        state.queue = list.map(x => x.id);
+        loadTrack(first, params.get('autoplay') === '1');
+        renderAll();
+      }
     }
   }
   if (params.get('lyrics') === '1') {
@@ -8045,7 +8123,7 @@ async function boot() {
 
   // 轻量调试 / 扩展入口：控制台里可直接用 liuli.* 操作播放器
   window.liuli = {
-    state, playQueue, setView, loadTrack, togglePlay, step, loadDemo, enterMini, exitMini, renderAll,
+    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,

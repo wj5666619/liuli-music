@@ -2,7 +2,7 @@
  * 策略：网络优先，失败回落缓存 —— 本地服务在时永远拿最新文件，断网/服务停掉时还能打开壳。
  * 不做跨域缓存（在线音源插件自己处理请求）。
  */
-const CACHE = 'liuli-shell-v20';
+const CACHE = 'liuli-shell-v21';
 
 const CORE = [
   './',
@@ -14,7 +14,7 @@ const CORE = [
   './assets/css/lyrics-win.css',
   './assets/js/core.js',
   './assets/js/app.js',
-  './assets/js/demo.js',
+  './assets/js/hot.js',
   './assets/js/lyrics-win.js',
   './assets/vendor/crypto-js.min.js',
   './assets/vendor/dayjs.min.js',
@@ -24,40 +24,10 @@ const CORE = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/apple-touch-icon.png',
-  './assets/covers/night-cover.jpg',
-  './assets/covers/rain-cover.jpg',
-  './assets/covers/flight-cover.jpg',
-  './assets/covers/sea-cover.jpg',
-  './assets/covers/morning-cover.jpg',
-  './assets/covers/stardust-cover.jpg',
-  './assets/covers/alley-cover.jpg',
-  './assets/covers/tide-cover.jpg',
-  './assets/covers/neon-cover.jpg',
-  './assets/covers/pine-cover.jpg',
   './assets/backdrops/starry.jpg',
   './assets/backdrops/sakura.jpg',
   './assets/backdrops/coast.jpg',
-  './assets/backdrops/aurora.jpg',
-  './assets/audio/liuli-night.mp3',
-  './assets/audio/liuli-rain.mp3',
-  './assets/audio/liuli-flight.mp3',
-  './assets/audio/liuli-sea.mp3',
-  './assets/audio/liuli-morning.mp3',
-  './assets/audio/liuli-stardust.mp3',
-  './assets/audio/liuli-alley.mp3',
-  './assets/audio/liuli-tide.mp3',
-  './assets/audio/liuli-neon.mp3',
-  './assets/audio/liuli-pine.mp3',
-  './assets/audio/liuli-night.lrc',
-  './assets/audio/liuli-rain.lrc',
-  './assets/audio/liuli-flight.lrc',
-  './assets/audio/liuli-sea.lrc',
-  './assets/audio/liuli-morning.lrc',
-  './assets/audio/liuli-stardust.lrc',
-  './assets/audio/liuli-alley.lrc',
-  './assets/audio/liuli-tide.lrc',
-  './assets/audio/liuli-neon.lrc',
-  './assets/audio/liuli-pine.lrc'
+  './assets/backdrops/aurora.jpg'
 ];
 
 self.addEventListener('install', event => {
