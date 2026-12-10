@@ -3,7 +3,7 @@
  * 这样 ES 模块 / IndexedDB / MediaSession 都有稳定的 http 源。
  * 运行：npm install electron --save-dev && npm run desktop
  */
-const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog, Tray, nativeImage } = require('electron');
 const path = require('path');
 const http = require('http');
 const os = require('os');
@@ -58,6 +58,7 @@ const MIME = {
 let server = null;
 let win = null;
 let lyricsWin = null;
+let tray = null;
 let baseURL = '';
 let lyricsLocked = false;
 let libraryWatch = { root: '', watcher: null, watchers: [], dirs: new Set(), timer: null };
@@ -297,6 +298,66 @@ function createLyricsWindow() {
   return true;
 }
 
+function showMainWindow() {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function sendMediaCommand(cmd) {
+  if (!win || win.isDestroyed()) return;
+  if (!win.webContents.isDestroyed()) win.webContents.send('media:command', cmd);
+}
+
+function trayIcon() {
+  const file = process.platform === 'win32'
+    ? path.join(ROOT, 'assets', 'icon.ico')
+    : path.join(ROOT, 'assets', 'icon-192.png');
+  let img = nativeImage.createFromPath(file);
+  if (process.platform !== 'win32' && !img.isEmpty()) img = img.resize({ width: 22, height: 22 });
+  return img;
+}
+
+function createTray() {
+  if (tray) return;
+  try {
+    const img = trayIcon();
+    if (img.isEmpty()) return;
+    tray = new Tray(img);
+    tray.setToolTip('琉璃音乐 · Liquid Music');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示主窗口', click: showMainWindow },
+      { type: 'separator' },
+      { label: '播放 / 暂停', click: () => sendMediaCommand('toggle') },
+      { label: '上一首', click: () => sendMediaCommand('prev') },
+      { label: '下一首', click: () => sendMediaCommand('next') },
+      { type: 'separator' },
+      { label: '退出琉璃音乐', click: () => app.quit() }
+    ]));
+    tray.on('double-click', showMainWindow);
+    tray.on('click', () => { if (process.platform === 'win32') showMainWindow(); });
+  } catch (e) {
+    console.warn('TRAY_FAIL', e.message);
+  }
+}
+
+function registerMediaKeys() {
+  const keys = [
+    ['MediaPlayPause', 'toggle'],
+    ['MediaNextTrack', 'next'],
+    ['MediaPreviousTrack', 'prev']
+  ];
+  for (const [accelerator, cmd] of keys) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => sendMediaCommand(cmd));
+      if (!ok) console.warn('MEDIA_KEY_BUSY', accelerator);
+    } catch (e) {
+      console.warn('MEDIA_KEY_FAIL', accelerator, e.message);
+    }
+  }
+}
+
 async function createWindow() {
   const port = await startServer();
   baseURL = `http://127.0.0.1:${port}`;
@@ -317,8 +378,10 @@ async function createWindow() {
     }
   });
   Menu.setApplicationMenu(null);
+  createTray();
   win.once('ready-to-show', () => win.show());
   win.loadURL(`${baseURL}/index.html`);
+  registerMediaKeys();
 
   win.webContents.once('did-finish-load', async () => {
     if (!SMOKE) return;
@@ -387,6 +450,22 @@ ipcMain.handle('tags:write', (_e, payload = {}) => {
 });
 
 ipcMain.handle('app:version', () => app.getVersion());
+
+ipcMain.on('tray:state', (_e, s = {}) => {
+  if (!tray) return;
+  const title = String(s.title || '').trim();
+  const artist = String(s.artist || '').trim();
+  let tip = '琉璃音乐 · Liquid Music';
+  if (title) tip = `${title}${artist ? ' — ' + artist : ''}`;
+  tray.setToolTip(`${tip}${s.playing ? ' · 正在播放' : ''}`);
+});
+
+ipcMain.handle('desktop:tray-status', () => ({
+  tray: !!tray,
+  playPause: globalShortcut.isRegistered('MediaPlayPause'),
+  next: globalShortcut.isRegistered('MediaNextTrack'),
+  prev: globalShortcut.isRegistered('MediaPreviousTrack')
+}));
 
 function versionParts(v) {
   return String(v || '').replace(/^v/i, '').split('.').map(n => Number(n) || 0);
@@ -546,6 +625,7 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  if (tray && !tray.isDestroyed()) { try { tray.destroy(); } catch (e) { /* ignore */ } tray = null; }
 });
 
 app.on('quit', () => { stopLibraryWatch(); if (server) server.close(); });

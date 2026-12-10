@@ -17,7 +17,7 @@ import { buildDemoTracks, BUILTIN } from './demo.js';
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.8.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 
@@ -51,6 +51,7 @@ const state = {
   watchFolder: '',
   watchSyncing: false,
   plugins: [],
+  servers: [],
   eqEnabled: true,
   eqPreset: 'flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0],
@@ -537,12 +538,17 @@ function renderNav() {
     $('dupBadge').classList.toggle('warn', dup > 0);
   }
   $('cntOnline').textContent = pluginSources.size;
+  const serverBadge = $('serverBadge');
+  if (serverBadge) {
+    serverBadge.textContent = state.servers.length ? `${state.servers.length} 台` : '未连接';
+    serverBadge.classList.toggle('on', state.servers.length > 0);
+  }
   const cntQueue = $('cntQueue');
   if (cntQueue) cntQueue.textContent = state.queue.length;
   const badge = $('pluginBadge');
   if (badge) {
-    const n = pluginSources.size;
-    badge.textContent = n ? `${n} 个音源` : '未安装';
+    const n = state.plugins.filter(p => p.enabled !== false).length;
+    badge.textContent = n ? `${n} 个插件` : '未安装';
     badge.classList.toggle('on', n > 0);
   }
   renderReportBadge();
@@ -867,6 +873,8 @@ function renderOverlayMeta() {
 function markPlaying() {
   const rows = document.querySelectorAll('.row[data-id]');
   rows.forEach(r => r.classList.toggle('playing', r.dataset.id === state.currentId));
+  const onlineRows = document.querySelectorAll('.online-row[data-oid]');
+  onlineRows.forEach(r => r.classList.toggle('playing', r.dataset.oid === state.currentId));
 }
 
 function renderAll() {
@@ -883,6 +891,271 @@ function activeSources() {
 }
 function sourceById(id) {
   return pluginSources.get(id) || null;
+}
+
+/* ---------------- 自建音乐服务器（Navidrome / Subsonic / OpenSubsonic） ---------------- */
+const SERVER_SETTING = 'musicServers';
+const SERVER_VERSION = '1.16.1';
+
+function normalizeServerUrl(raw) {
+  let u = String(raw || '').trim().replace(/\/+$/, '');
+  if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
+  u = u.replace(/\/rest$/i, '').replace(/\/rest\/$/i, '');
+  return u;
+}
+
+function serverHost(cfg) {
+  try { return new URL(normalizeServerUrl(cfg.url)).host; } catch (e) { return String(cfg.url || '').replace(/^https?:\/\//, '').split('/')[0]; }
+}
+
+function serverAuth(cfg, json) {
+  return `u=${encodeURIComponent(cfg.user || '')}&p=${encodeURIComponent(cfg.pass || '')}`
+    + `&v=${SERVER_VERSION}&c=LiuliMusic${json ? '&f=json' : ''}`;
+}
+
+function serverUrl(cfg, method, params = {}, json = true) {
+  const qs = Object.entries(params)
+    .filter(([, v]) => v != null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  return `${normalizeServerUrl(cfg.url)}/rest/${method}?${serverAuth(cfg, json)}${qs ? '&' + qs : ''}`;
+}
+
+function serverErrorText(err) {
+  const code = Number(err?.code);
+  const map = {
+    10: '缺少必需参数', 20: '客户端版本不支持', 30: '服务器内部错误',
+    40: '账号或密码不正确', 41: '服务器不支持令牌认证', 42: '服务器不支持该认证方式',
+    43: '认证方式冲突', 44: '试用期已结束', 50: '没有访问权限',
+    60: '服务器试用期已结束', 70: '找不到请求的内容'
+  };
+  return `${map[code] || (err?.message || '服务器返回失败')}${code ? `（Subsonic ${code}）` : ''}`;
+}
+
+async function serverJson(cfg, method, params = {}) {
+  if (!cfg?.url || !cfg?.user) throw new Error('请先填写服务器地址和用户名');
+  const url = serverUrl(cfg, method, params, true);
+  let text;
+  if (window.liuliDesktop?.fetchText) {
+    const r = await window.liuliDesktop.fetchText(url);
+    if (!r?.ok) throw new Error(r?.error || '连不上音乐服务器');
+    if (r.status >= 400) throw new Error(`音乐服务器返回 HTTP ${r.status}`);
+    text = r.text;
+  } else {
+    let res;
+    try {
+      res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+    } catch (e) {
+      throw new Error('浏览器直连失败，可能是跨域限制；桌面版可绕过，或让服务器允许 CORS');
+    }
+    if (!res.ok) throw new Error(`音乐服务器返回 HTTP ${res.status}`);
+    text = await res.text();
+  }
+  let data;
+  try { data = JSON.parse(text); } catch (e) {
+    throw new Error('服务器没有返回 Subsonic JSON，请确认地址填的是服务器根地址');
+  }
+  const sr = data['subsonic-response'] || data['openSubsonic-response'];
+  if (!sr) throw new Error('不是有效的 Subsonic / OpenSubsonic 响应');
+  if (sr.status === 'failed' || sr.error) throw new Error(serverErrorText(sr.error));
+  return sr;
+}
+
+async function serverPing(cfg) {
+  const sr = await serverJson(cfg, 'ping');
+  return {
+    ok: true,
+    version: sr.version || '',
+    type: sr.type || '',
+    serverVersion: sr.serverVersion || ''
+  };
+}
+
+function serverTrack(cfg, s) {
+  const coverArt = s.coverArt || '';
+  return {
+    id: `srv-${s.id}`,
+    title: s.title || s.name || '未命名',
+    artist: s.artist || '未知歌手',
+    album: s.album || '',
+    year: s.year || '',
+    duration: Number(s.duration) || 0,
+    format: String(s.suffix || s.type || 'STREAM').toUpperCase(),
+    cover: coverArt ? serverUrl(cfg, 'getCoverArt', { id: coverArt, size: 320 }, false) : '',
+    url: serverUrl(cfg, 'stream', { id: s.id }, false),
+    license: '自建服务器',
+    pageUrl: normalizeServerUrl(cfg.url),
+    colors: hashPalette(`${s.title || ''} ${s.artist || ''}`)
+  };
+}
+
+async function serverRecentSongs(cfg) {
+  const albumRes = await serverJson(cfg, 'getAlbumList2', { type: 'newest', size: 12 });
+  const albums = albumRes.albumList2?.album || [];
+  if (albums.length) {
+    const details = await Promise.all(albums.slice(0, 12).map(a =>
+      serverJson(cfg, 'getAlbum', { id: a.id }).catch(() => null)));
+    const songs = details.flatMap(d => d?.album?.song || []);
+    if (songs.length) return songs.slice(0, 120);
+  }
+  const random = await serverJson(cfg, 'getRandomSongs', { size: 80 });
+  return random.randomSongs?.song || [];
+}
+
+async function serverSearchSongs(cfg, q) {
+  const query = String(q || '').trim();
+  if (!query) return serverRecentSongs(cfg);
+  const res = await serverJson(cfg, 'search3', {
+    query, songCount: 60, albumCount: 0, artistCount: 0
+  });
+  return res.searchResult3?.song || [];
+}
+
+function registerServerSource(cfg) {
+  if (!cfg?.id || !cfg.url || !cfg.user) return;
+  const sourceId = `srv:${cfg.id}`;
+  const label = cfg.name || `音乐服务器 · ${serverHost(cfg)}`;
+  pluginSources.set(sourceId, {
+    sourceId,
+    server: true,
+    name: label,
+    desc: `Navidrome / Subsonic · 自建曲库`,
+    list() { return serverRecentSongs(cfg).then(list => list.map(s => serverTrack(cfg, s))); },
+    search(q) { return serverSearchSongs(cfg, q).then(list => list.map(s => serverTrack(cfg, s))); }
+  });
+}
+
+function registerAllServers() {
+  for (const key of [...pluginSources.keys()]) {
+    if (key.startsWith('srv:')) pluginSources.delete(key);
+  }
+  state.servers.forEach(registerServerSource);
+}
+
+function serverById(id) {
+  return state.servers.find(s => s.id === id) || null;
+}
+
+function openServerModal(editId = '') {
+  const editing = serverById(editId);
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card server-card';
+  const rows = state.servers.map(s => `
+    <div class="server-item">
+      <div class="server-orb">${icon('server')}</div>
+      <div class="server-info">
+        <strong>${esc(s.name || `音乐服务器 · ${serverHost(s)}`)}</strong>
+        <span>${esc(serverHost(s))} · ${esc(s.user)}</span>
+      </div>
+      <div class="server-item-actions">
+        <button class="mini-link" data-server-open="${s.id}">打开</button>
+        <button class="mini-link" data-server-edit="${s.id}">编辑</button>
+        <button class="mini-link danger" data-server-del="${s.id}">移除</button>
+      </div>
+    </div>`).join('');
+  card.innerHTML = `
+    <h3>音乐服务器</h3>
+    <p>连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务，直接播放自己 NAS 或服务器上的曲库。账号密码只保存在这台设备。</p>
+    ${rows ? `<div class="server-list">${rows}</div>` : `<div class="server-empty">还没有连接服务器。填好地址、用户名和密码就能接入。</div>`}
+    <div class="server-form">
+      <label class="wide">服务器地址<input type="url" id="srvUrl" placeholder="https://music.example.com 或 http://192.168.1.8:4533" value="${esc(editing?.url || '')}"></label>
+      <label>显示名称<input type="text" id="srvName" placeholder="我的 NAS（可留空）" value="${esc(editing?.name || '')}"></label>
+      <label>用户名<input type="text" id="srvUser" placeholder="Navidrome 账号" value="${esc(editing?.user || '')}"></label>
+      <label>密码<input type="password" id="srvPass" placeholder="只保存在本机" value="${esc(editing?.pass || '')}"></label>
+    </div>
+    <p class="server-note">网页 / PWA 版需要服务器允许跨域；桌面版通过主进程请求，不受浏览器跨域限制。建议使用 HTTPS。</p>
+    <p class="server-status" id="srvStatus">${editing ? '正在编辑已有服务器' : '支持 Subsonic API 1.16.1'}</p>
+    <div class="modal-actions">
+      <button class="btn" data-close>关闭</button>
+      <button class="btn" data-srv-test>测试连接</button>
+      <button class="btn primary" data-srv-save>${editing ? '保存修改' : '连接并打开'}</button>
+    </div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  const readForm = () => ({
+    id: editing?.id || '',
+    url: normalizeServerUrl(card.querySelector('#srvUrl').value),
+    name: card.querySelector('#srvName').value.trim(),
+    user: card.querySelector('#srvUser').value.trim(),
+    pass: card.querySelector('#srvPass').value
+  });
+  const setStatus = (msg, bad) => {
+    const el = card.querySelector('#srvStatus');
+    el.textContent = msg;
+    el.classList.toggle('bad', !!bad);
+  };
+  card.querySelector('[data-close]').onclick = close;
+  card.querySelectorAll('[data-server-open]').forEach(b => b.onclick = () => {
+    const id = b.dataset.serverOpen;
+    state.onlineSource = `srv:${id}`;
+    close();
+    setView('online');
+    loadOnlineSource(state.onlineSource, true);
+  });
+  card.querySelectorAll('[data-server-edit]').forEach(b => b.onclick = () => openServerModal(b.dataset.serverEdit));
+  card.querySelectorAll('[data-server-del]').forEach(b => b.onclick = async () => {
+    const s = serverById(b.dataset.serverDel);
+    if (!s) return;
+    const ok = await confirmModal('移除音乐服务器？', `「${s.name || serverHost(s)}」的配置会从本机删除，服务器上的文件不会被改动。`);
+    if (!ok) return;
+    state.servers = state.servers.filter(x => x.id !== s.id);
+    await dbSetSetting(SERVER_SETTING, state.servers);
+    registerAllServers();
+    renderAll();
+    openServerModal();
+    toast('已移除音乐服务器');
+  });
+  card.querySelector('[data-srv-test]').onclick = async () => {
+    const draft = readForm();
+    if (!draft.url || !draft.user) { setStatus('先填写服务器地址和用户名', true); return; }
+    const btn = card.querySelector('[data-srv-test]');
+    btn.disabled = true;
+    setStatus('正在连接…');
+    try {
+      const info = await serverPing(draft);
+      setStatus(`连接成功 · ${info.type || 'Subsonic'} ${info.serverVersion || info.version || ''}`.trim());
+    } catch (e) {
+      setStatus(e.message || '连接失败', true);
+    } finally { btn.disabled = false; }
+  };
+  card.querySelector('[data-srv-save]').onclick = async () => {
+    const draft = readForm();
+    if (!draft.url) { setStatus('请填写服务器地址', true); return; }
+    if (!/^http:\/\/|^https:\/\//i.test(draft.url)) { setStatus('地址要以 http:// 或 https:// 开头', true); return; }
+    if (!draft.user) { setStatus('请填写用户名', true); return; }
+    const btn = card.querySelector('[data-srv-save]');
+    btn.disabled = true;
+    setStatus('正在验证并保存…');
+    try {
+      const info = await serverPing(draft);
+      const item = {
+        id: draft.id || uid(),
+        url: draft.url,
+        name: draft.name || `音乐服务器 · ${serverHost(draft)}`,
+        user: draft.user,
+        pass: draft.pass,
+        addedAt: Date.now(),
+        serverType: info.type || 'Subsonic'
+      };
+      if (draft.id) {
+        state.servers = state.servers.map(s => s.id === draft.id ? { ...s, ...item } : s);
+      } else {
+        state.servers.push(item);
+      }
+      await dbSetSetting(SERVER_SETTING, state.servers);
+      registerAllServers();
+      state.onlineSource = `srv:${item.id}`;
+      close();
+      renderAll();
+      setView('online');
+      loadOnlineSource(state.onlineSource, true);
+      toast(`已连接「${item.name}」`);
+    } catch (e) {
+      setStatus(e.message || '连接失败', true);
+      btn.disabled = false;
+    }
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
 }
 
 function normOnline(item, src) {
@@ -938,10 +1211,11 @@ function onlineHTML() {
   if (!sources.length) {
     return `<div class="empty">
       <div class="empty-orb">${icon('plug')}</div>
-      <h3>还没有音源插件</h3>
-      <p>可以先装一个「开源音频源」：它从 Wikimedia Commons 里取自由许可音乐，不用注册 API Key；也可以装示例电台体验插件链路。</p>
+      <h3>还没有音源</h3>
+      <p>可以连接自己的 Navidrome / Subsonic 音乐服务器；也可以装一个「开源音频源」，从 Wikimedia Commons 取自由许可音乐，不用注册 API Key。</p>
       <div class="empty-actions">
-        <button class="pill-btn primary" data-online="open-audio">${icon('globe')}安装开源音频源</button>
+        <button class="pill-btn primary" data-online="server">${icon('server')}连接音乐服务器</button>
+        <button class="pill-btn" data-online="open-audio">${icon('globe')}安装开源音频源</button>
         <button class="pill-btn" data-online="demo">${icon('plug')}安装示例电台</button>
         <button class="pill-btn" data-online="manage">${icon('plus')}安装 .js 插件</button>
       </div>
@@ -958,13 +1232,13 @@ function onlineHTML() {
 
   const chips = sources.map(s => `
     <button class="src-chip ${s.sourceId === active.sourceId ? 'active' : ''}" data-src="${s.sourceId}">
-      ${icon('globe')}<span>${esc(s.name)}</span>${s.items ? `<em>${s.items.length}</em>` : ''}
+      ${icon(s.server ? 'server' : 'globe')}<span>${esc(s.name)}</span>${s.items ? `<em>${s.items.length}</em>` : ''}
     </button>`).join('');
 
   const head = `
     <div class="online-head">
       <div class="oh-text">
-        <span class="hero-eyebrow">PLUGIN SOURCES</span>
+        <span class="hero-eyebrow">SOURCES</span>
         <h2>${esc(active.name)}</h2>
         <div class="hero-stats">
           <span><b>${sources.length}</b> 个音源</span>
@@ -974,6 +1248,7 @@ function onlineHTML() {
       </div>
       <div class="hero-actions">
         <button class="pill-btn ${state.aggregateOnline ? 'primary' : ''}" data-online="aggregate" title="开启后一次搜索全部已安装音源">${icon('search')}${state.aggregateOnline ? '聚合已开' : '聚合搜索'}</button>
+        <button class="pill-btn" data-online="server">${icon('server')}音乐服务器</button>
         ${hasOpenAudio ? '' : `<button class="pill-btn primary" data-online="open-audio">${icon('globe')}添加开源音频源</button>`}
         <button class="pill-btn" data-online="reload">${icon('import')}刷新</button>
         <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
@@ -1097,6 +1372,7 @@ function playOnlineIndex(i) {
   if (!item) return;
   state.queue = state.onlineList.map(x => x.id);
   state.qIndex = i;
+  renderNav();
   loadTrack(item, true);
 }
 
@@ -2412,9 +2688,18 @@ function setVolume(v) {
   saveSetting('volume', state.volume);
 }
 
+function pushTrayState() {
+  if (!window.liuliDesktop?.setTrayState) return;
+  const t = currentTrack();
+  window.liuliDesktop.setTrayState({
+    title: t?.title || '',
+    artist: t?.artist || '',
+    playing: !!state.playing
+  });
+}
+
 function updateMediaSession(t) {
-  if (!('mediaSession' in navigator) || !t) return;
-  try {
+  if (!('mediaSession' in navigator) || !t) return;  try {
     const url = coverURL(t);
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.title,
@@ -4330,6 +4615,7 @@ function bindEvents() {
   // 导入
   $('btnImport').onclick = () => $('fileInput').click();
   $('btnPlugins').onclick = openPluginManager;
+  if ($('btnServers')) $('btnServers').onclick = () => openServerModal();
   $('pluginInput').onchange = async e => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -4533,6 +4819,7 @@ function bindEvents() {
       const kind = onlineBtn.dataset.online;
       if (kind === 'demo') installDemoPlugin();
       if (kind === 'open-audio') installOpenAudioPlugin();
+      if (kind === 'server') openServerModal();
       if (kind === 'manage') openPluginManager();
       if (kind === 'aggregate') {
         state.aggregateOnline = !state.aggregateOnline;
@@ -4695,11 +4982,12 @@ function bindEvents() {
     setPlayIcons();
     markPlaying();
     pushLyricsState(true);
+    pushTrayState();
     if (el === player()) statOnPlay();
   };
   const onPause = el => {
     if (el === player()) statFlush();
-    state.playing = false; setPlayIcons(); markPlaying(); pushLyricsState(true); rememberPosition();
+    state.playing = false; setPlayIcons(); markPlaying(); pushLyricsState(true); pushTrayState(); rememberPosition();
   };
   const onEnded = el => {
     if (el === player()) statFlush();
@@ -4717,6 +5005,7 @@ function bindEvents() {
       markPlaying();
       updateProgress();
       pushLyricsState(true);
+      pushTrayState();
       toast('睡眠定时：播完当前歌，已暂停');
       return;
     }
@@ -4792,6 +5081,15 @@ function bindEvents() {
         break;
     }
   });
+
+  // 系统托盘 / 全局媒体键
+  if (window.liuliDesktop?.onMediaCommand) {
+    window.liuliDesktop.onMediaCommand(cmd => {
+      if (cmd === 'toggle') togglePlay();
+      else if (cmd === 'next') step(1);
+      else if (cmd === 'prev') step(-1);
+    });
+  }
 
   // 窗口尺寸
   window.addEventListener('resize', () => { if (state.overlay) drawSpectrum(); });
@@ -4908,6 +5206,19 @@ async function boot() {
     if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
+    if (Array.isArray(settings.musicServers)) {
+      state.servers = settings.musicServers
+        .filter(s => s && s.url && s.user)
+        .map(s => ({
+          id: String(s.id || uid()),
+          url: normalizeServerUrl(s.url),
+          name: String(s.name || ''),
+          user: String(s.user || ''),
+          pass: String(s.pass || ''),
+          addedAt: Number(s.addedAt) || 0,
+          serverType: String(s.serverType || 'Subsonic')
+        }));
+    }
     if (settings[STATS_KEY]) state.stats = normalizeStats(settings[STATS_KEY]);
   } catch (e) {
     console.error(e);
@@ -4938,6 +5249,7 @@ async function boot() {
   }
 
   // 插件可能很大，别挡首屏；先让界面出来，激活完再补一次导航与在线视图
+  registerAllServers();
   loadPlugins().then(() => {
     renderNav();
     if (state.view.type === 'online') {
@@ -4958,6 +5270,7 @@ async function boot() {
     applyPalette(state.tracks[0] || null);
   }
   renderAll();
+  pushTrayState();
   requestAnimationFrame(loop);
 
   // PWA：缓存外壳，断网也能打开；网络优先，不会拿到旧代码
@@ -5012,6 +5325,7 @@ async function boot() {
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     PLUGIN_MARKET, installMarketPlugin, installPluginFromUrl, fetchPluginText,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
+    openServerModal, serverPing, registerAllServers,
     openListeningReport, statTick, statFlush, downloadReportCard,
     streamAudio, audio,
     probeRemote: url => {

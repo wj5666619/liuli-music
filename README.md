@@ -2,12 +2,12 @@
 
 本地优先、全平台、零依赖的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、8 段均衡器、频谱可视化，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与"优点功能"重新实现的独立作品**，不内置、不分发任何版权音源；随包附 10 首程序合成的原创器乐用于开箱演示，其余音乐来自你自己的本地文件，在线内容由你安装的音源插件提供。
+这是一个**参考 GitHub 上成熟开源播放器的架构与"优点功能"重新实现的独立作品**，不内置、不分发任何版权音源；随包附 10 首程序合成的原创器乐用于开箱演示，其余音乐来自你自己的本地文件、自建音乐服务器，或你安装的音源插件。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.7.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.7.0)
-- macOS（Apple Silicon）与 Linux 包：[Releases v0.7.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.7.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.8.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.0)
+- macOS（Apple Silicon）与 Linux 包：[Releases v0.8.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.8.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -38,6 +38,8 @@
 | MP3 / FLAC 标签写回 | MusicPlayer2 / foobar2000 | 桌面端可选「同时写回文件」：MP3 重写 ID3v2.3、FLAC 重写 Vorbis Comment，保留封面与文本帧，写前自动生成 `.liuli-bak` |
 | 文件夹监听自动入库 | MusicPlayer2 / museeks | 桌面端选一个音乐文件夹后持续监听，新拷入的 MP3 / FLAC 等自动解析标签并加入曲库，重名或已存在的文件不重复导入 |
 | 多源聚合搜索 | MusicFree | 已安装多个音源时可一键聚合：并行查询所有音源、按 URL 去重、合并成一份结果列表，单个音源失败不影响其他源 |
+| 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务：测试连接、最近添加专辑、在线搜索、封面与流播放；支持多台服务器，配置只存本机 |
+| 系统托盘 / 全局媒体键 | YesPlayMusic | Electron 托盘常驻，右键可显示主窗口、播放暂停、上一首、下一首、退出；注册系统媒体键并同步当前曲目到托盘提示 |
 | 在线音频离线缓存 | MusicFree | 在线列表每行可下载到本地曲库，保留作者、许可证和来源页；下载后断网也能播，上限 512MB |
 | 歌词偏移校准 | MusicPlayer2 / foobar2000 | 沉浸页按 0.5s 增减、一键归零，修正 LRC 与音频的时间差；桌面歌词窗同步生效 |
 | 睡眠定时 | museeks / MusicPlayer2 | 15 / 30 / 60 分钟或「播完当前歌」暂停，最后 15 秒音量渐弱；到点自动停，不打断手动调音量 |
@@ -192,6 +194,17 @@
 ![分享卡片](docs/preview-share.png)
 
 ![10 首内置曲目](docs/preview-070-main.png)
+
+## 0.8.0 新增：自建音乐服务器与系统托盘
+
+- **音乐服务器**：侧边栏「音乐服务器」可连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务。填服务器地址、用户名、密码，先「测试连接」再保存；连接后以独立音源出现在「在线音源」，列出最近添加的 12 张专辑（最多 120 首），顶部搜索框会调用 `search3` 搜全库。
+- **多服务器**：每台服务器单独命名、单独保存，可随时编辑或移除；配置只写入本机 IndexedDB，应用不会上传。桌面版由主进程发请求，绕开浏览器 CORS；网页 / PWA 版需要服务器允许跨域。
+- **流播放与封面**：曲目走 Subsonic `stream` 接口，封面走 `getCoverArt`，保留专辑、年份、时长和格式；在线列表可以直接播放，也可以下载到本地曲库。
+- **系统托盘**：Windows / macOS / Linux 桌面端常驻托盘图标，右键菜单提供显示主窗口、播放 / 暂停、上一首、下一首、退出；双击图标回到主窗口，托盘提示随当前歌曲更新。
+- **全局媒体键**：注册 `MediaPlayPause`、`MediaNextTrack`、`MediaPreviousTrack`，键盘媒体键可直接控制播放；与页面内快捷键、MediaSession 共用同一套播放状态。
+- **在线列表播放态修复**：点击在线曲目后当前行会正确高亮，不再只在首次渲染时判断。
+
+![音乐服务器](docs/preview-server.png)
 
 ## 性能与离线
 

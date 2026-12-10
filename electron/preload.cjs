@@ -23,6 +23,12 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
     ipcRenderer.removeAllListeners('library:changed');
     ipcRenderer.on('library:changed', (_e, data) => cb(data));
   },
+  onMediaCommand: cb => {
+    ipcRenderer.removeAllListeners('media:command');
+    ipcRenderer.on('media:command', (_e, cmd) => cb(cmd));
+  },
+  setTrayState: st => ipcRenderer.send('tray:state', st || {}),
+  trayStatus: () => ipcRenderer.invoke('desktop:tray-status'),
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   closeLyrics: () => ipcRenderer.invoke('lyrics:close'),
   setLyricsLock: v => ipcRenderer.invoke('lyrics:lock', !!v),
