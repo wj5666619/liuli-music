@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.14.3';
+const APP_VERSION = '0.15.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
@@ -50,6 +50,7 @@ const state = {
   muted: false,
   lastVolume: 0.8,
   overlay: false,
+  stage: false,
   mini: false,
   lyrics: [],
   lyricIndex: -1,
@@ -565,7 +566,7 @@ function browseGroups(mode) {
 
 /* ---------------- 渲染 ---------------- */
 function renderNav() {
-  const browseTypes = ['browse', 'album', 'artist', 'folder'];
+  const browseTypes = ['browse', 'album', 'artist', 'folder', 'wall'];
   document.querySelectorAll('[data-view]').forEach(b => {
     const active = b.dataset.view === state.view.type
       || (b.dataset.view === 'browse' && browseTypes.includes(state.view.type));
@@ -780,9 +781,58 @@ function browseHTML() {
         <h2>专辑 · 歌手 · 文件夹</h2>
         <p>按标签或文件目录重新组织曲库，点一张卡片进入详情；这里不影响原文件位置。</p>
       </div>
-      <div class="browse-tabs">${tabs}</div>
+      <div class="browse-actions">
+        <button class="wall-open-btn" data-wall-open title="用封面墙浏览专辑">${icon('grid')}<span>专辑墙</span></button>
+        <div class="browse-tabs">${tabs}</div>
+      </div>
     </section>
     ${cards ? `<div class="browse-grid">${cards}</div>` : `<div class="empty" style="padding:34px 0"><div class="empty-orb">${icon('search')}</div><h3>没有匹配的${labels[mode]}</h3><p>换个关键词，或先导入音乐。</p></div>`}`;
+}
+
+/* Folia 式封面墙：大小不一的专辑磁贴，正在播放单独占一张 */
+function wallHTML() {
+  const groups = browseGroups('album');
+  const now = currentTrack();
+  const ratios = ['4 / 3', '1 / 1', '3 / 4', '16 / 10', '5 / 4'];
+  const nowCard = now ? `
+    <div class="wall-tile wall-now" data-wall-now role="button" tabindex="0">
+      <div class="wall-now-art">
+        ${now.cover ? `<img src="${coverURL(now)}" alt="" loading="lazy">` : `<span class="wall-now-fallback">${icon('music')}</span>`}
+        <span class="wall-now-glow"></span>
+      </div>
+      <div class="wall-now-copy">
+        <span class="wall-now-eyebrow">NOW PLAYING</span>
+        <strong>${esc(now.title || '未命名')}</strong>
+        <span>${esc(trackArtist(now))}${now.album ? ` · ${esc(now.album)}` : ''}</span>
+        <span class="wall-now-hint">点击进入沉浸歌词</span>
+      </div>
+      <div class="wall-now-bars" aria-hidden="true">${Array.from({ length: 18 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
+    </div>` : '';
+  const tiles = groups.map((g, i) => {
+    const ratio = ratios[hash32(g.key + i) % ratios.length];
+    const first = g.tracks[0];
+    return `
+      <div class="wall-tile" data-browse="album" data-key="${esc(g.key)}" role="button" tabindex="0" style="--ar:${ratio}">
+        <div class="wall-art">
+          ${g.cover ? `<img src="${coverURL(g.cover)}" alt="" loading="lazy">` : `<span class="wall-art-fallback">${icon('music')}</span>`}
+          <span class="wall-count">${g.tracks.length} 首</span>
+          <span class="wall-play">${icon('play')}</span>
+        </div>
+        <div class="wall-copy"><strong>${esc(g.key)}</strong><span>${esc(trackArtist(first))} · ${fmtTime(g.duration)}</span></div>
+      </div>`;
+  }).join('');
+  return `
+    <section class="wall-head">
+      <div class="wall-title">
+        <span class="hero-eyebrow">ALBUM WALL</span>
+        <h2>专辑墙</h2>
+        <p>把封面拼成一面墙，点任意一张进入专辑；正在播放的封面会单独占一格。</p>
+      </div>
+      <div class="wall-head-actions">
+        <button class="wall-back-btn" data-wall-back>${icon('queue')}<span>列表视图</span></button>
+      </div>
+    </section>
+    ${groups.length ? `<div class="wall-grid">${nowCard}${tiles}</div>` : `<div class="empty" style="padding:34px 0"><div class="empty-orb">${icon('grid')}</div><h3>还没有专辑</h3><p>先导入一些音乐，封面墙会自动按专辑标签排好。</p><div class="empty-actions"><button class="pill-btn" data-empty="import">${icon('import')}导入音乐</button></div></div>`}`;
 }
 
 function playlistsGridHTML() {
@@ -1132,6 +1182,13 @@ function renderMain() {
     hero.style.display = 'none';
     hero.innerHTML = '';
     listBox.innerHTML = state.tracks.length ? browseHTML() : emptyLibraryHTML();
+    vlist = null;
+    return;
+  }
+  if (state.view.type === 'wall') {
+    hero.style.display = 'none';
+    hero.innerHTML = '';
+    listBox.innerHTML = state.tracks.length ? wallHTML() : emptyLibraryHTML();
     vlist = null;
     return;
   }
@@ -3867,6 +3924,8 @@ function updateLyric(t) {
       }
     });
     state.lyricIndex = idx;
+    const stageLine = $('stageLyric');
+    if (stageLine) stageLine.textContent = idx >= 0 ? (state.lyrics[idx].text || '') : '';
     if (idx >= 0 && state.lyricEls[idx]) autoScroll(state.lyricEls[idx]);
   }
   if (idx >= 0) {
@@ -4712,6 +4771,123 @@ function drawSpectrum() {
     }
     ctx.globalAlpha = 1;
   }
+}
+
+/* Mineradio 式环形舞台：围绕封面画的 3D 感频谱光环 */
+function drawStage() {
+  const canvas = $('stageCanvas');
+  if (!canvas || !state.overlay || !state.stage) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const cover = $('ovCover');
+  if (!cover) return;
+  const rect = cover.getBoundingClientRect();
+  if (rect.width < 40) return;
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const a = palette;
+  const hue = a[0];
+  const hue2 = (a[0] + 46) % 360;
+  const t = performance.now() / 1000;
+
+  // 地面光晕
+  const floorY = rect.bottom + rect.height * 0.16;
+  ctx.save();
+  ctx.translate(cx, floorY);
+  ctx.scale(1, 0.34);
+  const floor = ctx.createRadialGradient(0, 0, 0, 0, 0, rect.width * 1.35);
+  floor.addColorStop(0, `hsla(${hue}, ${a[1]}%, ${Math.min(70, a[2] + 12)}%, .34)`);
+  floor.addColorStop(0.45, `hsla(${hue2}, ${a[1]}%, ${a[2]}%, .13)`);
+  floor.addColorStop(1, 'transparent');
+  ctx.fillStyle = floor;
+  ctx.beginPath();
+  ctx.arc(0, 0, rect.width * 1.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // 环上竖条
+  const bars = 104;
+  let freq = null;
+  if (analyser && state.playing && !remoteMode) {
+    analyser.getByteFrequencyData(freqData);
+    freq = freqData;
+  }
+  const rx = rect.width * 0.78;
+  const ry = rect.height * 0.66;
+  const bins = freq ? freq.length : 0;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = `hsla(${hue}, ${a[1]}%, ${a[2]}%, .55)`;
+  ctx.shadowBlur = 10;
+  for (let i = 0; i < bars; i++) {
+    const ang = (i / bars) * Math.PI * 2 - Math.PI / 2;
+    // 低频集中在上下两端、高频落在左右两侧，整圈左右对称
+    const pos = Math.pow(1 - Math.abs((i / (bars - 1)) * 2 - 1), 1.7);
+    const bin = bins ? Math.min(bins - 1, Math.floor(pos * bins * 0.7)) : 0;
+    const v = freq
+      ? freq[bin] / 255
+      : 0.22 + 0.2 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 0.32)) + 0.07 * Math.sin(t * 2.3 + i * 0.9);
+    const len = 7 + v * rect.width * 0.27;
+    const x1 = cx + Math.cos(ang) * rx;
+    const y1 = cy + Math.sin(ang) * ry;
+    const x2 = cx + Math.cos(ang) * (rx + len);
+    const y2 = cy + Math.sin(ang) * (ry + len);
+    const alpha = 0.34 + v * 0.62;
+    const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+    grad.addColorStop(0, `hsla(${hue}, ${a[1]}%, ${Math.min(74, a[2] + 10)}%, ${alpha})`);
+    grad.addColorStop(1, `hsla(${hue2}, ${Math.min(90, a[1] + 8)}%, ${Math.min(72, a[2] + 6)}%, .08)`);
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    // 条的头部亮点
+    ctx.fillStyle = `hsla(${hue2}, ${Math.min(92, a[1] + 12)}%, ${Math.min(82, a[2] + 22)}%, ${0.24 + v * 0.6})`;
+    ctx.beginPath();
+    ctx.arc(x2, y2, 1.4 + v * 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+
+  // 环绕粒子
+  ctx.save();
+  for (let j = 0; j < 26; j++) {
+    const ang = t * 0.18 + j * 0.72;
+    const rr = 1.02 + ((j * 37) % 11) / 38;
+    const px = cx + Math.cos(ang) * rx * rr;
+    const py = cy + Math.sin(ang) * ry * rr;
+    const alpha = 0.12 + 0.24 * (0.5 + 0.5 * Math.sin(t * 0.9 + j * 1.7));
+    ctx.fillStyle = `hsla(${hue}, 80%, 82%, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(px, py, j % 5 === 0 ? 1.6 : 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 内圈细线
+  ctx.strokeStyle = `hsla(${hue}, ${a[1]}%, 78%, .16)`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx * 0.92, ry * 0.92, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 外圈虚线轨道
+  ctx.setLineDash([2, 8]);
+  ctx.strokeStyle = `hsla(${hue2}, 80%, 82%, .18)`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx * 1.3, ry * 1.3, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -7944,6 +8120,12 @@ function bindEvents() {
       renderMain();
       return;
     }
+    const wallOpen = e.target.closest('[data-wall-open]');
+    if (wallOpen) { setView('wall'); return; }
+    const wallBack = e.target.closest('[data-wall-back]');
+    if (wallBack) { setView('browse'); return; }
+    const wallNow = e.target.closest('[data-wall-now]');
+    if (wallNow) { $('nbLyrics').click(); return; }
     const browseCard = e.target.closest('[data-browse]');
     if (browseCard) { setView(browseCard.dataset.browse, browseCard.dataset.key); return; }
     const plOpen = e.target.closest('[data-pl-open]');
@@ -8021,6 +8203,14 @@ function bindEvents() {
   };
   $('nbLyrics').onclick = openOverlay;
   $('nbCover').onclick = openOverlay;
+  const setStage = on => {
+    state.stage = !!on;
+    $('overlay').classList.toggle('stage-mode', state.stage);
+    $('btnStage').setAttribute('aria-pressed', state.stage ? 'true' : 'false');
+    if (state.stage) drawStage(); else drawSpectrum();
+  };
+  $('btnStage').onclick = () => setStage(!state.stage);
+  $('stageExit').onclick = () => setStage(false);
   $('btnEditTags').onclick = () => editTagsModal(currentTrack());
   $('btnTrackComments').onclick = () => openTrackComments();
   $('btnTrackPage').onclick = () => { const u = trackPageURL(currentTrack()); if (u) window.open(u, '_blank', 'noopener,noreferrer'); else toast('这首曲目没有作品页', true); };
@@ -8187,7 +8377,7 @@ function bindEvents() {
   }
 
   // 窗口尺寸
-  window.addEventListener('resize', () => { if (state.overlay) drawSpectrum(); });
+  window.addEventListener('resize', () => { if (state.overlay) { if (state.stage) drawStage(); else drawSpectrum(); } });
 }
 
 function bindSeek(bar) {
@@ -8357,7 +8547,7 @@ function loop(ts = 0) {
   // 频谱只在歌词页可见时画，切到 30fps，省电也省 CPU
   if (state.overlay && ts - loopLast >= 33) {
     loopLast = ts;
-    drawSpectrum();
+    if (state.stage) drawStage(); else drawSpectrum();
   }
   requestAnimationFrame(loop);
 }

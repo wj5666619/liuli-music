@@ -233,6 +233,9 @@
 
 <div class="overlay" id="overlay" aria-hidden="true">
   <button class="ov-close" id="ovClose" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+  <canvas class="stage-canvas" id="stageCanvas" aria-hidden="true"></canvas>
+  <div class="stage-lyric" id="stageLyric"></div>
+  <button class="stage-exit" id="stageExit">退出舞台</button>
   <div class="ov-left">
     <div class="ov-cover" id="ovCover">
       <img id="ovCoverImg" alt="" hidden>
@@ -279,6 +282,7 @@
           <button id="lrcPlus" aria-label="歌词延后">+</button>
         </div>
         <button class="mini-link" id="btnLyricTrans" aria-pressed="false" title="显示歌词翻译（自动匹配中文翻译）">译</button>
+        <button class="mini-link" id="btnStage" aria-pressed="false" title="环形舞台律动"><svg class="ic"><use href="#i-eq"/></svg><span>舞台</span></button>
         <button class="mini-link" id="btnDesktopLyrics"><svg class="ic"><use href="#i-desktop"/></svg><span>桌面歌词</span></button>
         <button class="mini-link" id="btnDesktopLyricsText" title="只显示文字，透明背景，文字 100% 不透明"><svg class="ic"><use href="#i-desktop"/></svg><span>纯文字</span></button>
         <button class="mini-link" id="btnLyricsStyle"><svg class="ic"><use href="#i-style"/></svg><span>外观</span></button>

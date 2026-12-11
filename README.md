@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.14.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.3)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.3)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.15.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -38,6 +38,8 @@
 | M3U 歌单导入 / 导出 | museeks | 导出当前视图为 UTF-8 `.m3u8`；导入按「路径 → 文件名 → 歌手+标题」匹配曲库，保留顺序 |
 | M3U 缺失重定位 | museeks | 歌单内未匹配的曲目会保留为缺失项；选一个文件夹即可按文件名重新接回，不必重导整张歌单 |
 | 专辑 / 歌手 / 文件夹浏览 | museeks / MusicPlayer2 | 按标签和相对目录自动聚合卡片，点进专辑、歌手、文件夹详情，可直接播放全部或导出 |
+| 专辑墙 | Folia | 浏览页一键切到封面瀑布墙：大小不一的专辑磁贴、正在播放单独占一格并带封面与实时律动条；移动端正在播放横跨双列 |
+| 环形舞台 | Mineradio | 全屏歌词页可切「舞台」：封面居中，环形频谱围绕封面从低频到高频展开，带地面光晕、环绕粒子和当前歌词行；左右对称、桌面与手机自适应 |
 | 批量标签 / 重复清理 | MusicPlayer2 / foobar2000 | 勾选多首统一改标题、歌手、专辑；按歌手+标题+专辑识别重复，保留最长版本并同步修正歌单与队列 |
 | 切歌淡入淡出 | MusicPlayer2 / foobar2000 | 底部淡入淡出按钮，切歌前 180ms 渐隐、新歌 320ms 渐入，避免大音量硬切 |
 | 曲库备份 / 恢复 | museeks | 曲库索引、标签、歌单与播放统计导出为 JSON；恢复后导入同名音频会自动补全文件引用 |
@@ -228,6 +230,19 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.15.0 更新：专辑墙与环形舞台
+
+这一版不加新音源、不改数据层，只补两个视觉记忆点：
+
+- **专辑墙**：浏览页右上角新增「专辑墙」，把本地专辑按封面排成瀑布流磁贴。磁贴尺寸随专辑自动变化，悬停显示播放按钮，点任意一张进入专辑；正在播放的曲目单独占一格，显示封面、歌手、专辑和实时律动条。移动端正在播放横跨双列。
+- **环形舞台**：全屏歌词页新增「舞台」按钮。封面居中，104 根频谱条围绕封面从低频到高频展开，带地面光晕、外圈虚线轨道和环绕粒子；当前歌词行固定在底部，切歌、暂停、拖动进度都会实时更新。舞台模式隐藏右侧歌词面板，但保留播放控制，左上角有「退出舞台」。
+- **两个顺带修掉的显示问题**：全屏播放页封面改用绝对定位铺满，不再出现图片只占上半部分、下半截露出渐变底；环形频谱改为按角度对称映射，避免低频只亮半边。
+- **依赖与体积**：没有引入新依赖，只增加一个 Canvas 绘制循环和少量 CSS；打包体积与 0.14.3 基本持平。
+
+![专辑墙](docs/preview-wall.png)
+
+![环形舞台](docs/preview-stage.png)
 
 ## 0.14.3 更新：安装包体积优化
 
@@ -607,6 +622,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.14.1：纯文字桌面歌词，只保留歌词文字，透明度默认 100%，悬停才显示控制
 - [x] 0.14.2：QQ / 酷狗账号面板与个人歌单、歌词翻译（双语 LRC / 网易云自动翻译）
 - [x] 0.14.3：安装包体积优化（三套语言包、最大压缩、移除未引用资源）
+- [x] 0.15.0：Folia 式专辑墙与 Mineradio 式环形舞台，全屏封面铺满修复
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）
