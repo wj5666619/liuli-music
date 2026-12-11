@@ -333,7 +333,8 @@ function createLyricsWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false
+      backgroundThrottling: false,
+      spellcheck: false
     }
   });
   lyricsWin.setAlwaysOnTop(true, 'screen-saver');
@@ -544,7 +545,8 @@ async function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false
+      backgroundThrottling: true,
+      spellcheck: false
     }
   });
   Menu.setApplicationMenu(null);

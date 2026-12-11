@@ -1789,3 +1789,112 @@ body.is-playing .play-btn{
   .stage-lyric{top:58vh;bottom:auto;width:92vw;font-size:clamp(14px,4.2vw,18px);white-space:normal;line-height:1.45;max-height:2.9em}
   .stage-exit{left:14px;top:14px;padding:6px 11px;font-size:10.5px}
 }
+
+/* ---------------- 3D 封面流 ---------------- */
+.cf-open-btn{border-color:rgba(var(--accent-2-rgb,91,214,255),.32);background:linear-gradient(135deg,rgba(var(--accent-2-rgb,91,214,255),.18),rgba(255,255,255,.05))}
+.cf-head{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:18px;position:relative;overflow:hidden;
+  padding:20px 24px;margin-bottom:10px;border-radius:22px;
+  border:1px solid rgba(255,255,255,.12);
+  background:linear-gradient(135deg,rgba(255,255,255,.11),rgba(255,255,255,.025));
+  backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);
+  box-shadow:0 18px 46px rgba(0,0,0,.16);
+}
+.cf-head::after{content:"";position:absolute;right:-8%;top:-120%;width:54%;height:280%;background:radial-gradient(circle,rgba(var(--accent-2-rgb,91,214,255),.24),transparent 64%);pointer-events:none}
+.cf-title{min-width:0;position:relative;z-index:1}
+.cf-title .hero-eyebrow{display:block;margin-bottom:5px;font-size:10px;letter-spacing:.16em;color:var(--muted,#9aa0b4);text-transform:uppercase}
+.cf-title h2{margin:0 0 6px;font-size:23px;letter-spacing:-.02em}
+.cf-title p{margin:0;max-width:580px;font-size:12px;line-height:1.65;color:var(--muted,#9aa0b4)}
+.cf-tools{position:relative;z-index:1;display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.cf-sort-wrap select{height:36px;padding:0 30px 0 13px;border-radius:12px;font-size:12px;color:var(--text,#f5f7ff);background:rgba(255,255,255,.06)}
+.cf-sort-wrap::after{right:12px}
+.cf-nav{display:flex;align-items:center;gap:4px;height:36px;padding:0 5px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.055)}
+.cf-nav-btn{width:28px;height:28px;display:grid;place-items:center;border-radius:9px;color:var(--muted,#9aa0b4);transition:background .18s,color .18s,opacity .18s}
+.cf-nav-btn .ic{width:14px;height:14px}
+.cf-nav-btn:hover:not(:disabled){color:#fff;background:rgba(var(--accent-rgb,139,123,255),.28)}
+.cf-nav-btn:disabled{opacity:.3;cursor:default}
+.cf-nav span{min-width:54px;text-align:center;font-size:10.5px;color:var(--muted,#9aa0b4);font-variant-numeric:tabular-nums}
+.cf-stage{
+  position:relative;height:min(58vh,500px);min-height:340px;margin:2px 0 0;overflow:hidden;
+  perspective:1500px;perspective-origin:50% 46%;isolation:isolate;
+  touch-action:pan-y;
+}
+.cf-ambient{position:absolute;inset:4% 10% 4%;border-radius:40px;background:radial-gradient(ellipse 65% 58% at 50% 48%,rgba(var(--accent-rgb,139,123,255),.22),transparent 70%);filter:blur(26px);opacity:.9;pointer-events:none}
+.cf-track{position:absolute;inset:0;transform-style:preserve-3d}
+.cf-card{
+  --gap:clamp(94px,13vw,176px);
+  position:absolute;left:50%;top:48%;width:clamp(150px,20vw,252px);
+  transform:translate(-50%,-50%) translateX(calc(var(--off) * var(--gap))) rotateY(calc(var(--off) * -38deg)) scale(var(--scale,1));
+  transform-style:preserve-3d;z-index:var(--z,2);
+  transition:transform .42s cubic-bezier(.2,.8,.2,1),opacity .32s,filter .32s;
+  cursor:pointer;outline:none;
+}
+.cf-card .cf-art{
+  position:relative;aspect-ratio:3 / 4;border-radius:16px;overflow:hidden;
+  border:1px solid rgba(255,255,255,.16);
+  background:linear-gradient(145deg,rgba(255,255,255,.12),rgba(255,255,255,.02));
+  box-shadow:0 22px 44px rgba(0,0,0,.42),0 2px 0 rgba(255,255,255,.1) inset;
+  display:grid;place-items:center;
+}
+.cf-card .cf-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.cf-card.is-active .cf-art{border-color:rgba(var(--accent-2-rgb,91,214,255),.45);box-shadow:0 26px 58px rgba(0,0,0,.5),0 0 42px -12px rgba(var(--accent-rgb,139,123,255),.75),0 2px 0 rgba(255,255,255,.16) inset}
+.cf-fallback .ic{width:34px;height:34px;color:rgba(255,255,255,.5)}
+.cf-vignette{position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,6,12,0) 42%,rgba(4,6,12,.8) 100%);opacity:var(--dim,0);pointer-events:none}
+.cf-count{position:absolute;right:9px;top:9px;z-index:3;padding:3px 8px;border-radius:99px;font-size:9.5px;color:#fff;background:rgba(8,10,16,.5);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(10px)}
+.cf-play{position:absolute;left:50%;top:44%;z-index:3;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(10,12,20,.5);border:1px solid rgba(255,255,255,.32);backdrop-filter:blur(12px);transform:translate(-50%,-50%);box-shadow:0 8px 26px rgba(0,0,0,.35)}
+.cf-play .ic{width:18px;height:18px;color:#fff}
+.cf-copy{position:absolute;left:10px;right:10px;bottom:10px;z-index:3;pointer-events:none;opacity:calc(1 - var(--dim,0) * .7)}
+.cf-copy strong{display:block;font-size:12.5px;font-weight:600;line-height:1.35;color:#fff;text-shadow:0 1px 12px rgba(0,0,0,.65);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-copy span{display:block;margin-top:2px;font-size:10px;color:rgba(242,244,250,.68);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-card.is-active .cf-copy strong{font-size:13.5px}
+.cf-card:hover .cf-art{filter:saturate(1.08) brightness(1.04)}
+.cf-hint{text-align:center;margin:6px 0 16px;font-size:10.5px;letter-spacing:.04em;color:var(--faint,#73798d)}
+@media (max-width:820px){
+  .cf-head{align-items:stretch;flex-direction:column;padding:16px;border-radius:20px}
+  .cf-tools{width:100%;justify-content:flex-start}
+  .cf-stage{height:min(54vh,430px);min-height:300px}
+  .cf-card{--gap:clamp(78px,13vw,120px);width:clamp(128px,25vw,190px)}
+  .cf-card .cf-art{border-radius:13px}
+  .cf-copy{left:7px;right:7px;bottom:7px}
+  .cf-copy strong{font-size:11.5px}
+}
+@media (max-width:520px){
+  .cf-card{--gap:86px;width:124px}
+  .cf-stage{height:340px}
+  .cf-nav{margin-left:auto}
+  .cf-tools .wall-back-btn{width:100%;justify-content:center}
+}
+
+/* ---------------- 性能与缓存面板 ---------------- */
+.perf-box{
+  margin-top:12px;padding:14px 15px;border-radius:16px;
+  border:1px solid rgba(255,255,255,.1);
+  background:linear-gradient(135deg,rgba(var(--accent-rgb,139,123,255),.09),rgba(255,255,255,.03));
+}
+.perf-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:11px}
+.perf-head strong{display:block;font-size:13.5px;margin-bottom:3px}
+.perf-head span{display:block;font-size:10.5px;line-height:1.55;color:var(--faint,#73798d);max-width:520px}
+.perf-head em{font-style:normal;flex:none;font-size:10px;padding:3px 8px;border-radius:99px;color:var(--accent-2,#5bd6ff);border:1px solid rgba(var(--accent-2-rgb,91,214,255),.28);background:rgba(var(--accent-2-rgb,91,214,255),.08);font-variant-numeric:tabular-nums}
+.perf-box .switch-line{padding:8px 0;border-top:1px solid rgba(255,255,255,.06)}
+.perf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0 10px}
+.perf-grid div{padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035)}
+.perf-grid span{display:block;font-size:9.5px;color:var(--faint,#73798d);margin-bottom:2px}
+.perf-grid b{font-size:12px;font-weight:600;color:var(--text,#f5f7ff)}
+.perf-actions{display:flex;gap:8px;flex-wrap:wrap}
+.perf-actions .mini-link{font-size:10.5px}
+@media (max-width:640px){.perf-grid{grid-template-columns:1fr}.perf-head{flex-direction:column}.perf-head em{align-self:flex-start}}
+
+/* ---------------- 轻量模式 ---------------- */
+html[data-perf="low"] *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-perf="low"] .bg-glow,
+html[data-perf="low"] .bg-noise{display:none!important}
+html[data-perf="low"] .bg-cover{filter:none!important}
+html[data-perf="low"] .wall-now-bars i,
+html[data-perf="low"] .eq-bars i,
+html[data-perf="low"] .hero-ambient{animation:none!important}
+html[data-perf="low"] .wall-head,
+html[data-perf="low"] .cf-head,
+html[data-perf="low"] .hero,
+html[data-perf="low"] .player-bar{box-shadow:none!important}
+html[data-perf="low"] .cf-ambient{display:none!important}
+

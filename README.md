@@ -1,13 +1,13 @@
 # 琉璃音乐 · Liquid Music
 
-本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、8 段均衡器、频谱可视化，Windows / macOS / Linux / Android / iOS 用同一个代码库。
+本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
 这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.15.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.3)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.3)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.16.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.16.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -21,7 +21,7 @@
 | 沉浸歌词页、点击歌词跳转 | YesPlayMusic | 全屏歌词覆盖层 + 点行 seek |
 | 当前行逐字渐变（卡拉OK式） | MusicPlayer2 | 用 `background-clip:text` + 播放进度计算填充百分比 |
 | 桌面歌词独立窗口 | MusicPlayer2 / Listen 1 | 独立透明置顶窗 + BroadcastChannel 状态同步 + 鼠标穿透 |
-| 均衡器 | MusicPlayer2 / foobar2000 | 8 段 BiquadFilter 串联，7 组预设，可单独开关 |
+| 均衡器 | MusicPlayer2 / foobar2000 | 10 段 BiquadFilter 串联（31.5Hz–16kHz），7 组预设，可单独开关 |
 | 频谱可视化 | MusicPlayer2 | AnalyserNode → Canvas，对数频段映射 + 发光 |
 | 播放模式 / 倍速 / 快捷键 / 系统媒体键 | LX Music | MediaSession API + 全局键盘绑定 |
 | 断点续播 / 视图滚动记忆 / 行内进度 | MusicPlayer2 / foobar2000 | 每首单独记录进度，封面底部显示已听比例；重开应用自动落回上次位置，切换视图保留滚动位置 |
@@ -39,6 +39,7 @@
 | M3U 缺失重定位 | museeks | 歌单内未匹配的曲目会保留为缺失项；选一个文件夹即可按文件名重新接回，不必重导整张歌单 |
 | 专辑 / 歌手 / 文件夹浏览 | museeks / MusicPlayer2 | 按标签和相对目录自动聚合卡片，点进专辑、歌手、文件夹详情，可直接播放全部或导出 |
 | 专辑墙 | Folia | 浏览页一键切到封面瀑布墙：大小不一的专辑磁贴；桌面端正在播放变成横跨整行的宽幅主卡，手机端正在播放横跨双列 |
+| 3D 封面流 | YesPlayMusic 3.x / Coverflow | 浏览页第二视图：封面在透视舞台上左右排开，中间主卡放大，滚轮 / 方向键 / 两侧按钮翻页；只渲染当前附近 7 张，点击进入专辑 |
 | 环形舞台 | Mineradio | 全屏歌词页可切「舞台」：封面居中，环形频谱围绕封面从低频到高频展开，带地面光晕、环绕粒子和当前歌词行；桌面与手机分别排布，手机歌词落在舞台中央 |
 | 批量标签 / 重复清理 | MusicPlayer2 / foobar2000 | 勾选多首统一改标题、歌手、专辑；按歌手+标题+专辑识别重复，保留最长版本并同步修正歌单与队列 |
 | 切歌淡入淡出 | MusicPlayer2 / foobar2000 | 底部淡入淡出按钮，切歌前 180ms 渐隐、新歌 320ms 渐入，避免大音量硬切 |
@@ -63,7 +64,7 @@
 | 跨平台自动换源 | MusicFree / Musicdl | 热歌榜只带元数据；播放时先试原平台，失败后按「歌名 + 歌手」在其它已装平台搜索同曲并解析，命中后自动切源，会员 / 下架曲目会明确报错 |
 | 在线歌词匹配 | YesPlayMusic / MusicFree | 一键从 LRCLIB 搜索同步 LRC，按标题、歌手与时长打分，只采用带时间轴的结果；写入曲目并即时刷新沉浸歌词页 |
 | 自动封面 / 元数据 | YesPlayMusic / MusicFree | 右键「补封面 / 专辑」从 iTunes Search API 匹配封面、专辑与年份，封面转 data URL 存进曲库，离线也能显示 |
-| 检查更新 | — | 顶部工具栏刷新按钮读取 GitHub 最新 Release 并比较版本；桌面端由主进程请求，网页端直接请求 GitHub API，有新版本时可打开发布页 |
+| 检查更新 | — | 顶部工具栏刷新按钮读取 GitHub 最新 Release 并比较版本；桌面端由主进程请求，网页端直接请求 GitHub API，有新版本时显示更新说明并提供一键更新（下载、安装、取消） |
 | 智能歌单 | MusicFree / museeks | 保存关键词与「只含我喜欢」规则，曲库增删后自动重算；单曲可从智能歌单排除而不影响原文件 |
 | ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
@@ -83,6 +84,8 @@
 | 华语热歌榜 Top 10 | — | 首次启动自动生成「网易云音乐 · 热歌榜」当前前十的在线歌单，只保存歌名 / 歌手 / 封面等元数据；音频交给已安装的 MusicFree 插件解析，不随包分发版权录音 |
 | 听歌报告与分享卡片 | MusicPlayer2 / 网易云年度报告 | 记录累计时长、每日时长、播放次数、连续天数、最常播放的歌曲与歌手、时段分布；可生成 1080×1440 的毛玻璃分享图，全部只保存在本机 |
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
+| 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面 URL 走 64 张上限的按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
+| 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
 
 ## 华语热歌榜
 
@@ -230,6 +233,23 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.16.0 更新：性能治理、3D 封面流与 10 段均衡器
+
+这一轮先把“用起来更轻、看起来更顺”补上，再谈继续加功能。对照 YesPlayMusic 3.x（Flutter）、LX Music、Listen 1、MusicFree、AlgerMusicPlayer、Folia、Mineradio、Riff、Tplayer、Strawberry、Clementine、Feishin 的公开特性后，做了下面这些：
+
+- **封面内存治理**：封面 Blob URL 从“永不清”改为 64 张上限的按需回收；只回收当前页面没有引用的 URL，离开专辑墙 / 封面流后自动释放，避免大曲库越浏览越占内存。
+- **在线结果裁剪**：聚合搜索和单源搜索产生的大量在线条目只保留「当前列表 + 播放队列 + 正在播放」，上限 300 条，切源、搜索、换平台不会无限累积。
+- **主窗口后台节流**：最小化 / 失焦时恢复 Chromium 的后台节流，播放与切歌不受影响，闲置时少占 CPU；桌面歌词窗保持实时刷新。
+- **性能与缓存面板**：外观弹窗新增 JS 堆、封面缓存、在线结果数量，提供「清理封面缓存 / 清理在线结果」，只清内存，不动音乐库与歌单。
+- **轻量模式**：一键关闭毛玻璃、背景光晕、动态噪点与装饰动画；布局、文字和播放控件保持不变，适合老机器或同时开很多应用。
+- **3D 封面流**：浏览页新增第二视图。封面在透视舞台上左右排开，中间主卡放大，支持滚轮、方向键、两侧按钮翻页；只渲染当前附近的 7 张卡片，点击进入专辑。
+- **10 段均衡器**：从 62Hz–8kHz 的 8 段扩到 31.5Hz–16kHz 的 10 段，补齐超低与极高频；旧版 8 段设置会自动迁移，7 组预设全部重调。
+- **体积**：Electron 语言包从 `zh-CN / zh-TW / en-US` 收到 `zh-CN`，配合最大压缩继续减小安装包；主要体积仍是 Chromium 内核，这一轮不迁移框架。
+
+对比后仍未做、留到后续的：Last.fm / ListenBrainz 记录、Discord Rich Presence、真 gapless、macOS Now Playing 与 Linux MPRIS、CUE / APE 分轨、WebDAV 双向音乐文件同步、Jellyfin / Emby / Plex 原生接入、MusicBrainz 元数据。它们不影响当前版本使用，不在这一版里假装完成。
+
+![3D 封面流](docs/preview-coverflow.png)
 
 ## 0.15.3 更新：应用内自动更新
 
@@ -545,7 +565,7 @@ liuli.registerSource({
 
 ![均衡器](docs/preview-eq.png)
 
-- 8 段：62 / 125 / 250 / 500 / 1k / 2k / 4k / 8k Hz，每段 ±12dB，拖动即时生效。
+- 10 段：31.5 / 63 / 125 / 250 / 500 / 1k / 2k / 4k / 8k / 16k Hz，每段 ±12dB，拖动即时生效。
 - 预设：平直、流行、摇滚、电子、人声、深夜、低音增强；点预设直接套用曲线。
 - 开关与增益存进 `settings`（`eqGains` / `eqPreset` / `eqEnabled`），下次打开自动恢复；关闭时增益归零而不是断开音频图。
 - 只作用于本地音源（Web Audio 图内）；远程插件流不经过这条链。
@@ -638,7 +658,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 
 - [x] 音源插件加载器（本地 JS 适配器）
 - [x] 桌面歌词独立窗口（Electron 透明置顶窗 + 浏览器独立窗）
-- [x] 均衡器（8 段 BiquadFilter + 预设）
+- [x] 均衡器（10 段 BiquadFilter + 预设）
 - [x] 专辑 / 歌手 / 文件夹浏览、批量标签、重复清理、M3U 重定位、曲库备份、切歌淡入淡出
 - [x] 播放统计与听歌报告（累计时长、7 天柱状图、5 周热力图、Top 歌曲 / 歌手、时段分布、分享卡片）
 - [x] 首页发现 / 每日推荐 / 继续收听 / 常听歌手 / 歌单封面拼贴

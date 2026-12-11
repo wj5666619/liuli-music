@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.15.3';
+const APP_VERSION = '0.16.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -67,7 +67,8 @@ const state = {
   servers: [],
   eqEnabled: true,
   eqPreset: 'flat',
-  eqGains: [0, 0, 0, 0, 0, 0, 0, 0],
+  eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  lowMemory: false,
   rgEnabled: true,
   webdav: { url: '', user: '', pass: '', file: 'liuli-backup.json' },
   downloads: {
@@ -101,7 +102,7 @@ const STATS_SAVE_MS = 6000;
 const DL_QUEUE_KEY = 'liuli-download-queue-v1';
 const ACCOUNT_SETTING = 'musicAccounts';
 
-const EQ_BANDS = [62, 125, 250, 500, 1000, 2000, 4000, 8000];
+const EQ_BANDS = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
 const LYRIC_TRANS_KEY = 'liuli-lyric-trans';
 const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple', mode: 'panel' };
@@ -137,16 +138,18 @@ function readLyricsStyle() {
 let lyricsStyle = readLyricsStyle();
 let lyricTransOn = localStorage.getItem(LYRIC_TRANS_KEY) === '1';
 const EQ_PRESETS = {
-  flat: { label: '平直', gains: [0, 0, 0, 0, 0, 0, 0, 0] },
-  pop: { label: '流行', gains: [1, 2, 1, 0, 0, 1, 2, 1] },
-  rock: { label: '摇滚', gains: [4, 3, 1, -2, -1, 1, 3, 4] },
-  electronic: { label: '电子', gains: [3, 4, 2, 0, -1, 1, 3, 3] },
-  vocal: { label: '人声', gains: [-2, -1, 1, 3, 4, 3, 1, -1] },
-  warm: { label: '深夜', gains: [-1, 0, 1, 2, 1, 0, -1, -3] },
-  bass: { label: '低音增强', gains: [5, 4, 2, 1, 0, 0, 0, 0] }
+  flat: { label: '平直', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  pop: { label: '流行', gains: [0, 1, 2, 1, 0, 0, 1, 2, 1, 0] },
+  rock: { label: '摇滚', gains: [3, 4, 3, 1, -2, -1, 1, 3, 4, 2] },
+  electronic: { label: '电子', gains: [3, 4, 3, 2, 0, -1, 1, 3, 3, 2] },
+  vocal: { label: '人声', gains: [-2, -1, 0, 1, 3, 4, 3, 1, -1, -2] },
+  warm: { label: '深夜', gains: [-2, -1, 0, 1, 2, 1, 0, -1, -2, -3] },
+  bass: { label: '低音增强', gains: [5, 5, 4, 2, 1, 0, 0, 0, 0, 0] }
 };
 
 const coverURLs = new Map();
+const COVER_URL_LIMIT = 64;
+const ONLINE_MAP_LIMIT = 300;
 let audioSrcUrl = null;
 let actx = null, analyser = null, gainNode = null, freqData = null, graphReady = false;
 let palette = [265, 78, 66];
@@ -217,10 +220,52 @@ function coverURL(t) {
   if (!t) return '';
   if (typeof t.cover === 'string') return t.cover;
   if (!t.cover) return '';
-  if (coverURLs.has(t.id)) return coverURLs.get(t.id);
+  if (coverURLs.has(t.id)) {
+    // 命中后移到队尾，让最近看过的封面最后被淘汰
+    const hit = coverURLs.get(t.id);
+    coverURLs.delete(t.id);
+    coverURLs.set(t.id, hit);
+    return hit;
+  }
   const url = URL.createObjectURL(t.cover);
   coverURLs.set(t.id, url);
+  if (coverURLs.size > COVER_URL_LIMIT) scheduleCoverTrim();
   return url;
+}
+
+let coverTrimQueued = false;
+function scheduleCoverTrim() {
+  if (coverTrimQueued) return;
+  coverTrimQueued = true;
+  requestAnimationFrame(() => {
+    coverTrimQueued = false;
+    trimCoverCache();
+  });
+}
+
+// 只回收当前页面没有引用的封面，避免大专辑墙里已渲染的封面被误撤销
+function trimCoverCache() {
+  if (coverURLs.size <= COVER_URL_LIMIT) return;
+  const used = new Set();
+  document.querySelectorAll('img').forEach(img => {
+    const src = img.currentSrc || img.src;
+    if (src) used.add(src);
+  });
+  // 当前视图引用的必须保留；其余只留 8 张余量，离开大视图后尽快回落
+  const target = Math.min(COVER_URL_LIMIT, used.size + 8);
+  for (const [id, url] of coverURLs) {
+    if (coverURLs.size <= target) break;
+    if (used.has(url)) continue;
+    coverURLs.delete(id);
+    try { URL.revokeObjectURL(url); } catch (e) {}
+  }
+}
+
+function clearCoverCache() {
+  for (const url of coverURLs.values()) {
+    try { URL.revokeObjectURL(url); } catch (e) {}
+  }
+  coverURLs.clear();
 }
 
 function desktopPathFor(file) {
@@ -568,7 +613,7 @@ function browseGroups(mode) {
 
 /* ---------------- 渲染 ---------------- */
 function renderNav() {
-  const browseTypes = ['browse', 'album', 'artist', 'folder', 'wall'];
+  const browseTypes = ['browse', 'album', 'artist', 'folder', 'wall', 'coverflow'];
   document.querySelectorAll('[data-view]').forEach(b => {
     const active = b.dataset.view === state.view.type
       || (b.dataset.view === 'browse' && browseTypes.includes(state.view.type));
@@ -637,8 +682,8 @@ function renderPlaylists() {
 function heroHTML(list) {
   const t = list[0];
   const total = list.reduce((s, x) => s + (x.duration || 0), 0);
-  const titleMap = { library: '音乐库', favorites: '我喜欢', recent: '最近播放', queue: '播放队列', browse: '专辑 · 歌手 · 文件夹', smart: '智能歌单' };
-  const eyebrowMap = { library: 'LOCAL LIBRARY', favorites: 'MY FAVORITES', recent: 'RECENTLY PLAYED', queue: 'PLAY QUEUE', browse: 'BROWSE', smart: 'SMART PLAYLIST' };
+  const titleMap = { library: '音乐库', favorites: '我喜欢', recent: '最近播放', queue: '播放队列', browse: '专辑 · 歌手 · 文件夹', wall: '专辑墙', coverflow: '3D 封面流', smart: '智能歌单' };
+  const eyebrowMap = { library: 'LOCAL LIBRARY', favorites: 'MY FAVORITES', recent: 'RECENTLY PLAYED', queue: 'PLAY QUEUE', browse: 'BROWSE', wall: 'ALBUM WALL', coverflow: 'COVERFLOW', smart: 'SMART PLAYLIST' };
   const detailLabel = { album: '专辑', artist: '歌手', folder: '文件夹' }[state.view.type];
   const pl = ['playlist', 'smart'].includes(state.view.type) ? state.playlists.find(p => p.id === state.view.id) : null;
   const name = pl ? pl.name : detailLabel ? state.view.id : (titleMap[state.view.type] || '音乐库');
@@ -785,6 +830,7 @@ function browseHTML() {
       </div>
       <div class="browse-actions">
         <button class="wall-open-btn" data-wall-open title="用封面墙浏览专辑">${icon('grid')}<span>专辑墙</span></button>
+        <button class="wall-open-btn cf-open-btn" data-coverflow title="3D 封面流浏览专辑">${icon('disc')}<span>3D 封面流</span></button>
         <div class="browse-tabs">${tabs}</div>
       </div>
     </section>
@@ -863,6 +909,104 @@ function wallHTML() {
       </div>
     </section>
     ${groups.length ? `<div class="wall-grid">${nowCard}${tiles}</div>` : `<div class="empty" style="padding:34px 0"><div class="empty-orb">${icon('grid')}</div><h3>还没有专辑</h3><p>先导入一些音乐，封面墙会自动按专辑标签排好。</p><div class="empty-actions"><button class="pill-btn" data-empty="import">${icon('import')}导入音乐</button></div></div>`}`;
+}
+
+/* 3D 封面流：只渲染当前附近的 7 张卡片，避免一次性把全库封面都塞进 DOM */
+let cfGroups = [];
+let cfIndex = 0;
+let cfWheelAt = 0;
+
+function coverflowCardsHTML() {
+  const total = cfGroups.length;
+  if (!total) return '';
+  const span = 7;
+  const start = Math.max(0, Math.min(cfIndex - 3, total - span));
+  const end = Math.min(total, start + span);
+  return cfGroups.slice(start, end).map((g, k) => {
+    const i = start + k;
+    const off = i - cfIndex;
+    const abs = Math.abs(off);
+    const scale = off === 0 ? 1 : abs === 1 ? .86 : abs === 2 ? .72 : .6;
+    const dim = off === 0 ? 0 : abs === 1 ? .3 : abs === 2 ? .58 : .78;
+    const first = g.tracks[0] || {};
+    return `<div class="cf-card ${off === 0 ? 'is-active' : ''}" data-browse="album" data-key="${esc(g.key)}" role="button" tabindex="0"
+      style="--off:${off};--scale:${scale};--z:${30 - abs};--dim:${dim}">
+      <div class="cf-art">
+        ${g.cover ? `<img src="${coverURL(g.cover)}" alt="" draggable="false">` : `<span class="cf-fallback">${icon('music')}</span>`}
+        <span class="cf-vignette"></span>
+        <span class="cf-count">${g.tracks.length} 首</span>
+        ${off === 0 ? `<span class="cf-play">${icon('play')}</span>` : ''}
+      </div>
+      <div class="cf-copy"><strong>${esc(g.key)}</strong><span>${esc(trackArtist(first))}</span></div>
+    </div>`;
+  }).join('');
+}
+
+function coverflowHTML() {
+  cfGroups = sortWallGroups(browseGroups('album'));
+  if (cfIndex >= cfGroups.length) cfIndex = Math.max(0, cfGroups.length - 1);
+  const total = cfGroups.length;
+  const sortOptions = WALL_SORTS.map(o =>
+    `<option value="${o.id}"${state.wallSort === o.id ? ' selected' : ''}>${o.label}</option>`
+  ).join('');
+  return `
+    <section class="cf-head">
+      <div class="cf-title">
+        <span class="hero-eyebrow">COVERFLOW</span>
+        <h2>3D 封面流</h2>
+        <p>用滚轮、方向键或两侧按钮翻专辑；只加载附近的封面，浏览大曲库也不吃内存。共 ${total} 张专辑。</p>
+      </div>
+      <div class="cf-tools">
+        <label class="sort-wrap cf-sort-wrap"><select data-wall-sort aria-label="封面流排序">${sortOptions}</select></label>
+        <div class="cf-nav">
+          <button class="cf-nav-btn" data-cf-prev ${cfIndex <= 0 ? 'disabled' : ''} aria-label="上一张">${icon('prev')}</button>
+          <span data-cf-count>${total ? cfIndex + 1 : 0} / ${total}</span>
+          <button class="cf-nav-btn" data-cf-next ${cfIndex >= total - 1 ? 'disabled' : ''} aria-label="下一张">${icon('next')}</button>
+        </div>
+        <button class="wall-back-btn" data-wall-back>${icon('queue')}<span>列表视图</span></button>
+      </div>
+    </section>
+    ${total ? `<div class="cf-stage" id="cfStage"><div class="cf-ambient"></div><div class="cf-track">${coverflowCardsHTML()}</div></div>
+      <div class="cf-hint">滚轮 / 方向键切换 · 点击封面进入专辑</div>`
+      : `<div class="empty" style="padding:34px 0"><div class="empty-orb">${icon('disc')}</div><h3>还没有专辑</h3><p>先导入一些音乐，封面流会自动按专辑标签排好。</p><div class="empty-actions"><button class="pill-btn" data-empty="import">${icon('import')}导入音乐</button></div></div>`}`;
+}
+
+function refreshCoverflow() {
+  const stage = $('cfStage');
+  if (!stage) return;
+  const track = stage.querySelector('.cf-track');
+  if (track) track.innerHTML = coverflowCardsHTML();
+  const total = cfGroups.length;
+  const count = document.querySelector('[data-cf-count]');
+  if (count) count.textContent = total ? `${cfIndex + 1} / ${total}` : '0 / 0';
+  const prev = document.querySelector('[data-cf-prev]');
+  const next = document.querySelector('[data-cf-next]');
+  if (prev) prev.disabled = cfIndex <= 0;
+  if (next) next.disabled = cfIndex >= total - 1;
+}
+
+function moveCoverflow(delta) {
+  if (state.view.type !== 'coverflow') return;
+  const total = cfGroups.length;
+  if (!total) return;
+  const next = clamp(cfIndex + delta, 0, total - 1);
+  if (next === cfIndex) return;
+  cfIndex = next;
+  refreshCoverflow();
+}
+
+function bindCoverflowStage() {
+  const stage = $('cfStage');
+  if (!stage || stage.dataset.bound) return;
+  stage.dataset.bound = '1';
+  stage.addEventListener('wheel', e => {
+    if (Math.abs(e.deltaY) < 2 && Math.abs(e.deltaX) < 2) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - cfWheelAt < 180) return;
+    cfWheelAt = now;
+    moveCoverflow((e.deltaY || e.deltaX) > 0 ? 1 : -1);
+  }, { passive: false });
 }
 
 function playlistsGridHTML() {
@@ -1183,6 +1327,8 @@ function updateVlist(force = false) {
 }
 
 function renderMain() {
+  pruneOnlineMap();
+  if (coverURLs.size > COVER_URL_LIMIT) scheduleCoverTrim();
   const hero = $('hero');
   const listBox = $('trackList');
   const sortWrap = $('sort') && $('sort').closest('.sort-wrap');
@@ -1220,6 +1366,14 @@ function renderMain() {
     hero.innerHTML = '';
     listBox.innerHTML = state.tracks.length ? wallHTML() : emptyLibraryHTML();
     vlist = null;
+    return;
+  }
+  if (state.view.type === 'coverflow') {
+    hero.style.display = 'none';
+    hero.innerHTML = '';
+    listBox.innerHTML = state.tracks.length ? coverflowHTML() : emptyLibraryHTML();
+    vlist = null;
+    bindCoverflowStage();
     return;
   }
   hero.style.display = '';
@@ -1663,6 +1817,19 @@ function normOnline(item, src) {
   };
   onlineMap.set(id, t);
   return t;
+}
+
+// 在线条目只保留“当前列表 + 队列 + 正在播放”，避免跨平台搜索越用越占内存
+function pruneOnlineMap() {
+  if (onlineMap.size <= ONLINE_MAP_LIMIT) return;
+  const keep = new Set();
+  if (state.currentId) keep.add(state.currentId);
+  for (const id of state.queue || []) keep.add(id);
+  for (const t of state.onlineList || []) keep.add(t.id);
+  for (const id of onlineMap.keys()) {
+    if (onlineMap.size <= ONLINE_MAP_LIMIT) break;
+    if (!keep.has(id)) onlineMap.delete(id);
+  }
 }
 
 function onlineRowsHTML() {
@@ -8034,7 +8201,7 @@ function bindEvents() {
   };
   $('eqReset').onclick = () => {
     state.eqPreset = 'flat';
-    state.eqGains = [0, 0, 0, 0, 0, 0, 0, 0];
+    state.eqGains = EQ_BANDS.map(() => 0);
     state.eqEnabled = true;
     applyEq();
     saveSetting('eqPreset', state.eqPreset);
@@ -8262,6 +8429,12 @@ function bindEvents() {
     }
     const wallOpen = e.target.closest('[data-wall-open]');
     if (wallOpen) { setView('wall'); return; }
+    const cfOpen = e.target.closest('[data-coverflow]');
+    if (cfOpen) { cfIndex = 0; setView('coverflow'); return; }
+    const cfPrev = e.target.closest('[data-cf-prev]');
+    if (cfPrev) { moveCoverflow(-1); return; }
+    const cfNext = e.target.closest('[data-cf-next]');
+    if (cfNext) { moveCoverflow(1); return; }
     const wallBack = e.target.closest('[data-wall-back]');
     if (wallBack) { setView('browse'); return; }
     const wallNow = e.target.closest('[data-wall-now]');
@@ -8485,6 +8658,7 @@ function bindEvents() {
         e.preventDefault(); togglePlay(); break;
       case 'ArrowRight': {
         e.preventDefault();
+        if (state.view.type === 'coverflow') { moveCoverflow(1); break; }
         if (e.ctrlKey || e.metaKey) { step(1); break; }
         const el = player();
         if (el.src) { el.currentTime = Math.min(trackDuration(), el.currentTime + 5); updateProgress(); }
@@ -8492,6 +8666,7 @@ function bindEvents() {
       }
       case 'ArrowLeft': {
         e.preventDefault();
+        if (state.view.type === 'coverflow') { moveCoverflow(-1); break; }
         if (e.ctrlKey || e.metaKey) { step(-1); break; }
         const el = player();
         if (el.src) { el.currentTime = Math.max(0, el.currentTime - 5); updateProgress(); }
@@ -8615,6 +8790,16 @@ function openAppearanceModal() {
   renderAppearanceModal(card);
 }
 
+function applyPerformanceMode() {
+  document.documentElement.dataset.perf = state.lowMemory ? 'low' : 'full';
+}
+
+function perfSnapshot() {
+  const mem = performance.memory || null;
+  const heap = mem ? `JS 堆 ${(mem.usedJSHeapSize / 1048576).toFixed(1)} MB` : 'JS 堆 不可用';
+  return { cover: coverURLs.size, online: onlineMap.size, heap };
+}
+
 function renderAppearanceModal(card = $('modalCard')) {
   if (!card) return;
   const ap = state.appearance;
@@ -8637,6 +8822,22 @@ function renderAppearanceModal(card = $('modalCard')) {
       </div>
       <label class="range-line"><span>背景浓度</span><input type="range" id="apBgOpacity" min="0.15" max="0.9" step="0.05" value="${ap.bgOpacity}"><b>${Math.round(ap.bgOpacity * 100)}%</b></label>
       <label class="range-line"><span>虚化程度</span><input type="range" id="apBgBlur" min="8" max="110" step="2" value="${ap.bgBlur}"><b>${ap.bgBlur}px</b></label>
+    </div>
+    <div class="perf-box">
+      <div class="perf-head">
+        <div><strong>性能与缓存</strong><span>封面和在线结果只留在内存里，随时可清，不动音乐库与歌单。</span></div>
+        <em>${perfSnapshot().heap}</em>
+      </div>
+      <label class="switch-line"><input type="checkbox" id="apLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>关闭毛玻璃、封面模糊与动态光晕，降低 GPU / 内存占用</em></label>
+      <div class="perf-grid">
+        <div><span>封面缓存</span><b>${perfSnapshot().cover} 张</b></div>
+        <div><span>在线结果</span><b>${perfSnapshot().online} 条</b></div>
+        <div><span>自动回收上限</span><b>${COVER_URL_LIMIT} 张</b></div>
+      </div>
+      <div class="perf-actions">
+        <button class="mini-link" data-clear-cover>${icon('trash')}清理封面缓存</button>
+        <button class="mini-link" data-clear-online>${icon('refresh')}清理在线结果</button>
+      </div>
     </div>
     <div class="appearance-foot"><button class="mini-link" data-appearance-reset>恢复默认</button><span>主题包背景为内置抽象图；自定义图片只保存在本机 IndexedDB。</span></div>
     <div class="modal-actions"><button class="btn primary" data-close>完成</button></div>`;
@@ -8679,6 +8880,27 @@ function renderAppearanceModal(card = $('modalCard')) {
     blur.oninput = () => { state.appearance.bgBlur = Number(blur.value) || 46; applyPalette(currentTrack()); blur.closest('.range-line').querySelector('b').textContent = `${state.appearance.bgBlur}px`; };
     blur.onchange = () => saveSetting('appearance', state.appearance);
   }
+  const low = card.querySelector('#apLowMemory');
+  if (low) low.onchange = () => {
+    state.lowMemory = !!low.checked;
+    applyPerformanceMode();
+    saveSetting('lowMemory', state.lowMemory);
+    toast(state.lowMemory ? '轻量模式已开启' : '已恢复完整视觉效果');
+    renderAppearanceModal();
+  };
+  const clearCover = card.querySelector('[data-clear-cover]');
+  if (clearCover) clearCover.onclick = () => {
+    clearCoverCache();
+    renderAppearanceModal();
+    toast('封面缓存已清理');
+  };
+  const clearOnline = card.querySelector('[data-clear-online]');
+  if (clearOnline) clearOnline.onclick = () => {
+    const keep = new Set([state.currentId, ...(state.queue || []), ...(state.onlineList || []).map(t => t.id)].filter(Boolean));
+    for (const id of [...onlineMap.keys()]) if (!keep.has(id)) onlineMap.delete(id);
+    renderAppearanceModal();
+    toast('在线结果缓存已清理');
+  };
   card.querySelector('[data-appearance-reset]').onclick = () => {
     state.appearance = { ...DEFAULT_APPEARANCE };
     applyAppearance();
@@ -8727,6 +8949,7 @@ async function boot() {
     if (settings.rate) state.rate = settings.rate;
     if (settings.lastId) state.currentId = settings.lastId;
     if (Array.isArray(settings.eqGains) && settings.eqGains.length === EQ_BANDS.length) state.eqGains = settings.eqGains.slice();
+    else if (Array.isArray(settings.eqGains) && settings.eqGains.length === 8) state.eqGains = [0, ...settings.eqGains, 0];
     if (settings.eqPreset) state.eqPreset = settings.eqPreset;
     if (typeof settings.eqEnabled === 'boolean') state.eqEnabled = settings.eqEnabled;
     if (typeof settings.rgEnabled === 'boolean') state.rgEnabled = settings.rgEnabled;
@@ -8761,6 +8984,7 @@ async function boot() {
       };
     }
     if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
+    if (typeof settings.lowMemory === 'boolean') state.lowMemory = settings.lowMemory;
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
     if (Array.isArray(settings.musicServers)) {
@@ -8792,6 +9016,7 @@ async function boot() {
   }
 
   applyTheme();
+  applyPerformanceMode();
   bindEvents();
   buildEqUi();
   applyVolume();
