@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.15.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.15.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.2)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -230,6 +230,13 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.15.2 更新：专辑墙排序与手机细节
+
+- **专辑墙排序**：右上角新增排序下拉，支持「专辑名 / 最近添加 / 按歌手 / 播放最多 / 歌曲数量」；选择会记住，下次打开专辑墙沿用。
+- **排序不改变浏览页**：只影响封面墙，原来的专辑 / 歌手 / 文件夹浏览顺序保持不变。
+- **手机端排序**：窄屏下排序与「列表视图」上下排列，不再被移动端的全局排序隐藏规则吃掉。
+- **手机正在播放卡**：底部律动条压低、歌词区留出更多空间，标题和「点击进入沉浸歌词」不再贴着重叠。
 
 ## 0.15.1 更新：专辑墙主卡与舞台移动端
 
@@ -630,6 +637,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.14.3：安装包体积优化（三套语言包、最大压缩、移除未引用资源）
 - [x] 0.15.0：Folia 式专辑墙与 Mineradio 式环形舞台，全屏封面铺满修复
 - [x] 0.15.1：专辑墙正在播放宽幅主卡、舞台手机布局与双击封面手势
+- [x] 0.15.2：专辑墙排序（名 / 最近 / 歌手 / 播放 / 数量）与手机端排序、正在播放卡细节
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

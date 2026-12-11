@@ -1652,7 +1652,9 @@ body.is-playing .play-btn{
 .wall-title .hero-eyebrow{display:block;margin-bottom:5px;font-size:10px;letter-spacing:.16em;color:var(--muted,#9aa0b4);text-transform:uppercase}
 .wall-title h2{margin:0 0 6px;font-size:23px;letter-spacing:-.02em}
 .wall-title p{margin:0;max-width:560px;font-size:12px;line-height:1.65;color:var(--muted,#9aa0b4)}
-.wall-head-actions{position:relative;z-index:1}
+.wall-head-actions{position:relative;z-index:1;display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+.wall-sort-wrap select{height:36px;padding:0 30px 0 13px;border-radius:12px;font-size:12px;color:var(--text,#f5f7ff);background:rgba(255,255,255,.06)}
+.wall-sort-wrap::after{right:12px}
 .wall-grid{column-count:5;column-gap:12px;padding:2px 2px 10px}
 .wall-tile{
   position:relative;display:block;break-inside:avoid;margin:0 0 12px;border-radius:18px;overflow:hidden;
@@ -1716,10 +1718,13 @@ body.is-playing .play-btn{
   .wall-head{align-items:stretch;flex-direction:column;padding:16px;border-radius:20px}
   .wall-title h2{font-size:19px}
   .wall-title p{font-size:11px}
+  .wall-head-actions{width:100%;align-items:stretch;flex-direction:column}
+  .wall-sort-wrap{display:block;width:100%}
+  .wall-sort-wrap select{width:100%}
   .wall-head-actions .wall-back-btn{width:100%;justify-content:center}
   .wall-grid{column-count:3;column-gap:10px}
 }
-@media (max-width:560px){.wall-grid{column-count:2}.wall-now{column-span:all}.wall-now-art{aspect-ratio:16 / 9}.wall-copy{padding:10px 10px 11px}.wall-copy strong{font-size:12px}}
+@media (max-width:560px){.wall-grid{column-count:2}.wall-now{column-span:all}.wall-now-art{aspect-ratio:16 / 9}.wall-now-copy{padding:14px 14px 27px}.wall-now-bars{left:14px;right:14px;bottom:8px;height:17px;opacity:.32}.wall-copy{padding:10px 10px 11px}.wall-copy strong{font-size:12px}}
 @media (prefers-reduced-motion:reduce){.wall-now-bars i{animation:none;transform:scaleY(.55)}}
 
 /* ---------------- 环形舞台 ---------------- */

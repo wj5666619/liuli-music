@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.15.1';
+const APP_VERSION = '0.15.2';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
@@ -38,6 +38,7 @@ const state = {
   browseMode: 'album',
   search: '',
   sort: 'added',
+  wallSort: 'name',
   theme: 'dark',
   appearance: { ...DEFAULT_APPEARANCE },
   currentId: null,
@@ -553,11 +554,13 @@ function browseGroups(mode) {
     const key = keyOf(t);
     let g = map.get(key);
     if (!g) {
-      g = { key, tracks: [], duration: 0, cover: null };
+      g = { key, tracks: [], duration: 0, cover: null, plays: 0, addedAt: 0 };
       map.set(key, g);
     }
     g.tracks.push(t);
     g.duration += t.duration || 0;
+    g.plays = (g.plays || 0) + (Number(t.plays) || 0);
+    g.addedAt = Math.max(g.addedAt || 0, t.addedAt || 0);
     if (!g.cover && t.cover) g.cover = t;
   }
   return [...map.values()].sort((a, b) => a.key.localeCompare(b.key, 'zh'));
@@ -790,8 +793,30 @@ function browseHTML() {
 }
 
 /* Folia 式封面墙：大小不一的专辑磁贴，正在播放单独占一张 */
+const WALL_SORTS = [
+  { id: 'name', label: '专辑名' },
+  { id: 'recent', label: '最近添加' },
+  { id: 'artist', label: '按歌手' },
+  { id: 'plays', label: '播放最多' },
+  { id: 'count', label: '歌曲数量' },
+];
+
+function sortWallGroups(list) {
+  const byName = (a, b) => String(a.key).localeCompare(String(b.key), 'zh');
+  return list.slice().sort((a, b) => {
+    if (state.wallSort === 'recent') return (b.addedAt || 0) - (a.addedAt || 0) || byName(a, b);
+    if (state.wallSort === 'artist') {
+      const aa = trackArtist(a.tracks[0] || {}), ba = trackArtist(b.tracks[0] || {});
+      return String(aa).localeCompare(String(ba), 'zh') || byName(a, b);
+    }
+    if (state.wallSort === 'plays') return (b.plays || 0) - (a.plays || 0) || byName(a, b);
+    if (state.wallSort === 'count') return b.tracks.length - a.tracks.length || byName(a, b);
+    return byName(a, b);
+  });
+}
+
 function wallHTML() {
-  const groups = browseGroups('album');
+  const groups = sortWallGroups(browseGroups('album'));
   const now = currentTrack();
   const ratios = ['4 / 3', '1 / 1', '3 / 4', '16 / 10', '5 / 4'];
   const nowCard = now ? `
@@ -821,14 +846,20 @@ function wallHTML() {
         <div class="wall-copy"><strong>${esc(g.key)}</strong><span>${esc(trackArtist(first))} · ${fmtTime(g.duration)}</span></div>
       </div>`;
   }).join('');
+  const sortOptions = WALL_SORTS.map(o =>
+    `<option value="${o.id}"${state.wallSort === o.id ? ' selected' : ''}>${o.label}</option>`
+  ).join('');
   return `
     <section class="wall-head">
       <div class="wall-title">
         <span class="hero-eyebrow">ALBUM WALL</span>
         <h2>专辑墙</h2>
-        <p>把封面拼成一面墙，点任意一张进入专辑；正在播放的封面会单独占一格。</p>
+        <p>把封面拼成一面墙，点任意一张进入专辑；正在播放的封面会单独占一格。共 ${groups.length} 张专辑。</p>
       </div>
       <div class="wall-head-actions">
+        <label class="sort-wrap wall-sort-wrap">
+          <select data-wall-sort aria-label="专辑墙排序">${sortOptions}</select>
+        </label>
         <button class="wall-back-btn" data-wall-back>${icon('queue')}<span>列表视图</span></button>
       </div>
     </section>
@@ -7858,6 +7889,13 @@ function bindEvents() {
     saveSetting('sort', state.sort);
     renderMain();
   };
+  $('main').addEventListener('change', e => {
+    const wallSort = e.target.closest('[data-wall-sort]');
+    if (!wallSort) return;
+    state.wallSort = wallSort.value;
+    saveSetting('wallSort', state.wallSort);
+    renderMain();
+  });
   $('btnTheme').onclick = () => {
     const order = ['dark', 'light', 'auto'];
     state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
@@ -8580,6 +8618,7 @@ async function boot() {
 
     if (settings.theme) state.theme = settings.theme;
     if (settings.sort) { state.sort = settings.sort; $('sort').value = settings.sort; }
+    if (['recent', 'name', 'artist', 'plays', 'count'].includes(settings.wallSort)) state.wallSort = settings.wallSort;
     if (settings.mode) state.mode = settings.mode;
     if (['album', 'artist', 'folder'].includes(settings.browseMode)) state.browseMode = settings.browseMode;
     if (typeof settings.volume === 'number') state.volume = settings.volume;
@@ -8812,6 +8851,8 @@ window.addEventListener('beforeunload', () => {
 });
 
 boot();
+
+
 
 
 
