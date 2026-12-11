@@ -1,13 +1,13 @@
 # 琉璃音乐 · Liquid Music
 
-本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化，Windows / macOS / Linux / Android / iOS 用同一个代码库。
+本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化、本地无缝播放、Last.fm / ListenBrainz 记录与 Discord Presence，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
 这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.16.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.16.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.17.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.17.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.17.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.17.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -43,6 +43,9 @@
 | 环形舞台 | Mineradio | 全屏歌词页可切「舞台」：封面居中，环形频谱围绕封面从低频到高频展开，带地面光晕、环绕粒子和当前歌词行；桌面与手机分别排布，手机歌词落在舞台中央 |
 | 批量标签 / 重复清理 | MusicPlayer2 / foobar2000 | 勾选多首统一改标题、歌手、专辑；按歌手+标题+专辑识别重复，保留最长版本并同步修正歌单与队列 |
 | 切歌淡入淡出 | MusicPlayer2 / foobar2000 | 底部淡入淡出按钮，切歌前 180ms 渐隐、新歌 320ms 渐入，避免大音量硬切 |
+| 本地无缝播放（Gapless） | foobar2000 / Strawberry / Feishin | 双 audio deck 预加载下一首，队列尾部 45ms 微交叉，本地连续专辑不再出现 `ended → load` 的静音缝隙；在线流与随机模式保持普通切歌 |
+| Last.fm / ListenBrainz 记录 | Clementine / Strawberry / Feishin | Last.fm 官方 token 授权 + Now Playing / Scrobble；ListenBrainz 只需用户 token；播放到 50% 或 4 分钟才提交，避免短跳被误记 |
+| Discord Rich Presence | YesPlayMusic / Feishin | 桌面端直连本机 Discord IPC，无第三方 RPC 依赖；显示歌名、歌手 / 专辑、进度与暂停状态，Discord 重启后自动重连 |
 | 曲库备份 / 恢复 | museeks | 曲库索引、标签、歌单与播放统计导出为 JSON；恢复后导入同名音频会自动补全文件引用 |
 | 库内标签编辑 | museeks / MusicPlayer2 | 右键曲目或歌曲详情页改标题、歌手、专辑、年份，写回 IndexedDB，不改音频文件 |
 | MP3 / FLAC 标签写回 | MusicPlayer2 / foobar2000 | 桌面端可选「同时写回文件」：MP3 重写 ID3v2.3、FLAC 重写 Vorbis Comment，保留封面与文本帧，写前自动生成 `.liuli-bak` |
@@ -175,7 +178,7 @@
 - **ReplayGain 音量标准化**：导入时解析 MP3 的 `TXXX` 帧和 FLAC 的 Vorbis Comment，读取 `REPLAYGAIN_TRACK_GAIN` / `REPLAYGAIN_ALBUM_GAIN`（以及 `TRACK_PEAK`）。均衡器弹层里新增开关，开启后按当前曲目的增益换算线性倍数并乘进音量；没有标签的曲目按 0 dB 处理，不影响原有音量。
 - **WebDAV 云备份**：「备份 / 恢复」弹窗新增 WebDAV 区块，可填服务器地址、远端文件名、用户名和密码。「上传」把曲库索引 JSON `PUT` 到自己的网盘，「恢复」拉取远端 JSON 并走与本地恢复相同的合并流程；桌面版通过主进程发请求，网页版保留直接 fetch 但可能被跨域拦截。
 - **Linux 递归监听**：Linux 不再只监听根目录，改为给每个子目录单独挂 `fs.watch`；目录内新增子目录时自动补挂 watcher，删除目录时关闭旧句柄。Windows / macOS 继续用系统的递归监听。
-- **未完成项**：Last.fm 需要 API Key 与 OAuth 授权，当前版本未接入；真正零间隙的 gapless 需要双解码器/音频缓冲队列，目前仍是 180ms 渐出 + 320ms 渐入的切歌方式。
+- **后续补充**：0.17.0 已接入 Last.fm / ListenBrainz 与本地无缝播放，旧的 180ms 渐出 + 320ms 渐入仍保留为手动切歌和关闭 Gapless 时的行为。
 
 ![WebDAV 云备份](docs/preview-webdav.png)
 
@@ -234,6 +237,20 @@
 
 ![逐字歌词](docs/preview-karaoke.png)
 
+## 0.17.0 更新：无缝播放、Last.fm / ListenBrainz 与 Discord Presence
+
+这一版补的是“播放连续性”和“播放状态外溢”，不是再堆一个新的曲库入口。
+
+- **本地无缝播放（Gapless）**：本地音频改成双 deck 预加载。当前歌播到尾部前，下一首已经在空闲 deck 里解码好；到边界时用 45ms 微交叉切换，避免普通 `ended → load` 造成的静音缝隙。队列循环、列表模式、10 段均衡器与频谱都继续可用；在线流、随机模式、单曲循环仍走原来的普通切歌。
+- **Last.fm**：支持 API Key + Shared Secret 的官方 token 授权，不需要把 Last.fm 密码交给应用；连接后可提交 Now Playing 和 Scrobble，提交时机按 Last.fm 规则（播放到 50% 或 4 分钟，且曲目足够长）。
+- **ListenBrainz**：只需用户 token，不需要注册新应用；可同步 `playing_now` 和 `single` 记录，适合不想申请 Last.fm API Key 的情况。
+- **Discord Rich Presence**：桌面端直连本机 Discord IPC，不引入 `discord-rpc` 依赖；显示歌名、歌手 / 专辑、播放进度和暂停状态，Discord 客户端重启后会自动重连。需要填写自己的 Discord Application Client ID，空值时不会启动任何 IPC 连接。
+- **连接顺序**：侧边栏「连接与记录」集中管理三套配置；密钥只存本机 IndexedDB，所有请求由桌面主进程发出，避开浏览器跨域限制。
+
+Last.fm 和 Discord 都需要用户自己的应用凭据（Last.fm API account、Discord Application ID），应用不会伪造或借用他人的凭据；未配置时其余播放功能不受影响。
+
+![连接与记录](docs/preview-connections.png)
+
 ## 0.16.1 更新：音源错误不再铺满界面
 
 - **长日志收进详情**：插件返回的 `same-song check rejected all N candidates`、逐条版本标签对比等长诊断，不再原样塞进底部提示；主界面只显示一句可读原因，完整日志放进可滚动、可复制的「详情」弹窗。
@@ -258,7 +275,7 @@
 - **10 段均衡器**：从 62Hz–8kHz 的 8 段扩到 31.5Hz–16kHz 的 10 段，补齐超低与极高频；旧版 8 段设置会自动迁移，7 组预设全部重调。
 - **体积**：Electron 语言包从 `zh-CN / zh-TW / en-US` 收到 `zh-CN`，配合最大压缩继续减小安装包；主要体积仍是 Chromium 内核，这一轮不迁移框架。
 
-对比后仍未做、留到后续的：Last.fm / ListenBrainz 记录、Discord Rich Presence、真 gapless、macOS Now Playing 与 Linux MPRIS、CUE / APE 分轨、WebDAV 双向音乐文件同步、Jellyfin / Emby / Plex 原生接入、MusicBrainz 元数据。它们不影响当前版本使用，不在这一版里假装完成。
+对比后仍未做、留到后续的：macOS Now Playing 与 Linux MPRIS、CUE / APE 分轨、WebDAV 双向音乐文件同步、Jellyfin / Emby / Plex 原生接入、MusicBrainz 元数据。它们不影响当前版本使用，不在这一版里假装完成。
 
 ![3D 封面流](docs/preview-coverflow.png)
 
@@ -685,10 +702,11 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.15.3：应用内自动更新，下载进度、分平台安装包与国内镜像回退
 - [x] 0.16.0：封面内存治理、在线结果裁剪、轻量模式、3D 封面流与 10 段均衡器
 - [x] 0.16.1：音源长日志收进详情弹窗，换源失败按原因分类显示
+- [x] 0.17.0：本地双 deck 无缝播放、Last.fm / ListenBrainz 记录、Discord Presence
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）
-- [ ] Jellyfin / Emby、Last.fm / ListenBrainz（下一轮连接能力）
+- [ ] macOS Now Playing / Linux MPRIS、Jellyfin / Emby 原生接入
 - [x] GitHub Actions 打包三平台安装包
 
 ## 许可

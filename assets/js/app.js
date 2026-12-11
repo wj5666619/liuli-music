@@ -17,8 +17,8 @@ import { HOT_CHART, buildHotTracks } from './hot.js';
 import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-catalog.js';
 
 const $ = id => document.getElementById(id);
-const audio = $('audio');
-const APP_VERSION = '0.16.1';
+let audio = $('audio');
+const APP_VERSION = '0.17.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -92,6 +92,12 @@ const state = {
   abB: null,
   abActive: false,
   crossfade: true,
+  gapless: true,
+  connections: {
+    lastfm: { enabled: true, apiKey: '', sharedSecret: '', sessionKey: '', username: '', token: '' },
+    listenbrainz: { enabled: true, token: '', username: '' },
+    discord: { enabled: true, clientId: '' }
+  },
   stats: null,
   reportOpen: false
 };
@@ -152,6 +158,7 @@ const COVER_URL_LIMIT = 64;
 const ONLINE_MAP_LIMIT = 300;
 let audioSrcUrl = null;
 let actx = null, analyser = null, gainNode = null, freqData = null, graphReady = false;
+const mediaSources = new WeakMap();
 let palette = [265, 78, 66];
 let specGrad = null, specGradKey = '';
 let pendingSeek = 0;
@@ -167,6 +174,19 @@ const streamAudio = new Audio();
 streamAudio.preload = 'metadata';
 let remoteMode = false;
 const player = () => (remoteMode ? streamAudio : audio);
+
+/* 本地无缝播放：两个 audio deck 共用一条 Web Audio 图。
+   下一首在空闲 deck 预加载，尾部 45ms 微交叉，避免切歌时出现静音缝隙。 */
+let spareAudio = new Audio();
+spareAudio.preload = 'auto';
+spareAudio.crossOrigin = 'anonymous';
+spareAudio.volume = 0;
+let gaplessTimer = null;
+let gaplessRaf = 0;
+let gaplessNextId = '';
+let gaplessUrl = '';
+let gaplessReady = false;
+let gaplessSwap_busy = false;
 const fadeTimers = new WeakMap();
 function fadeElement(el, to, ms, onDone) {
   if (!el) { if (onDone) onDone(); return; }
@@ -483,6 +503,7 @@ function statTick() {
   const t = currentTrack();
   const rec = t ? statEnsureTrack(statTrackKey(t), t) : stats.tracks[statSession.key];
   if (rec) rec.seconds += sec;
+  scrobbleTick(sec);
   stats.updatedAt = now;
   statPersistSoon();
   renderReportBadge();
@@ -491,6 +512,297 @@ function statTick() {
 function statFlush() {
   if (state.playing && statSession.key) statTick();
   statSession.lastTick = 0;
+}
+
+/* ---------------- 外部记录：Last.fm / ListenBrainz ---------------- */
+const LASTFM_API = 'https://ws.audioscrobbler.com/2.0/';
+const LISTENBRAINZ_API = 'https://api.listenbrainz.org/1/';
+let scrobble = { id: '', track: null, startedAt: 0, played: 0, submitted: false, nowPlayingAt: 0 };
+
+function normalizeConnections(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const lf = r.lastfm && typeof r.lastfm === 'object' ? r.lastfm : {};
+  const lb = r.listenbrainz && typeof r.listenbrainz === 'object' ? r.listenbrainz : {};
+  const dc = r.discord && typeof r.discord === 'object' ? r.discord : {};
+  return {
+    lastfm: {
+      enabled: lf.enabled !== false,
+      apiKey: String(lf.apiKey || ''),
+      sharedSecret: String(lf.sharedSecret || ''),
+      sessionKey: String(lf.sessionKey || ''),
+      username: String(lf.username || ''),
+      token: String(lf.token || '')
+    },
+    listenbrainz: {
+      enabled: lb.enabled !== false,
+      token: String(lb.token || ''),
+      username: String(lb.username || '')
+    },
+    discord: {
+      enabled: dc.enabled !== false,
+      clientId: String(dc.clientId || '')
+    }
+  };
+}
+
+function saveConnections() {
+  saveSetting('connections', state.connections);
+  updateConnectionBadge();
+  applyPresenceConfig();
+}
+
+function lastfmReady() {
+  const lf = state.connections.lastfm;
+  return !!(lf.apiKey && lf.sharedSecret && lf.sessionKey);
+}
+
+function listenbrainzReady() {
+  return !!state.connections.listenbrainz.token;
+}
+
+function updateConnectionBadge() {
+  const el = $('connBadge');
+  if (!el) return;
+  const n = [lastfmReady(), listenbrainzReady(), !!(window.liuliDesktop && state.connections.discord.clientId)].filter(Boolean).length;
+  el.textContent = n ? `已配置 ${n}` : '未连接';
+  el.classList.toggle('on', n > 0);
+}
+
+async function netText(url, options = {}) {
+  if (window.liuliDesktop?.fetchText) {
+    return window.liuliDesktop.fetchText({
+      url,
+      method: options.method || 'GET',
+      headers: options.headers || {},
+      body: options.body,
+      timeout: options.timeout || 30000
+    });
+  }
+  const res = await fetch(url, options);
+  return { ok: true, status: res.status, text: await res.text() };
+}
+
+function lastfmSignature(params, secret) {
+  const keys = Object.keys(params)
+    .filter(k => k !== 'format' && k !== 'callback' && k !== 'api_sig' && params[k] !== undefined && params[k] !== null && params[k] !== '')
+    .sort();
+  const md5 = window.CryptoJS?.MD5;
+  if (!md5) throw new Error('签名组件没有加载');
+  return md5(keys.map(k => k + String(params[k])).join('') + secret).toString();
+}
+
+async function lastfmCall(method, params = {}) {
+  const lf = state.connections.lastfm;
+  if (!lf.apiKey || !lf.sharedSecret) throw new Error('先填写 Last.fm API Key 和 Shared Secret');
+  const p = { ...params, api_key: lf.apiKey, method, format: 'json' };
+  if (lf.sessionKey) p.sk = lf.sessionKey;
+  p.api_sig = lastfmSignature(p, lf.sharedSecret);
+  const res = await netText(LASTFM_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(p).toString(),
+    timeout: 20000
+  });
+  if (!res || res.ok === false) throw new Error(res?.error || '连不上 Last.fm');
+  let data = {};
+  try { data = JSON.parse(res.text || '{}'); } catch (e) { throw new Error('Last.fm 返回内容无法解析'); }
+  if (data.error) throw new Error(data.message || `Last.fm 错误 ${data.error}`);
+  return data;
+}
+
+function lastfmAuthUrl() {
+  const lf = state.connections.lastfm;
+  return `https://www.last.fm/api/auth/?api_key=${encodeURIComponent(lf.apiKey)}&token=${encodeURIComponent(lf.token)}`;
+}
+
+async function lastfmBeginAuth() {
+  const lf = state.connections.lastfm;
+  if (!lf.apiKey || !lf.sharedSecret) throw new Error('先填写 API Key 和 Shared Secret');
+  const data = await lastfmCall('auth.getToken', {});
+  if (!data.token) throw new Error('Last.fm 没有返回授权 token');
+  lf.token = String(data.token);
+  lf.sessionKey = '';
+  lf.username = '';
+  saveConnections();
+  window.open(lastfmAuthUrl(), '_blank', 'noopener');
+  return lf.token;
+}
+
+async function lastfmFinishAuth() {
+  const lf = state.connections.lastfm;
+  if (!lf.token) throw new Error('先生成授权链接，并在浏览器里完成授权');
+  const data = await lastfmCall('auth.getSession', { token: lf.token });
+  if (!data.session?.key) throw new Error('Last.fm 还没有确认授权，稍后再试');
+  lf.sessionKey = String(data.session.key);
+  lf.username = String(data.session.name || '');
+  lf.token = '';
+  saveConnections();
+  return lf.username;
+}
+
+async function listenbrainzValidate() {
+  const lb = state.connections.listenbrainz;
+  if (!lb.token) throw new Error('先填写 ListenBrainz token');
+  const res = await netText(`${LISTENBRAINZ_API}validate-token`, {
+    headers: { Authorization: `Token ${lb.token}` },
+    timeout: 15000
+  });
+  if (!res || res.ok === false) throw new Error(res?.error || '连不上 ListenBrainz');
+  const data = JSON.parse(res.text || '{}');
+  if (!data.valid) throw new Error(data.message || 'token 无效');
+  lb.username = String(data.user_name || '');
+  saveConnections();
+  return lb.username;
+}
+
+async function submitNowPlaying() {
+  const t = scrobble.track || currentTrack();
+  if (!t || !state.playing) return;
+  const artist = String(t.artist || '未知歌手').trim() || '未知歌手';
+  const title = String(t.title || '').trim();
+  if (!title) return;
+  const duration = Math.round(trackDuration(t) || t.duration || 0);
+  const lb = state.connections.listenbrainz;
+  const lf = state.connections.lastfm;
+  scrobble.nowPlayingAt = Date.now();
+  if (lf.enabled && lastfmReady()) {
+    lastfmCall('track.updateNowPlaying', {
+      artist, track: title, album: t.album || '', duration
+    }).catch(e => console.warn('Last.fm now playing', e.message));
+  }
+  if (lb.enabled && listenbrainzReady()) {
+    listenbrainzSubmit('playing_now', t, 0).catch(e => console.warn('ListenBrainz now playing', e.message));
+  }
+}
+
+function scrobbleNowPlaying() {
+  if (!scrobble.track || !state.playing) return;
+  if (scrobble.nowPlayingAt && Date.now() - scrobble.nowPlayingAt < 15000) return;
+  submitNowPlaying();
+}
+
+function scrobbleThreshold(t) {
+  const d = Number(trackDuration(t) || t?.duration || 0);
+  if (!d) return 120;
+  return Math.min(240, Math.max(30, d * 0.5));
+}
+
+function scrobbleStart(t) {
+  if (!t) return;
+  if (scrobble.id !== t.id || scrobble.submitted) {
+    scrobble = { id: t.id, track: t, startedAt: Date.now(), played: 0, submitted: false, nowPlayingAt: 0 };
+  } else if (!scrobble.track) {
+    scrobble.track = t;
+  }
+  if (state.playing) submitNowPlaying();
+}
+
+function scrobbleTick(seconds) {
+  if (!state.playing || !scrobble.track || scrobble.submitted) return;
+  if (!lastfmReady() && !listenbrainzReady()) return;
+  scrobble.played += Math.max(0, Number(seconds) || 0);
+  if (scrobble.played >= scrobbleThreshold(scrobble.track)) scrobbleFinalize();
+}
+
+async function listenbrainzSubmit(type, t, listenedAt) {
+  const lb = state.connections.listenbrainz;
+  if (!lb.enabled || !listenbrainzReady()) return;
+  const payload = [{
+    track_metadata: {
+      artist_name: String(t.artist || '未知歌手'),
+      track_name: String(t.title || ''),
+      release_name: String(t.album || '') || undefined,
+      additional_info: {
+        submission_client: '琉璃音乐',
+        duration: Math.round(trackDuration(t) || t.duration || 0) || undefined
+      }
+    }
+  }];
+  if (type !== 'playing_now') payload[0].listened_at = listenedAt || Math.floor(Date.now() / 1000);
+  const res = await netText(`${LISTENBRAINZ_API}submit-listens`, {
+    method: 'POST',
+    headers: { Authorization: `Token ${lb.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ listen_type: type, payload }),
+    timeout: 20000
+  });
+  if (!res || res.ok === false) throw new Error(res?.error || 'ListenBrainz 请求失败');
+  if (res.status >= 400) throw new Error(res.text || 'ListenBrainz 拒绝了记录');
+}
+
+function scrobbleFinalize() {
+  const t = scrobble.track;
+  if (!t || scrobble.submitted) return;
+  const threshold = scrobbleThreshold(t);
+  if (scrobble.played + 0.5 < threshold) return;
+  scrobble.submitted = true;
+  const artist = String(t.artist || '未知歌手');
+  const title = String(t.title || '');
+  if (!title) return;
+  const duration = Math.round(trackDuration(t) || t.duration || 0);
+  const lf = state.connections.lastfm;
+  const lb = state.connections.listenbrainz;
+  if (lf.enabled && lastfmReady()) {
+    lastfmCall('track.scrobble', {
+      artist, track: title, album: t.album || '', duration,
+      timestamp: Math.floor((scrobble.startedAt || Date.now()) / 1000)
+    }).catch(e => console.warn('Last.fm scrobble', e.message));
+  }
+  if (lb.enabled && listenbrainzReady()) {
+    listenbrainzSubmit('single', t, Math.floor((scrobble.startedAt || Date.now()) / 1000))
+      .catch(e => console.warn('ListenBrainz scrobble', e.message));
+  }
+}
+
+/* ---------------- Discord Presence ---------------- */
+let presenceTimer = null;
+let presenceInterval = null;
+let presenceConnected = false;
+
+function presenceActivity() {
+  const t = currentTrack();
+  if (!t) return null;
+  const artist = String(t.artist || '未知歌手').slice(0, 128);
+  const album = t.album ? ` · ${String(t.album).slice(0, 80)}` : '';
+  const base = {
+    details: String(t.title || '未在播放').slice(0, 128),
+    state: (state.playing ? `${artist}${album}` : `已暂停 · ${artist}${album}`).slice(0, 128),
+    instance: false
+  };
+  if (state.playing) {
+    const pos = Math.max(0, Number(player().currentTime) || 0);
+    const dur = trackDuration();
+    base.timestamps = { start: Date.now() - Math.round(pos * 1000) };
+    if (dur > pos) base.timestamps.end = Date.now() + Math.round((dur - pos) * 1000);
+  }
+  return base;
+}
+
+async function pushPresence() {
+  if (!window.liuliDesktop?.presenceActivity) return;
+  const cfg = state.connections.discord;
+  if (!cfg.enabled || !cfg.clientId) {
+    try { await window.liuliDesktop.presenceActivity(null); } catch (e) { /* ignore */ }
+    return;
+  }
+  try { await window.liuliDesktop.presenceActivity(presenceActivity()); } catch (e) { /* ignore */ }
+}
+
+function schedulePresence(delay = 0) {
+  if (!window.liuliDesktop?.presenceActivity) return;
+  clearTimeout(presenceTimer);
+  presenceTimer = setTimeout(pushPresence, Math.max(0, delay));
+}
+
+async function applyPresenceConfig() {
+  if (!window.liuliDesktop?.presenceConfigure) return;
+  const cfg = state.connections.discord;
+  try {
+    const st = await window.liuliDesktop.presenceConfigure({ clientId: cfg.clientId, enabled: cfg.enabled });
+    presenceConnected = !!st?.connected;
+    const el = $('presenceStatus');
+    if (el) el.textContent = presenceConnected ? '已连接 Discord' : (cfg.clientId ? (st?.error || '等待 Discord 客户端') : '未配置 Client ID');
+  } catch (e) { /* ignore */ }
+  schedulePresence(0);
 }
 
 function statPeriodText() {
@@ -4083,6 +4395,14 @@ function paintEqUi() {
   });
   const rg = $('rgToggle');
   if (rg) rg.checked = state.rgEnabled;
+  const gp = $('gaplessToggle');
+  if (gp) gp.checked = state.gapless;
+  const gpInfo = $('gaplessInfo');
+  if (gpInfo) {
+    gpInfo.textContent = state.gapless
+      ? (remoteMode ? '在线流不预加载；本地专辑下一首自动衔接' : '下一首预加载，尾部 45ms 微交叉')
+      : '已关闭，切歌按普通加载';
+  }
   const info = $('rgInfo');
   if (info) {
     const t = currentTrack();
@@ -4467,11 +4787,12 @@ function openLyricsStyleModal() {
 
 
 /* ---------------- 进度 ---------------- */
-function trackDuration() {
+function trackDuration(t = null) {
+  if (t && Number.isFinite(Number(t.duration)) && Number(t.duration) > 0) return Number(t.duration);
   const el = player();
   if (isFinite(el.duration) && el.duration > 0) return el.duration;
-  const t = currentTrack();
-  return t ? t.duration || 0 : 0;
+  const cur = currentTrack();
+  return cur ? cur.duration || 0 : 0;
 }
 
 /* 记住每首歌播到哪儿了，下次点开接着放 */
@@ -4517,7 +4838,14 @@ function ensureGraph() {
   if (graphReady) return;
   try {
     actx = new (window.AudioContext || window.webkitAudioContext)();
-    const srcNode = actx.createMediaElementSource(audio);
+    const decks = [audio, spareAudio];
+    const srcNodes = decks.map(el => {
+      const cached = mediaSources.get(el);
+      if (cached && cached.ctx === actx) return cached.node;
+      const node = actx.createMediaElementSource(el);
+      mediaSources.set(el, { ctx: actx, node });
+      return node;
+    });
     analyser = actx.createAnalyser();
     analyser.fftSize = 1024;
     analyser.smoothingTimeConstant = 0.82;
@@ -4533,9 +4861,16 @@ function ensureGraph() {
       return n;
     });
 
-    let node = srcNode;
-    eqNodes.forEach(n => { node.connect(n); node = n; });
-    node.connect(analyser);
+    const head = eqNodes[0] || analyser;
+    srcNodes.forEach(n => n.connect(head));
+    let node = head;
+    if (head !== analyser) {
+      for (let i = 1; i < eqNodes.length; i++) {
+        node.connect(eqNodes[i]);
+        node = eqNodes[i];
+      }
+      node.connect(analyser);
+    }
     analyser.connect(gainNode);
     gainNode.connect(actx.destination);
     freqData = new Uint8Array(analyser.frequencyBinCount);
@@ -4568,6 +4903,156 @@ function applyVolume() {
   v.innerHTML = icon(state.muted || state.volume === 0 ? 'mute' : 'volume');
 }
 
+/* ---------------- 本地无缝播放 ---------------- */
+function gaplessNextTrack() {
+  if (!state.gapless || remoteMode || state.sleepTrackEnd) return null;
+  if (state.mode === 'one' || state.mode === 'shuffle') return null;
+  const q = state.queue;
+  if (!q.length || q.length < 2) return null;
+  let i = state.qIndex;
+  if (i < 0) i = q.indexOf(state.currentId);
+  if (i < 0) return null;
+  const nextId = q[i + 1] || q[0];
+  if (!nextId || nextId === state.currentId) return null;
+  const next = trackById(nextId);
+  return next && next.file ? next : null;
+}
+
+function clearGaplessPreload(pauseSpare = true) {
+  clearTimeout(gaplessTimer);
+  gaplessTimer = null;
+  if (gaplessRaf) { cancelAnimationFrame(gaplessRaf); gaplessRaf = 0; }
+  gaplessNextId = '';
+  gaplessReady = false;
+  if (pauseSpare) {
+    try { spareAudio.pause(); } catch (e) { /* ignore */ }
+    spareAudio.volume = 0;
+  }
+  if (gaplessUrl) {
+    try { URL.revokeObjectURL(gaplessUrl); } catch (e) { /* ignore */ }
+    gaplessUrl = '';
+  }
+}
+
+function scheduleGaplessPreload(delay = 2200) {
+  clearTimeout(gaplessTimer);
+  gaplessTimer = null;
+  if (!state.gapless || remoteMode) return;
+  gaplessTimer = setTimeout(() => {
+    gaplessTimer = null;
+    preloadGapless();
+  }, Math.max(0, delay));
+}
+
+function preloadGapless() {
+  if (!state.gapless || remoteMode) return;
+  const next = gaplessNextTrack();
+  if (!next) { clearGaplessPreload(); return; }
+  if (gaplessNextId === next.id && gaplessUrl) return;
+  ensureGraph();
+  try { spareAudio.pause(); } catch (e) { /* ignore */ }
+  spareAudio.volume = 0;
+  if (gaplessUrl) {
+    try { URL.revokeObjectURL(gaplessUrl); } catch (e) { /* ignore */ }
+  }
+  gaplessNextId = next.id;
+  gaplessReady = false;
+  gaplessUrl = URL.createObjectURL(next.file);
+  spareAudio.src = gaplessUrl;
+  spareAudio.playbackRate = state.rate;
+  spareAudio.load();
+  const markReady = () => {
+    if (gaplessNextId !== next.id) return;
+    if (spareAudio.readyState >= 2) {
+      gaplessReady = true;
+      startGaplessWatch();
+    }
+  };
+  spareAudio.addEventListener('loadeddata', markReady, { once: true });
+  spareAudio.addEventListener('canplay', markReady, { once: true });
+  if (spareAudio.readyState >= 2) markReady();
+}
+
+function startGaplessWatch() {
+  if (gaplessRaf || !gaplessReady || !gaplessNextId) return;
+  const tick = () => {
+    gaplessRaf = 0;
+    if (!gaplessReady || !gaplessNextId || remoteMode || audio.paused) return;
+    const remain = (isFinite(audio.duration) ? audio.duration : 0) - (audio.currentTime || 0);
+    if (remain <= 0.045 && remain > -0.25) {
+      swapGapless();
+      return;
+    }
+    if (remain > 0.045) gaplessRaf = requestAnimationFrame(tick);
+  };
+  gaplessRaf = requestAnimationFrame(tick);
+}
+
+function swapGapless() {
+  if (gaplessSwap_busy) return;
+  const next = trackById(gaplessNextId);
+  if (!next || !gaplessReady || spareAudio.readyState < 2) return;
+  gaplessSwap_busy = true;
+  try {
+    const oldDeck = audio;
+    const incoming = spareAudio;
+    const target = effectiveVolume(next);
+    incoming.currentTime = 0;
+    incoming.playbackRate = state.rate;
+    incoming.volume = 0;
+    const started = incoming.play();
+    if (started && started.catch) started.catch(() => {
+      gaplessSwap_busy = false;
+      if (audio !== incoming || !state.playing) return;
+      state.playing = false;
+      setPlayIcons();
+      markPlaying();
+      toast('下一首被系统暂停，请手动继续', true);
+    });
+    fadeElement(oldDeck, 0, 45, () => {
+      try { oldDeck.pause(); } catch (e) { /* ignore */ }
+      oldDeck.volume = 0;
+    });
+    fadeElement(incoming, target, 45);
+    audio = incoming;
+    spareAudio = oldDeck;
+    const oldUrl = audioSrcUrl;
+    audioSrcUrl = gaplessUrl;
+    gaplessUrl = '';
+    gaplessNextId = '';
+    gaplessReady = false;
+    if (oldUrl && oldUrl !== audioSrcUrl) setTimeout(() => { try { URL.revokeObjectURL(oldUrl); } catch (e) { /* ignore */ } }, 220);
+
+    scrobbleFinalize();
+    next.pos = 0;
+    if ((!next.duration || next.duration <= 0) && isFinite(incoming.duration) && incoming.duration > 0) {
+      next.duration = incoming.duration;
+      dbPut('tracks', next).catch(() => {});
+    }
+    state.currentId = next.id;
+    state.qIndex = state.queue.indexOf(next.id);
+    state.lyrics = buildLyricRows(next);
+    applyPalette(next);
+    renderNow();
+    renderLyrics();
+    updateProgress();
+    updateMediaSession(next);
+    state.playing = true;
+    setPlayIcons();
+    markPlaying();
+    pushLyricsState(true);
+    pushTrayState();
+    statOnPlay();
+    scrobbleStart(next);
+    schedulePresence(0);
+    scheduleGaplessPreload(2200);
+  } catch (e) {
+    console.warn('无缝切换失败', e);
+  } finally {
+    setTimeout(() => { gaplessSwap_busy = false; }, 80);
+  }
+}
+
 async function loadTrack(t, autoplay = true, skipFade = false) {
   if (!t) return;
   if (t.needsResolve) {
@@ -4575,6 +5060,8 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     catch (e) { toast(e.message || '这个音源暂时无法播放', true, 5200, e.detail || ''); return; }
   }
   if (!t.file && !t.url) { toast('这个条目的文件引用已失效，请重新导入', true); return; }
+  if (state.currentId && state.currentId !== t.id) scrobbleFinalize();
+  clearGaplessPreload();
   rememberPosition();
 
   const isRemote = !t.file;
@@ -4631,8 +5118,11 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
       setPlayIcons();
       toast(`无法播放：${err.message || '格式不受支持'}`, true);
     });
+    scrobbleStart(t);
   }
   updateMediaSession(t);
+  schedulePresence(0);
+  if (autoplay && !isRemote) scheduleGaplessPreload(2200);
 }
 
 function playQueue(queue, index) {
@@ -4777,6 +5267,7 @@ function cycleRate() {
   state.rate = seq[(seq.indexOf(state.rate) + 1) % seq.length] || 1;
   player().playbackRate = state.rate;
   if (graphReady) audio.playbackRate = state.rate;
+  if (spareAudio) spareAudio.playbackRate = state.rate;
   saveSetting('rate', state.rate);
   $('nbRate').textContent = `${state.rate}×`;
   $('ovRate').textContent = `${state.rate}×`;
@@ -7911,6 +8402,161 @@ async function openAiApiModal() {
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
 }
 
+async function openConnectionsModal() {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card conn-card';
+  const lf = state.connections.lastfm;
+  const lb = state.connections.listenbrainz;
+  const dc = state.connections.discord;
+  const lfState = () => {
+    if (lastfmReady()) return `已连接 · ${lf.username || 'Last.fm'}`;
+    if (lf.apiKey && lf.sharedSecret) return lf.token ? '已生成授权 token，等待你在 Last.fm 确认' : '密钥已填写，尚未授权';
+    return '未配置';
+  };
+  const lbState = () => listenbrainzReady() ? `已连接 · ${lb.username || 'ListenBrainz'}` : '未配置';
+  const dcState = () => !window.liuliDesktop ? '仅桌面版支持' : (presenceConnected ? `已连接 · ${dc.clientId ? 'Discord' : ''}` : (!dc.clientId ? '未配置 Client ID' : '等待 Discord 客户端'));
+  card.innerHTML = `
+    <h3>连接与记录 <span class="ai-pill">Last.fm · ListenBrainz · Discord</span></h3>
+    <p>把正在播放和听歌记录同步到外部服务。密钥只保存在本机设置里，不会上传到琉璃音乐的服务器；所有请求由桌面主进程发出，避开浏览器跨域限制。</p>
+
+    <section class="conn-sec">
+      <div class="conn-head"><strong>Last.fm</strong><span class="conn-state" id="lfStatus">${esc(lfState())}</span></div>
+      <label class="conn-switch"><input type="checkbox" id="lfEnabled" ${lf.enabled ? 'checked' : ''}> 记录正在播放，并按 Last.fm 规则 Scrobble</label>
+      <div class="conn-fields">
+        <label class="conn-field"><span>API Key</span><input id="lfKey" value="${esc(lf.apiKey)}" placeholder="Last.fm API account 的 API Key" autocomplete="off" spellcheck="false"></label>
+        <label class="conn-field"><span>Shared Secret</span><input id="lfSecret" value="${esc(lf.sharedSecret)}" placeholder="同一 API account 的 Shared Secret" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="conn-actions">
+        <button class="mini-link" data-lf-save>保存密钥</button>
+        <button class="mini-link" data-lf-auth>生成授权链接</button>
+        <button class="mini-link" data-lf-finish>完成连接</button>
+        <button class="mini-link danger" data-lf-forget>断开</button>
+        <a class="mini-link" href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">申请 API 账号</a>
+      </div>
+      <p class="conn-hint">授权流程：保存 API Key / Secret → 生成授权链接 → 在 Last.fm 网页点 Allow → 回来点“完成连接”。不需要把 Last.fm 密码交给应用。</p>
+    </section>
+
+    <section class="conn-sec">
+      <div class="conn-head"><strong>ListenBrainz</strong><span class="conn-state" id="lbStatus">${esc(lbState())}</span></div>
+      <label class="conn-switch"><input type="checkbox" id="lbEnabled" ${lb.enabled ? 'checked' : ''}> 同步正在播放与单曲记录</label>
+      <div class="conn-fields">
+        <label class="conn-field"><span>User Token</span><input id="lbToken" type="password" value="${esc(lb.token)}" placeholder="ListenBrainz 设置页的用户 token" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="conn-actions">
+        <button class="mini-link" data-lb-save>保存 token</button>
+        <button class="mini-link" data-lb-validate>验证并连接</button>
+        <button class="mini-link danger" data-lb-forget>断开</button>
+        <a class="mini-link" href="https://listenbrainz.org/settings/" target="_blank" rel="noopener noreferrer">打开设置页</a>
+      </div>
+      <p class="conn-hint">ListenBrainz 不需要注册应用，token 即可写入；适合不想申请 API Key 的情况。</p>
+    </section>
+
+    <section class="conn-sec">
+      <div class="conn-head"><strong>Discord Presence</strong><span class="conn-state" id="presenceStatus">${esc(dcState())}</span></div>
+      <label class="conn-switch"><input type="checkbox" id="dcEnabled" ${dc.enabled ? 'checked' : ''}> 在 Discord 个人资料显示当前歌曲</label>
+      <div class="conn-fields">
+        <label class="conn-field"><span>Application Client ID</span><input id="dcClientId" value="${esc(dc.clientId)}" placeholder="Discord Developer Portal 的 Application ID" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="conn-actions">
+        <button class="mini-link" data-dc-save>保存并连接</button>
+        <button class="mini-link" data-dc-clear>清除状态</button>
+        <a class="mini-link" href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">创建 Discord 应用</a>
+      </div>
+      <p class="conn-hint">需要 Discord 桌面客户端正在运行。没有 Client ID 时不会启动任何 Discord IPC 连接。只显示歌名、歌手和播放进度，不公开你的曲库。</p>
+    </section>
+
+    <div class="modal-actions">
+      <button class="btn" data-close>关闭</button>
+      <button class="btn primary" data-conn-save>保存全部</button>
+    </div>`;
+  const refresh = () => {
+    const a = card.querySelector('#lfStatus');
+    const b = card.querySelector('#lbStatus');
+    const c = card.querySelector('#presenceStatus');
+    if (a) a.textContent = lfState();
+    if (b) b.textContent = lbState();
+    if (c) c.textContent = dcState();
+    updateConnectionBadge();
+  };
+  const readLf = () => {
+    lf.apiKey = card.querySelector('#lfKey').value.trim();
+    lf.sharedSecret = card.querySelector('#lfSecret').value.trim();
+    lf.enabled = card.querySelector('#lfEnabled').checked;
+    saveConnections();
+  };
+  const readLb = () => {
+    lb.token = card.querySelector('#lbToken').value.trim();
+    lb.enabled = card.querySelector('#lbEnabled').checked;
+    saveConnections();
+  };
+  const readDc = () => {
+    dc.clientId = card.querySelector('#dcClientId').value.trim();
+    dc.enabled = card.querySelector('#dcEnabled').checked;
+    saveConnections();
+  };
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  card.querySelector('[data-conn-save]').onclick = () => {
+    readLf(); readLb(); readDc();
+    applyPresenceConfig();
+    refresh();
+    toast('连接设置已保存');
+  };
+  card.querySelector('[data-lf-save]').onclick = () => { readLf(); refresh(); toast('Last.fm 密钥已保存'); };
+  card.querySelector('[data-lf-auth]').onclick = async () => {
+    try {
+      readLf();
+      await lastfmBeginAuth();
+      await applyPresenceConfig();
+      refresh();
+      toast('已打开 Last.fm 授权页；确认后回来点“完成连接”', false, 4200);
+    } catch (e) { toast(`Last.fm：${e.message}`, true, 5000); }
+  };
+  card.querySelector('[data-lf-finish]').onclick = async () => {
+    try {
+      readLf();
+      const name = await lastfmFinishAuth();
+      refresh();
+      toast(`Last.fm 已连接：${name}`);
+    } catch (e) { toast(`Last.fm：${e.message}`, true, 5000); }
+  };
+  card.querySelector('[data-lf-forget]').onclick = () => {
+    lf.sessionKey = ''; lf.username = ''; lf.token = '';
+    saveConnections(); refresh(); toast('已断开 Last.fm');
+  };
+  card.querySelector('[data-lb-save]').onclick = () => { readLb(); refresh(); toast('ListenBrainz token 已保存'); };
+  card.querySelector('[data-lb-validate]').onclick = async () => {
+    try {
+      readLb();
+      const name = await listenbrainzValidate();
+      refresh();
+      toast(`ListenBrainz 已连接：${name || 'token 有效'}`);
+    } catch (e) { toast(`ListenBrainz：${e.message}`, true, 5000); }
+  };
+  card.querySelector('[data-lb-forget]').onclick = () => {
+    lb.token = ''; lb.username = ''; saveConnections(); refresh(); toast('已断开 ListenBrainz');
+  };
+  card.querySelector('[data-dc-save]').onclick = async () => {
+    readDc();
+    await applyPresenceConfig();
+    const st = await window.liuliDesktop?.presenceStatus?.();
+    if (st?.connected) toast('Discord Presence 已连接');
+    else if (st?.error) toast(`Discord：${st.error}`, true, 5000);
+    else toast(dc.clientId ? '已开始连接 Discord；请确认桌面客户端在线' : '已保存；填写 Client ID 后才会显示');
+    refresh();
+  };
+  card.querySelector('[data-dc-clear]').onclick = async () => {
+    await window.liuliDesktop?.presenceActivity?.(null);
+    toast('已清除 Discord 状态');
+  };
+  card.querySelector('#lfEnabled').onchange = () => { readLf(); refresh(); };
+  card.querySelector('#lbEnabled').onchange = () => { readLb(); refresh(); };
+  card.querySelector('#dcEnabled').onchange = () => { readDc(); refresh(); applyPresenceConfig(); };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+}
+
+
 async function openLanModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -8305,6 +8951,16 @@ function bindEvents() {
       toast(state.rgEnabled ? '音量标准化已开启' : '音量标准化已关闭');
     };
   }
+  if ($('gaplessToggle')) {
+    $('gaplessToggle').onchange = e => {
+      state.gapless = e.target.checked;
+      saveSetting('gapless', state.gapless);
+      if (!state.gapless) clearGaplessPreload();
+      else scheduleGaplessPreload(500);
+      paintEqUi();
+      toast(state.gapless ? '无缝播放已开启：本地下一首预加载' : '无缝播放已关闭');
+    };
+  }
   bindEqOutside();
 
   // 桌面歌词
@@ -8326,6 +8982,7 @@ function bindEvents() {
   $('btnReport').onclick = openListeningReport;
   $('btnLan').onclick = openLanModal;
   if ($('btnAiApi')) $('btnAiApi').onclick = openAiApiModal;
+  if ($('btnConnect')) $('btnConnect').onclick = openConnectionsModal;
   $('relinkInput').onchange = async e => {
     const files = [...e.target.files];
     e.target.value = '';
@@ -8671,19 +9328,34 @@ function bindEvents() {
 
   // 音频事件（本地元素与在线流元素共用同一套处理）
   const onPlay = el => {
+    if (el !== player()) return;
     state.playing = true;
     setPlayIcons();
     markPlaying();
     pushLyricsState(true);
     pushTrayState();
-    if (el === player()) statOnPlay();
+    if (!scrobble.id || scrobble.id !== state.currentId) scrobbleStart(currentTrack());
+    else scrobbleNowPlaying();
+    schedulePresence(0);
+    if (!remoteMode) startGaplessWatch();
+    statOnPlay();
   };
   const onPause = el => {
-    if (el === player()) statFlush();
-    state.playing = false; setPlayIcons(); markPlaying(); pushLyricsState(true); pushTrayState(); rememberPosition();
+    if (el !== player()) return;
+    statFlush();
+    scrobbleFinalize();
+    state.playing = false;
+    setPlayIcons();
+    markPlaying();
+    pushLyricsState(true);
+    pushTrayState();
+    rememberPosition();
+    schedulePresence(0);
   };
   const onEnded = el => {
-    if (el === player()) statFlush();
+    if (el !== player()) return;
+    statFlush();
+    scrobbleFinalize();
     const t = currentTrack();
     if (t && t.file) { t.pos = 0; dbPut('tracks', t).catch(() => {}); }
     if (state.sleepTrackEnd) {
@@ -8699,41 +9371,45 @@ function bindEvents() {
       updateProgress();
       pushLyricsState(true);
       pushTrayState();
+      schedulePresence(0);
       toast('睡眠定时：播完当前歌，已暂停');
       return;
     }
     state.playing = false;
     step(1, true);
   };
-  [audio, streamAudio].forEach(el => {
+  [audio, spareAudio, streamAudio].forEach(el => {
     el.addEventListener('play', () => onPlay(el));
     el.addEventListener('pause', () => onPause(el));
     el.addEventListener('ended', () => onEnded(el));
     el.addEventListener('error', () => {
-      if (!el.src) return;
+      if (!el.src || el !== player()) return;
       toast(remoteMode === (el === streamAudio) ? '这个在线音源连不上，换个音源或稍后再试' : '这个文件读不出来，可能已被移动或格式不支持', true);
     });
   });
   setInterval(statTick, STATS_TICK_MS);
 
-  window.addEventListener('pagehide', () => { statFlush(); rememberPosition(); });
+  window.addEventListener('pagehide', () => { statFlush(); scrobbleFinalize(); rememberPosition(); schedulePresence(0); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { statFlush(); rememberPosition(); }
+    if (document.hidden) { statFlush(); scrobbleFinalize(); rememberPosition(); }
   });
-  audio.addEventListener('loadedmetadata', () => {
-    const t = currentTrack();
-    if (t && (!t.duration || Math.abs(t.duration - audio.duration) > 1) && isFinite(audio.duration)) {
-      t.duration = audio.duration;
-      dbPut('tracks', t).catch(() => {});
-      const row = document.querySelector(`.row[data-id="${t.id}"] .row-dur`);
-      if (row) row.textContent = fmtTime(t.duration);
-    }
-    if (pendingSeek > 0) {
-      try { audio.currentTime = pendingSeek; } catch (e) { /* ignore */ }
-      if (pendingSeek > 8) toast(`从 ${fmtTime(pendingSeek)} 继续播放`);
-      pendingSeek = 0;
-    }
-    updateProgress();
+  [audio, spareAudio].forEach(deck => {
+    deck.addEventListener('loadedmetadata', () => {
+      if (deck !== player()) return;
+      const t = currentTrack();
+      if (t && (!t.duration || Math.abs(t.duration - audio.duration) > 1) && isFinite(audio.duration)) {
+        t.duration = audio.duration;
+        dbPut('tracks', t).catch(() => {});
+        const row = document.querySelector(`.row[data-id="${t.id}"] .row-dur`);
+        if (row) row.textContent = fmtTime(t.duration);
+      }
+      if (pendingSeek > 0) {
+        try { audio.currentTime = pendingSeek; } catch (e) { /* ignore */ }
+        if (pendingSeek > 8) toast(`从 ${fmtTime(pendingSeek)} 继续播放`);
+        pendingSeek = 0;
+      }
+      updateProgress();
+    });
   });
 
   // 键盘快捷键（LX Music 式）
@@ -9071,6 +9747,10 @@ async function boot() {
       };
     }
     if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
+    if (typeof settings.gapless === 'boolean') state.gapless = settings.gapless;
+    if (settings.connections && typeof settings.connections === 'object') {
+      state.connections = normalizeConnections(settings.connections);
+    }
     if (typeof settings.lowMemory === 'boolean') state.lowMemory = settings.lowMemory;
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
@@ -9114,6 +9794,9 @@ async function boot() {
   renderAll();
   renderDownloadBadge();
   applyCrossfadeButton();
+  updateConnectionBadge();
+  applyPresenceConfig();
+  setInterval(() => { if (state.playing) schedulePresence(0); }, 30000);
 
   // 桌面端文件夹监听：启动时恢复上次目录，文件有变化就自动入库
   if (window.liuliDesktop?.onLibraryChanged) {
@@ -9233,6 +9916,12 @@ async function boot() {
     openListeningReport, statTick, statFlush, downloadReportCard,
     dailyMix, homeContinue, homeNewTracks, homeArtists, playHomeMix, playHomeContinue,
     streamAudio, audio, toast, openErrorLog,
+    localDeck: () => audio, spareDeck: () => spareAudio,
+    gaplessState: () => ({ enabled: state.gapless, next: gaplessNextId, ready: gaplessReady, url: !!gaplessUrl }),
+    audioGraph: () => ({ ready: graphReady, eq: eqNodes.length, remote: remoteMode, state: actx?.state || '' }),
+    openConnectionsModal, lastfmBeginAuth, lastfmFinishAuth, listenbrainzValidate,
+    applyPresenceConfig, presenceActivity, scrobbleStart, scrobbleFinalize, preloadGapless,
+    saveConnections,
     probeRemote: url => {
       const t = {
         id: 'probe:' + Date.now(), remote: true, title: '远程流测试', artist: 'probe',

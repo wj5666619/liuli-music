@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { Readable } = require('stream');
 const { writeAudioTags } = require('./tags.cjs');
 const { createAiApi } = require('./ai-api.cjs');
+const { DiscordPresence } = require('./discord.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const SMOKE = process.argv.includes('--smoke');
@@ -71,6 +72,7 @@ let libraryWatch = { root: '', watcher: null, watchers: [], dirs: new Set(), tim
 let aiApi = null;
 let aiStarting = null;
 const aiPending = new Map();
+let discordPresence = null;
 
 function handleMediaProxy(req, res) {
   let target = '';
@@ -1017,6 +1019,25 @@ ipcMain.handle('net:fetch-text', async (_e, payload = {}) => {
   }
 });
 
+ipcMain.handle('presence:configure', (_e, payload = {}) => {
+  if (!discordPresence) discordPresence = new DiscordPresence();
+  return discordPresence.configure({
+    clientId: payload.clientId,
+    enabled: payload.enabled
+  });
+});
+
+ipcMain.handle('presence:activity', (_e, activity = null) => {
+  if (!discordPresence) discordPresence = new DiscordPresence();
+  discordPresence.setActivity(activity);
+  return discordPresence.status();
+});
+
+ipcMain.handle('presence:status', () => {
+  if (!discordPresence) return { supported: true, configured: false, enabled: false, connected: false, error: '' };
+  return discordPresence.status();
+});
+
 ipcMain.handle('webdav:request', async (_e, payload = {}) => {
   const url = typeof payload.url === 'string' ? payload.url : '';
   const method = String(payload.method || 'GET').toUpperCase();
@@ -1123,5 +1144,6 @@ app.on('will-quit', () => {
 app.on('quit', () => {
   stopLibraryWatch();
   if (aiApi) { try { aiApi.stop(); } catch (e) { /* ignore */ } aiApi = null; }
+  if (discordPresence) { try { discordPresence.destroy(); } catch (e) { /* ignore */ } discordPresence = null; }
   if (server) server.close();
 });

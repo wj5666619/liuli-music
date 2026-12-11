@@ -847,6 +847,25 @@ body.mini-mode .sidebar,body.mini-mode .topbar,body.mini-mode .main,body.mini-mo
 .ai-note{margin:12px 0 0!important;font-size:10px!important;line-height:1.6!important;color:var(--faint)!important}
 @media (max-width:600px){.ai-grid{grid-template-columns:1fr}.ai-token-row{flex-wrap:wrap}.ai-token-row code{flex-basis:100%;order:4}}
 
+/* 连接与记录 */
+.modal-card.conn-card{width:min(680px,94vw);max-height:90vh;overflow:auto}
+.conn-sec{margin:12px 0;padding:12px;border:1px solid var(--stroke);border-radius:14px;background:rgba(255,255,255,.035)}
+.conn-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.conn-head strong{font-size:13px;letter-spacing:.02em}
+.conn-state{margin-left:auto;font-size:10px;color:var(--muted);padding:3px 9px;border-radius:999px;border:1px solid var(--stroke);background:rgba(255,255,255,.04)}
+.conn-switch{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin:6px 0 9px}
+.conn-switch input{accent-color:var(--accent)}
+.conn-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.conn-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.conn-field span{font-size:10px;color:var(--faint)}
+.conn-field input{width:100%;min-width:0;padding:8px 10px;border-radius:9px;border:1px solid var(--stroke);background:rgba(0,0,0,.22);color:var(--text);font-size:11px;outline:none}
+.conn-field input:focus{border-color:rgba(var(--accent-rgb,139,123,255),.55);box-shadow:0 0 0 3px rgba(var(--accent-rgb,139,123,255),.10)}
+[data-theme="light"] .conn-field input{background:rgba(19,22,32,.04)}
+.conn-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:9px}
+.conn-actions .mini-link.danger{color:#ffb0a8}
+.conn-hint{margin:9px 0 0!important;font-size:10px!important;line-height:1.6!important;color:var(--faint)!important}
+@media (max-width:600px){.conn-fields{grid-template-columns:1fr}.conn-head{align-items:flex-start;flex-wrap:wrap}.conn-state{margin-left:0}}
+
 /* 下载队列 */
 .modal-card.dl-card{width:min(720px,95vw);max-height:90vh;overflow:auto}
 .dl-fields{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:10px 0 8px}

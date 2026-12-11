@@ -51,6 +51,9 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
     ipcRenderer.removeAllListeners('api:command');
     ipcRenderer.on('api:command', (_e, msg) => cb(msg));
   },
+  presenceConfigure: payload => ipcRenderer.invoke('presence:configure', payload || {}),
+  presenceActivity: activity => ipcRenderer.invoke('presence:activity', activity || null),
+  presenceStatus: () => ipcRenderer.invoke('presence:status'),
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   closeLyrics: () => ipcRenderer.invoke('lyrics:close'),
   setLyricsLock: v => ipcRenderer.invoke('lyrics:lock', !!v),

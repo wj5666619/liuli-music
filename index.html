@@ -135,6 +135,9 @@
           <svg class="ic"><use href="#i-globe"/></svg><span>局域网</span>
         </button>
       </div>
+      <button class="side-link" id="btnConnect" title="Last.fm / Discord / 记录">
+        <svg class="ic"><use href="#i-link"/></svg><span>连接与记录</span><em id="connBadge">未连接</em>
+      </button>
       <button class="import-btn" id="btnImport">
         <svg class="ic"><use href="#i-import"/></svg><span>导入音乐</span>
       </button>
@@ -333,6 +336,11 @@
   </div>
   <div class="eq-presets" id="eqPresets"></div>
   <div class="eq-bands" id="eqBands"></div>
+  <label class="eq-rg">
+    <input type="checkbox" id="gaplessToggle" checked>
+    <span>无缝播放（Gapless）</span>
+    <em id="gaplessInfo">本地下一首预加载，尾部微交叉</em>
+  </label>
   <label class="eq-rg">
     <input type="checkbox" id="rgToggle" checked>
     <span>音量标准化（ReplayGain）</span>
