@@ -11,6 +11,13 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   writeTags: (filePath, tags) => ipcRenderer.invoke('tags:write', { path: filePath, tags }),
   getVersion: () => ipcRenderer.invoke('app:version'),
   checkUpdate: () => ipcRenderer.invoke('app:check-update'),
+  downloadUpdate: payload => ipcRenderer.invoke('app:download-update', payload || {}),
+  cancelUpdate: () => ipcRenderer.invoke('app:cancel-update'),
+  installUpdate: filePath => ipcRenderer.invoke('app:install-update', { path: filePath }),
+  onUpdateProgress: cb => {
+    ipcRenderer.removeAllListeners('app:update-progress');
+    ipcRenderer.on('app:update-progress', (_e, data) => cb(data));
+  },
   webdavRequest: payload => ipcRenderer.invoke('webdav:request', payload),
   webdavPutFile: payload => ipcRenderer.invoke('webdav:put-file', payload),
   chooseDownloadDir: () => ipcRenderer.invoke('downloads:choose-dir'),

@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.15.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.15.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.3)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.3)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -230,6 +230,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.15.3 更新：应用内自动更新
+
+- **不再打开发布页**：检查到新版本后，按钮改为「下载并安装」，应用内直接下载对应安装包。
+- **下载进度**：显示百分比、已下载 / 总大小；下载完成后自动启动安装程序并退出应用。
+- **国内网络可用**：直连 GitHub release 下载失败时，自动切换到镜像下载；安装包会校验大小，不完整会重新下载。
+- **分平台选择**：Windows 下载 setup，macOS 按芯片下载对应 dmg，Linux 下载 AppImage；网页版直接下载对应安装包，不跳转发布页。
+- **下载中可取消**：下载过程可以关闭弹窗并中止下载，临时文件会清理，不会在后台悄悄安装。
+- **失败可重试**：下载或启动安装失败时保留弹窗，按钮变成「重新下载并安装」。
+
+![应用内自动更新](docs/preview-update.png)
 
 ## 0.15.2 更新：专辑墙排序与手机细节
 
@@ -638,6 +649,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.15.0：Folia 式专辑墙与 Mineradio 式环形舞台，全屏封面铺满修复
 - [x] 0.15.1：专辑墙正在播放宽幅主卡、舞台手机布局与双击封面手势
 - [x] 0.15.2：专辑墙排序（名 / 最近 / 歌手 / 播放 / 数量）与手机端排序、正在播放卡细节
+- [x] 0.15.3：应用内自动更新，下载进度、分平台安装包与国内镜像回退
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

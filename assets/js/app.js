@@ -18,9 +18,8 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.15.2';
+const APP_VERSION = '0.15.3';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
-const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
   liuli: { name: '琉璃紫', desc: '品牌主色 · 随封面呼吸', accent: [265, 78, 66], accent2: [195, 85, 62] },
@@ -2677,6 +2676,39 @@ function cmpVersion(a, b) {
   return 0;
 }
 
+function fmtUpdateSize(n) {
+  const v = Number(n) || 0;
+  if (!v) return '';
+  if (v >= 1024 * 1024) return `${(v / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.round(v / 1024)} KB`;
+}
+
+function chooseUpdateAsset(data) {
+  if (data?.asset?.url) return data.asset;
+  const list = Array.isArray(data?.assets) ? data.assets : [];
+  const find = part => list.find(a => String(a?.name || '').toLowerCase().includes(part));
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  if (ua.includes('windows')) return find('win-x64-setup.exe') || find('win-x64-portable.exe') || null;
+  if (ua.includes('mac os') || ua.includes('macintosh')) {
+    return find(ua.includes('arm64') ? 'arm64.dmg' : '-x64.dmg') || find('.dmg') || null;
+  }
+  if (ua.includes('linux')) return find('.appimage') || find('.deb') || null;
+  return null;
+}
+
+function cleanUpdateNotes(raw) {
+  return String(raw || '')
+    .replace(/\r/g, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/```[a-zA-Z0-9_-]*/g, '')
+    .replace(/`/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/^\s*[-*]\s+/gm, '· ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 async function checkForUpdates(manual = true) {
   let data;
   try {
@@ -2692,7 +2724,8 @@ async function checkForUpdates(manual = true) {
       data = {
         ok: true, current: APP_VERSION, latest,
         hasUpdate: cmpVersion(latest, APP_VERSION) > 0,
-        url: rel.html_url, name: rel.name, notes: rel.body || '', publishedAt: rel.published_at
+        url: rel.html_url, name: rel.name, notes: rel.body || '', publishedAt: rel.published_at,
+        assets: (rel.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }))
       };
     }
   } catch (e) {
@@ -2704,24 +2737,93 @@ async function checkForUpdates(manual = true) {
     return;
   }
   const has = data.hasUpdate;
+  const asset = has ? chooseUpdateAsset(data) : null;
   const card = $('modalCard');
   $('modal').hidden = false;
   card.innerHTML = `
     <h3>${has ? '发现新版本' : '已经是最新版本'}</h3>
     <p>当前版本 <strong>v${esc(data.current || APP_VERSION)}</strong>${has ? ` · 最新版本 <strong>v${esc(data.latest)}</strong>` : ''}</p>
-    ${has ? `<div class="update-notes">${esc(String(data.notes || '').slice(0, 1200))}</div>` : '<p class="muted">没有需要更新的内容。</p>'}
+    ${has ? `<div class="update-notes">${esc(cleanUpdateNotes(data.notes).slice(0, 1400))}</div>` : '<p class="muted">没有需要更新的内容。</p>'}
+    ${has ? `<div class="update-progress" data-update-progress hidden>
+      <div class="update-bar"><i data-update-bar style="width:0%"></i></div>
+      <span class="update-status" data-update-status>准备下载…</span>
+    </div>` : ''}
     <div class="modal-actions">
       <button class="btn" data-cancel>关闭</button>
-      ${has ? '<button class="btn primary" data-open>打开发布页</button>' : ''}
+      ${has ? `<button class="btn primary" data-update-install${asset ? '' : ' disabled'}>${asset ? '下载并安装' : '当前平台暂无安装包'}</button>` : ''}
     </div>`;
+  const notes = card.querySelector('.update-notes');
+  if (notes) notes.scrollTop = 0;
   const close = () => { $('modal').hidden = true; $('modal').onclick = null; };
-  card.querySelector('[data-cancel]').onclick = close;
-  const open = card.querySelector('[data-open]');
-  if (open) open.onclick = () => {
-    window.open(data.url || RELEASE_PAGE, '_blank', 'noopener,noreferrer');
+  const cancel = card.querySelector('[data-cancel]');
+  let downloading = false;
+  let userCancelled = false;
+  const dismiss = async () => {
+    if (downloading) {
+      downloading = false;
+      userCancelled = true;
+      try { await window.liuliDesktop?.cancelUpdate?.(); } catch (e) {}
+    }
     close();
   };
-  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  cancel.onclick = dismiss;
+  const install = card.querySelector('[data-update-install]');
+  const progress = card.querySelector('[data-update-progress]');
+  const bar = card.querySelector('[data-update-bar]');
+  const status = card.querySelector('[data-update-status]');
+  const setProgress = (pct, text) => {
+    if (progress) progress.hidden = false;
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (status) status.textContent = text;
+  };
+  if (install && asset) install.onclick = async () => {
+    if (!window.liuliDesktop?.downloadUpdate) {
+      const a = document.createElement('a');
+      a.href = asset.url;
+      a.download = asset.name;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      install.disabled = true;
+      install.textContent = '已开始下载安装包';
+      setProgress(0, `浏览器正在下载 ${asset.name}${asset.size ? ` · ${fmtUpdateSize(asset.size)}` : ''}，下载后请运行安装包`);
+      return;
+    }
+    install.disabled = true;
+    downloading = true;
+    userCancelled = false;
+    install.textContent = '正在下载…';
+    setProgress(0, `正在连接更新服务器…`);
+    window.liuliDesktop.onUpdateProgress(p => {
+      if (!p || p.phase !== 'download' || userCancelled) return;
+      const pct = p.total ? Math.round((p.received / p.total) * 100) : 0;
+      setProgress(pct, `正在下载 ${pct}% · ${fmtUpdateSize(p.received)}${p.total ? ` / ${fmtUpdateSize(p.total)}` : ''}`);
+    });
+    try {
+      const dl = await window.liuliDesktop.downloadUpdate({ url: asset.url, name: asset.name, size: asset.size });
+      if (userCancelled || dl.cancelled) throw new Error('已取消下载');
+      if (!dl.ok) throw new Error(dl.error || '下载失败');
+      setProgress(100, '下载完成，正在启动安装程序…');
+      install.textContent = '正在安装…';
+      const inst = await window.liuliDesktop.installUpdate(dl.path);
+      if (!inst.ok) throw new Error(inst.error || '启动安装程序失败');
+      status.textContent = '安装程序已启动，应用即将退出；安装完成后重新打开即可。';
+      install.textContent = '更新中…';
+    } catch (e) {
+      downloading = false;
+      install.disabled = false;
+      if (!userCancelled) cancel.disabled = false;
+      install.textContent = '重新下载并安装';
+      if (userCancelled || e.message === '已取消下载') {
+        setProgress(0, '已取消下载');
+        return;
+      }
+      setProgress(0, `自动更新失败：${e.message || '未知错误'}`);
+      toast(`自动更新失败：${e.message || '未知错误'}`, true, 4200);
+    }
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) dismiss(); };
   if (!manual) toast(has ? `有新版本 v${data.latest}` : '当前已是最新版本');
 }
 
@@ -8851,6 +8953,8 @@ window.addEventListener('beforeunload', () => {
 });
 
 boot();
+
+
 
 
 

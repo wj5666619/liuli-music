@@ -4,6 +4,7 @@
  * 运行：npm install electron --save-dev && npm run desktop
  */
 const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog, Tray, nativeImage } = require('electron');
+const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
 const os = require('os');
@@ -789,6 +790,73 @@ function compareVersions(a, b) {
   return 0;
 }
 
+function pickUpdateAsset(assets = []) {
+  const list = assets.filter(a => a && a.name && a.url).map(a => ({
+    name: String(a.name),
+    size: Number(a.size) || 0,
+    url: String(a.url)
+  }));
+  const find = part => list.find(a => a.name.toLowerCase().includes(part.toLowerCase()));
+  if (process.platform === 'win32') {
+    return find('win-x64-setup.exe') || find('win-x64-portable.exe') || null;
+  }
+  if (process.platform === 'darwin') {
+    const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+    return find(`-${arch}.dmg`) || find('.dmg') || null;
+  }
+  if (process.platform === 'linux') return find('.AppImage') || find('.deb') || null;
+  return null;
+}
+
+function updateDownloadDir() {
+  return path.join(app.getPath('temp'), 'liuli-updates');
+}
+
+function safeUpdateUrl(raw) {
+  try {
+    const url = new URL(String(raw || ''));
+    return url.protocol === 'https:'
+      && url.hostname === 'github.com'
+      && url.pathname.startsWith('/wj5666619/liuli-music/releases/download/');
+  } catch (e) {
+    return false;
+  }
+}
+
+/* GitHub 的 release 下载在部分国内网络会被重置；先直连，失败后走镜像。 */
+function updateCandidates(raw) {
+  const url = String(raw || '');
+  return [
+    { url, timeout: 20 },
+    { url: `https://ghfast.top/${url}`, timeout: 1200 },
+    { url: `https://gh-proxy.com/${url}`, timeout: 1200 }
+  ];
+}
+
+function downloadWithCurl(url, target, timeoutSec, token) {
+  return new Promise(resolve => {
+    const args = [
+      '-L', '--fail', '--silent', '--show-error',
+      '--connect-timeout', '15', '--max-time', String(timeoutSec),
+      '-A', `LiuliMusic/${app.getVersion()}`,
+      '-o', target
+    ];
+    if (process.platform === 'win32') args.push('--ssl-no-revoke');
+    args.push(url);
+    const child = spawn(process.platform === 'win32' ? 'curl.exe' : 'curl', args, { windowsHide: true });
+    if (token) token.child = child;
+    let err = '';
+    child.stderr?.on('data', d => { err = (err + d.toString()).slice(-400); });
+    child.on('error', e => resolve({ ok: false, error: e.message }));
+    child.on('close', code => {
+      if (token && token.child === child) token.child = null;
+      resolve({ ok: code === 0, code, error: err.trim() });
+    });
+  });
+}
+
+let activeUpdateDownload = null;
+
 ipcMain.handle('app:check-update', async () => {
   const current = app.getVersion();
   try {
@@ -799,6 +867,7 @@ ipcMain.handle('app:check-update', async () => {
     if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
     const data = await res.json();
     const latest = String(data.tag_name || '').replace(/^v/i, '');
+    const assets = (data.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }));
     return {
       ok: true,
       current,
@@ -808,10 +877,101 @@ ipcMain.handle('app:check-update', async () => {
       name: data.name,
       notes: data.body || '',
       publishedAt: data.published_at,
-      assets: (data.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }))
+      assets,
+      asset: pickUpdateAsset(assets)
     };
   } catch (e) {
     return { ok: false, current, error: e.message === 'fetch failed' ? '连不上 GitHub，检查网络或代理' : (e.message || '检查更新失败') };
+  }
+});
+
+ipcMain.handle('app:download-update', async (event, payload = {}) => {
+  const url = String(payload.url || '');
+  const rawName = path.basename(String(payload.name || 'liuli-update.bin')).replace(/[^\w.\-]/g, '_');
+  if (!safeUpdateUrl(url)) return { ok: false, error: '更新地址不是琉璃音乐的 GitHub Release' };
+  const token = { cancelled: false, child: null };
+  activeUpdateDownload = token;
+  try {
+    const dir = updateDownloadDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, rawName);
+    const partial = target + '.part';
+    const total = Number(payload.size) || 0;
+    if (total > 500 * 1024 * 1024) throw new Error('更新包超过 500MB，已拒绝');
+    const sendProgress = data => { try { if (!event.sender.isDestroyed()) event.sender.send('app:update-progress', data); } catch (e) {} };
+    let received = 0;
+    let lastSent = 0;
+    const tick = () => {
+      try {
+        const size = fs.statSync(partial).size;
+        if (size > 500 * 1024 * 1024) throw new Error('更新包超过 500MB，已拒绝');
+        if (size !== received) received = size;
+        if (Date.now() - lastSent > 180) {
+          lastSent = Date.now();
+          sendProgress({ phase: 'download', received, total });
+        }
+      } catch (e) {}
+    };
+    const timer = setInterval(tick, 300);
+    let lastError = null;
+    let ok = false;
+    try {
+      for (const candidate of updateCandidates(url)) {
+        if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+        try { fs.unlinkSync(partial); } catch (e) {}
+        const r = await downloadWithCurl(candidate.url, partial, candidate.timeout, token);
+        if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+        if (r.ok) { ok = true; break; }
+        lastError = r.error || `curl ${r.code}`;
+      }
+    } finally {
+      clearInterval(timer);
+      tick();
+    }
+    if (!ok) throw new Error(`连接更新服务器失败：${lastError || '网络错误'}`);
+    received = fs.statSync(partial).size;
+    if (received > 500 * 1024 * 1024) throw new Error('更新包超过 500MB，已拒绝');
+    if (total && Math.abs(received - total) > 1024) throw new Error('更新包大小不完整');
+    try { fs.unlinkSync(target); } catch (e) {}
+    fs.renameSync(partial, target);
+    sendProgress({ phase: 'download', received, total: total || received, done: true });
+    return { ok: true, path: target, name: rawName, size: received };
+  } catch (e) {
+    try { fs.unlinkSync(path.join(updateDownloadDir(), rawName + '.part')); } catch (err) {}
+    if (e.cancelled) return { ok: false, cancelled: true, error: '已取消下载' };
+    return { ok: false, error: e.message || '下载更新失败' };
+  } finally {
+    if (activeUpdateDownload === token) activeUpdateDownload = null;
+  }
+});
+
+ipcMain.handle('app:cancel-update', async () => {
+  const token = activeUpdateDownload;
+  if (!token) return { ok: true };
+  token.cancelled = true;
+  try { token.child?.kill(); } catch (e) {}
+  return { ok: true };
+});
+
+ipcMain.handle('app:install-update', async (_event, payload = {}) => {
+  const file = String(payload.path || '');
+  try {
+    const dir = updateDownloadDir();
+    if (!file || !file.startsWith(dir) || !fs.existsSync(file)) return { ok: false, error: '更新包不存在' };
+    if (process.platform === 'linux') {
+      try { fs.chmodSync(file, 0o755); } catch (e) {}
+    }
+    if (process.platform === 'win32') {
+      const child = spawn(file, [], { detached: true, stdio: 'ignore', windowsHide: false });
+      child.unref();
+    } else {
+      const opened = await shell.openPath(file);
+      if (opened) return { ok: false, error: opened };
+    }
+    setTimeout(() => app.quit(), 2200);
+    return { ok: true, launched: true };
+  } catch (e) {
+    return { ok: false, error: e.message || '启动安装程序失败' };
   }
 });
 
