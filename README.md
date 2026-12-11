@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.15.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.15.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.15.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.15.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -38,8 +38,8 @@
 | M3U 歌单导入 / 导出 | museeks | 导出当前视图为 UTF-8 `.m3u8`；导入按「路径 → 文件名 → 歌手+标题」匹配曲库，保留顺序 |
 | M3U 缺失重定位 | museeks | 歌单内未匹配的曲目会保留为缺失项；选一个文件夹即可按文件名重新接回，不必重导整张歌单 |
 | 专辑 / 歌手 / 文件夹浏览 | museeks / MusicPlayer2 | 按标签和相对目录自动聚合卡片，点进专辑、歌手、文件夹详情，可直接播放全部或导出 |
-| 专辑墙 | Folia | 浏览页一键切到封面瀑布墙：大小不一的专辑磁贴、正在播放单独占一格并带封面与实时律动条；移动端正在播放横跨双列 |
-| 环形舞台 | Mineradio | 全屏歌词页可切「舞台」：封面居中，环形频谱围绕封面从低频到高频展开，带地面光晕、环绕粒子和当前歌词行；左右对称、桌面与手机自适应 |
+| 专辑墙 | Folia | 浏览页一键切到封面瀑布墙：大小不一的专辑磁贴；桌面端正在播放变成横跨整行的宽幅主卡，手机端正在播放横跨双列 |
+| 环形舞台 | Mineradio | 全屏歌词页可切「舞台」：封面居中，环形频谱围绕封面从低频到高频展开，带地面光晕、环绕粒子和当前歌词行；桌面与手机分别排布，手机歌词落在舞台中央 |
 | 批量标签 / 重复清理 | MusicPlayer2 / foobar2000 | 勾选多首统一改标题、歌手、专辑；按歌手+标题+专辑识别重复，保留最长版本并同步修正歌单与队列 |
 | 切歌淡入淡出 | MusicPlayer2 / foobar2000 | 底部淡入淡出按钮，切歌前 180ms 渐隐、新歌 320ms 渐入，避免大音量硬切 |
 | 曲库备份 / 恢复 | museeks | 曲库索引、标签、歌单与播放统计导出为 JSON；恢复后导入同名音频会自动补全文件引用 |
@@ -230,6 +230,12 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.15.1 更新：专辑墙主卡与舞台移动端
+
+- **专辑墙正在播放主卡**：桌面端不再把正在播放缩成一格，而是横跨整行：左侧方形封面，右侧标题、歌手、专辑和实时律动条；手机上仍然横跨双列。
+- **舞台手机布局**：封面贴到上部，进度和控制压到底部，歌词落在舞台中央，不再在手机底部留下大片空黑。
+- **舞台手势**：双击封面可以进出舞台；`Esc` 会先退出舞台、再关闭全屏页；关闭全屏页时自动退出舞台，不会下次打开还停在舞台模式。
 
 ## 0.15.0 更新：专辑墙与环形舞台
 
@@ -623,6 +629,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.14.2：QQ / 酷狗账号面板与个人歌单、歌词翻译（双语 LRC / 网易云自动翻译）
 - [x] 0.14.3：安装包体积优化（三套语言包、最大压缩、移除未引用资源）
 - [x] 0.15.0：Folia 式专辑墙与 Mineradio 式环形舞台，全屏封面铺满修复
+- [x] 0.15.1：专辑墙正在播放宽幅主卡、舞台手机布局与双击封面手势
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

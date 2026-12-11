@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.15.0';
+const APP_VERSION = '0.15.1';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
@@ -8197,6 +8197,7 @@ function bindEvents() {
     setTimeout(() => { if (state.lyricIndex >= 0 && state.lyricEls[state.lyricIndex]) autoScroll(state.lyricEls[state.lyricIndex]); }, 120);
   };
   const closeOverlay = () => {
+    if (state.stage) setStage(false);
     state.overlay = false;
     $('overlay').classList.remove('open');
     $('overlay').setAttribute('aria-hidden', 'true');
@@ -8211,6 +8212,9 @@ function bindEvents() {
   };
   $('btnStage').onclick = () => setStage(!state.stage);
   $('stageExit').onclick = () => setStage(false);
+  $('ovCover').addEventListener('dblclick', () => {
+    if (state.overlay) setStage(!state.stage);
+  });
   $('btnEditTags').onclick = () => editTagsModal(currentTrack());
   $('btnTrackComments').onclick = () => openTrackComments();
   $('btnTrackPage').onclick = () => { const u = trackPageURL(currentTrack()); if (u) window.open(u, '_blank', 'noopener,noreferrer'); else toast('这首曲目没有作品页', true); };
@@ -8222,7 +8226,11 @@ function bindEvents() {
     toast(state.crossfade ? '切歌淡入淡出已开启' : '切歌淡入淡出已关闭');
   };
   $('ovClose').onclick = closeOverlay;
-  $('overlay').addEventListener('keydown', e => { if (e.key === 'Escape') closeOverlay(); });
+  $('overlay').addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (state.stage) setStage(false); else closeOverlay();
+    }
+  });
 
   // 歌词点击跳转
   $('lyrics').addEventListener('click', e => {
