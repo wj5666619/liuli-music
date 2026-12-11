@@ -403,6 +403,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;heigh
   -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
 }
 .lyr-line.active .karaoke{-webkit-text-fill-color:transparent}
+.lyr-tr{
+  display:block;margin-top:2px;font-size:.72em;line-height:1.5;font-weight:400;
+  color:rgba(242,244,250,.46);letter-spacing:0;
+}
+[data-theme="light"] .lyr-tr{color:rgba(19,22,32,.44)}
+.lyr-line.active .lyr-tr{color:rgba(242,244,250,.72)}
+[data-theme="light"] .lyr-line.active .lyr-tr{color:rgba(19,22,32,.66)}
+#btnLyricTrans.on{color:var(--accent);border-color:rgba(var(--accent-rgb),.5);background:var(--accent-soft)}
 .lyr-line .karaoke.words{
   background:none;
   -webkit-text-fill-color:currentColor;
@@ -1564,6 +1572,12 @@ body.is-playing .play-btn{
 .link-foot input{flex:1;min-width:0}
 
 .account-box{margin:12px 0;padding:12px;border:1px solid var(--stroke);border-radius:14px;background:rgba(255,255,255,.035)}
+.account-tabs{display:flex;gap:6px;margin:12px 0 2px;padding:4px;border:1px solid var(--stroke);border-radius:12px;background:rgba(0,0,0,.1)}
+.account-tab{flex:1;min-width:0;padding:7px 9px;border-radius:9px;border:0;background:transparent;color:var(--muted);font-size:11.5px;white-space:nowrap}
+.account-tab.active{color:var(--text);background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(var(--accent-rgb),.32);font-weight:600}
+.account-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.account-actions .btn{flex:1;min-width:120px;justify-content:center}
+.account-cookie-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .account-profile{display:flex;align-items:center;gap:10px}
 .account-profile>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .account-profile strong{font-size:13px}
@@ -1581,7 +1595,8 @@ body.is-playing .play-btn{
 .account-cookie{margin:10px 0;font-size:11.5px;color:var(--muted)}
 .account-cookie summary{cursor:pointer;color:var(--accent-2)}
 .account-cookie p{margin:8px 0;line-height:1.6;font-size:11px}
-.account-cookie textarea{width:100%;margin:4px 0 6px;font-size:11px}
+.account-cookie textarea{width:100%;margin:4px 0 6px;font-size:11px;background:rgba(0,0,0,.18);border:1px solid var(--stroke);border-radius:9px;color:var(--text);padding:8px 9px;outline:none;resize:vertical}
+.account-cookie textarea:focus{border-color:rgba(var(--accent-rgb),.5)}
 .account-playlists{max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:4px;margin:10px 0}
 .account-pl{display:flex;align-items:center;gap:9px;text-align:left;padding:7px 8px;border:1px solid var(--stroke);border-radius:10px;background:rgba(255,255,255,.025);color:var(--text)}
 .account-pl:hover{background:var(--track-hover)}

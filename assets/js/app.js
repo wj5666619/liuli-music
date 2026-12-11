@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.14.1';
+const APP_VERSION = '0.14.2';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
@@ -102,6 +102,7 @@ const ACCOUNT_SETTING = 'musicAccounts';
 
 const EQ_BANDS = [62, 125, 250, 500, 1000, 2000, 4000, 8000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
+const LYRIC_TRANS_KEY = 'liuli-lyric-trans';
 const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple', mode: 'panel' };
 const LYRICS_COLORS = {
   accent: null,
@@ -133,6 +134,7 @@ function readLyricsStyle() {
 }
 
 let lyricsStyle = readLyricsStyle();
+let lyricTransOn = localStorage.getItem(LYRIC_TRANS_KEY) === '1';
 const EQ_PRESETS = {
   flat: { label: '平直', gains: [0, 0, 0, 0, 0, 0, 0, 0] },
   pop: { label: '流行', gains: [1, 2, 1, 0, 0, 1, 2, 1] },
@@ -2312,6 +2314,153 @@ function withTimeout(promise, ms, label) {
   ]);
 }
 
+function mergeTranslationRows(rows, transText) {
+  const trs = parseLRC(transText);
+  if (!trs.length) return rows;
+  const used = new Set();
+  let matched = 0;
+  rows.forEach(row => {
+    let best = -1, bestDiff = Infinity;
+    trs.forEach((tr, j) => {
+      if (used.has(j)) return;
+      const d = Math.abs(tr.t - row.t);
+      if (d < bestDiff) { bestDiff = d; best = j; }
+    });
+    if (best >= 0 && bestDiff <= 1.0 && trs[best].text && trs[best].text !== row.text) {
+      row.tr = trs[best].text;
+      used.add(best);
+      matched++;
+    }
+  });
+  // 本地歌词与平台时间轴完全对不上时，按行序兜底，避免有译文却一行都不显示。
+  if (!matched) {
+    const usable = trs.filter(t => t.text && t.text.trim());
+    rows.forEach((row, i) => {
+      if (!row.tr && usable[i]) row.tr = usable[i].text;
+    });
+  }
+  return rows;
+}
+
+/* 把 LRC 里同时间戳的第二行视作译文；也支持单独保存的 transLrc。 */
+function buildLyricRows(t) {
+  if (!t || !t.lrc) return [];
+  const parsed = parseLRC(t.lrc);
+  const rows = [];
+  for (const row of parsed) {
+    const prev = rows[rows.length - 1];
+    if (prev && Math.abs(prev.t - row.t) < 0.12 && row.text && row.text !== prev.text) {
+      if (!prev.tr) prev.tr = row.text;
+      else if (row.text !== prev.tr) rows.push(row);
+    } else {
+      rows.push(row);
+    }
+  }
+  if (t.transLrc) mergeTranslationRows(rows, t.transLrc);
+  return rows;
+}
+
+function syncLyricTransButton() {
+  const btn = $('btnLyricTrans');
+  if (!btn) return;
+  btn.classList.toggle('on', lyricTransOn);
+  btn.setAttribute('aria-pressed', lyricTransOn ? 'true' : 'false');
+  btn.title = lyricTransOn ? '关闭歌词翻译' : '显示歌词翻译（自动匹配中文翻译）';
+}
+
+function setLyricTrans(on) {
+  lyricTransOn = !!on;
+  try { localStorage.setItem(LYRIC_TRANS_KEY, lyricTransOn ? '1' : '0'); } catch (e) { /* ignore */ }
+  const t = currentTrack();
+  if (t) state.lyrics = buildLyricRows(t);
+  renderLyrics();
+  syncLyricTransButton();
+  pushLyricsState(true);
+}
+
+async function neteaseTranslationFor(t) {
+  const q = [t.title, t.artist].filter(Boolean).join(' ').trim();
+  if (!q) return null;
+  const headers = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    Referer: 'https://music.163.com/',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36'
+  };
+  const body = new URLSearchParams({ s: q, type: '1', offset: '0', total: 'true', limit: '8' }).toString();
+  const res = await mfHttp('https://music.163.com/api/search/get/web', { method: 'POST', headers, body });
+  let data = {};
+  try { data = JSON.parse(res.text || '{}'); } catch (e) { return null; }
+  const songs = data.result?.songs || data.songs || [];
+  const nt = normMatch(t.title), na = normMatch(t.artist);
+  const scored = songs.map(s => {
+    let score = 0;
+    const name = s.name || s.al || '';
+    const artist = (s.ar || s.artists || []).map(a => a.name || a).join(' ');
+    const nm = normMatch(name), am = normMatch(artist);
+    if (nm === nt) score += 100;
+    else if (nt && nm.includes(nt)) score += 35;
+    if (na && am === na) score += 60;
+    else if (na && am.includes(na)) score += 18;
+    // 文件名常见「歌名 - 歌手」也可能被读成反过来，双向都算一遍
+    let reverse = 0;
+    if (nm === na) reverse += 100;
+    else if (na && nm.includes(na)) reverse += 35;
+    if (nt && am === nt) reverse += 60;
+    else if (nt && am.includes(nt)) reverse += 18;
+    score = Math.max(score, reverse);
+    if (t.duration && s.dt) {
+      const d = Math.abs(Number(s.dt) / 1000 - Number(t.duration));
+      if (d <= 3) score += 25; else if (d <= 10) score += 8;
+    }
+    return { s, score };
+  }).sort((a, b) => b.score - a.score);
+  for (const { s, score } of scored.slice(0, 4)) {
+    if (score < 80) continue;
+    try {
+      const lr = await mfHttp(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(s.id)}&lv=-1&kv=-1&tv=-1`, {
+        headers: { Referer: 'https://music.163.com/', 'User-Agent': headers['User-Agent'] }
+      });
+      const ld = JSON.parse(lr.text || '{}');
+      const tr = String(ld.tlyric?.lyric || '').trim();
+      if (tr && parseLRC(tr).length) return { lrc: tr, song: s };
+    } catch (e) { /* 继续试下一首 */ }
+  }
+  return null;
+}
+
+async function toggleLyricTranslation() {
+  const t = currentTrack();
+  if (!t) { toast('先选一首歌', true); return; }
+  if (!state.lyrics.length) { toast('这首歌还没有歌词，先导入或匹配歌词', true); return; }
+  if (lyricTransOn) { setLyricTrans(false); return; }
+  if (state.lyrics.some(l => l.tr) || (t.transLrc && parseLRC(t.transLrc).length)) {
+    setLyricTrans(true);
+    return;
+  }
+  const btn = $('btnLyricTrans');
+  if (btn) btn.disabled = true;
+  toast('正在匹配歌词翻译…', false, 0);
+  try {
+    const found = await neteaseTranslationFor(t);
+    if (!found) {
+      toast('没有匹配到中文翻译；也可以导入带双语行的 .lrc', true, 4200);
+      return;
+    }
+    t.transLrc = found.lrc;
+    t.transSource = `网易云翻译 · ${found.song.name || ''}`.trim();
+    await dbPut('tracks', t);
+    if (currentTrack()?.id === t.id) {
+      state.lyrics = buildLyricRows(t);
+      setLyricTrans(true);
+    }
+    toast(`已添加歌词翻译：${found.song.name || t.title}`);
+  } catch (e) {
+    toast('翻译匹配失败：' + (e.message || '网络错误'), true, 4200);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function fetchOnlineLyrics(t = currentTrack()) {
   if (!t) { toast('先选一首歌', true); return; }
   if (t.remote) { toast('在线曲目请先下载到本地再匹配歌词', true); return; }
@@ -2359,10 +2508,12 @@ async function fetchOnlineLyrics(t = currentTrack()) {
     if (!best) { toast('没有足够匹配的歌词', true); return; }
     t.lrc = best.syncedLyrics;
     t.lrcOffset = 0;
+    t.transLrc = null;
+    t.transSource = '';
     t.lrcSource = `LRCLIB · ${best.artistName || ''}`.trim();
     await dbPut('tracks', t);
     if (currentTrack()?.id === t.id) {
-      state.lyrics = parseLRC(t.lrc);
+      state.lyrics = buildLyricRows(t);
       renderLyrics();
       renderAll();
     }
@@ -2782,11 +2933,38 @@ function mfRequire(name) {
   throw new Error(`MusicFree 插件依赖「${name}」暂未内置`);
 }
 
+function pluginAccountVariables(def) {
+  const label = `${def?.name || ''} ${def?.url || ''} ${def?.id || ''} ${def?.meta?.name || ''}`.toLowerCase();
+  const platform = /kugou|酷狗/.test(label) ? 'kugou'
+    : /qqmusic|qq音乐|y\.qq|qq\.com/.test(label) ? 'qq'
+    : /netease|网易云|music\.163/.test(label) ? 'netease'
+    : '';
+  if (!platform) return {};
+  const acc = accountFor(platform);
+  if (!acc?.cookie) return {};
+  const vars = { cookie: acc.cookie, Cookie: acc.cookie };
+  if (platform === 'netease') {
+    vars.MUSIC_U = cookieValue(acc.cookie, 'MUSIC_U');
+    vars.__csrf = cookieValue(acc.cookie, '__csrf');
+    vars.userId = acc.userId || '';
+  } else if (platform === 'qq') {
+    vars.uin = qqUinFromCookie(acc.cookie);
+    vars.qqmusic_key = cookieValue(acc.cookie, 'qqmusic_key', 'qm_keyst');
+  } else {
+    vars.userid = acc.userId || cookieValue(acc.cookie, 'userid', 'KugouID', 'kugouid');
+    vars.token = cookieValue(acc.cookie, 'token', 'KgAuthToken', 'kugou_token');
+  }
+  return vars;
+}
+
 function execMusicFreePlugin(def) {
   const module = { exports: {} };
   const env = {
-    getUserVariables: () => (def.userVariables && typeof def.userVariables === 'object' ? def.userVariables : {}),
-    getUserVariable: k => (def.userVariables && def.userVariables[k]) || '',
+    getUserVariables: () => ({ ...(def.userVariables && typeof def.userVariables === 'object' ? def.userVariables : {}), ...pluginAccountVariables(def) }),
+    getUserVariable: k => {
+      const vars = { ...(def.userVariables || {}), ...pluginAccountVariables(def) };
+      return vars[k] || '';
+    },
     appVersion: APP_VERSION,
     os: 'web',
     lang: 'zh-CN'
@@ -2863,16 +3041,19 @@ function musicFreeSource(def, plugin) {
       if (!media?.url && wanted !== 'high') media = await plugin.getMediaSource.call(plugin, t.mfItem, 'high');
       if (!media?.url) throw new Error('音源没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
       let lrc = t.lrc || null;
+      let transLrc = t.transLrc || null;
       if (!lrc && typeof plugin.getLyric === 'function') {
         try {
           const ly = await plugin.getLyric.call(plugin, t.mfItem);
           lrc = ly?.rawLrc || ly?.lyric || null;
+          transLrc = ly?.translation || ly?.transLrc || ly?.tlyric || transLrc;
         } catch (e) { /* 歌词失败不影响播放 */ }
       }
       const playUrl = mfProxyURL(media.url, media.headers || {}, media.userAgent || '');
       return {
         url: playUrl,
         lrc,
+        transLrc,
         quality: media.quality || '',
         format: extOf(String(media.url).split('?')[0]).toUpperCase() || t.format || ''
       };
@@ -2975,6 +3156,7 @@ async function hydrateMusicFreeTrack(t) {
       t.url = r.url;
       t.needsResolve = false;
       if (r.lrc && !t.lrc) t.lrc = r.lrc;
+      if (r.transLrc && !t.transLrc) t.transLrc = r.transLrc;
       if (r.format) t.format = r.format;
       if (r.quality) t.quality = r.quality;
       if (attempt !== t && attempt.sourceName) t.sourceName = attempt.sourceName;
@@ -3540,6 +3722,7 @@ function lyricsPayload() {
     theme: document.documentElement.dataset.theme,
     offset: lrcOffsetSec(),
     style: lyricsStyle,
+    trans: lyricTransOn,
     hasTrack: !!t
   };
 }
@@ -3642,15 +3825,17 @@ function renderLyrics() {
     return;
   }
   box.innerHTML = state.lyrics.map((l, i) => {
+    const tr = lyricTransOn && l.tr ? `<span class="lyr-tr">${esc(l.tr)}</span>` : '';
     if (l.words?.length) {
       const inner = l.words.map(w => `<span class="word" data-wt="${Number(w.t).toFixed(3)}">${esc(w.text)}</span>`).join('');
-      return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke words">${inner}</span></div>`;
+      return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke words">${inner}</span>${tr}</div>`;
     }
-    return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span></div>`;
+    return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span>${tr}</div>`;
   }).join('');
   state.lyricEls = [...box.querySelectorAll('.lyr-line')];
   state.lyricIndex = -1;
   box.scrollTop = 0;
+  syncLyricTransButton();
   updateLyric(0);
 }
 
@@ -3983,7 +4168,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     const total = t.duration || 0;
     if (t.pos > 3 && (!total || t.pos < total - 4)) pendingSeek = t.pos;
   }
-  state.lyrics = t.lrc ? parseLRC(t.lrc) : [];
+  state.lyrics = buildLyricRows(t);
   state.qIndex = state.queue.indexOf(t.id);
   applyPalette(t);
   renderNow();
@@ -5519,6 +5704,122 @@ async function neteasePlaylists(account) {
   }));
 }
 
+const ACCOUNT_PLATFORMS = {
+  netease: {
+    name: '网易云音乐', short: '网易云', key: 'netease',
+    loginUrl: 'https://music.163.com',
+    cookieHint: '至少包含 MUSIC_U，可选 __csrf。',
+    cookieExample: 'MUSIC_U=...; __csrf=...',
+    note: '支持扫码登录；歌单可以直接交给网易云插件播放。'
+  },
+  qq: {
+    name: 'QQ 音乐', short: 'QQ 音乐', key: 'qq',
+    loginUrl: 'https://y.qq.com',
+    cookieHint: '至少包含 uin 与 qqmusic_key（或 qm_keyst）。',
+    cookieExample: 'uin=o0123456789; qqmusic_key=...',
+    note: 'QQ 音乐网页登录有风控，使用 Cookie 登录；只保存在本机。'
+  },
+  kugou: {
+    name: '酷狗音乐', short: '酷狗', key: 'kugou',
+    loginUrl: 'https://www.kugou.com',
+    cookieHint: '至少包含 userid 与 token（网页或 App 抓包均可）。',
+    cookieExample: 'userid=123456; token=...',
+    note: '酷狗网页登录有风控，使用 Cookie 登录；只保存在本机。'
+  }
+};
+
+function cookieValue(cookie, ...names) {
+  for (const name of names) {
+    const m = new RegExp(`(?:^|;\\s*)${name}=([^;]*)`, 'i').exec(String(cookie || ''));
+    if (m) {
+      try { return decodeURIComponent(m[1].trim()); }
+      catch (e) { return m[1].trim(); }
+    }
+  }
+  return '';
+}
+
+function qqUinFromCookie(cookie) {
+  const raw = cookieValue(cookie, 'uin', 'qqmusic_uin', 'wxuin');
+  return raw.replace(/^o/i, '').replace(/^0+/, '') || '';
+}
+
+async function qqProfile(cookie) {
+  const uin = qqUinFromCookie(cookie);
+  let nickname = uin ? `QQ 音乐 ${uin}` : 'QQ 音乐用户';
+  let avatar = '';
+  try {
+    const res = await mfHttp('https://c.y.qq.com/rsc/fcgi-bin/fcg_user_info_all?format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0', {
+      headers: { Cookie: cookie, Referer: 'https://y.qq.com/', 'User-Agent': 'Mozilla/5.0' }
+    });
+    const data = JSON.parse(res.text || '{}');
+    const p = data.data?.creator || data.data?.profile || data.creator || data.profile || {};
+    nickname = String(p.nick || p.nickname || p.name || nickname);
+    avatar = String(p.headpic || p.avatar || p.headimg || '');
+  } catch (e) { /* 接口不可用时保留 Cookie 里的 UIN */ }
+  return { userId: uin, nickname, avatar };
+}
+
+async function kugouProfile(cookie) {
+  const userid = cookieValue(cookie, 'userid', 'KugouID', 'kugouid');
+  const token = cookieValue(cookie, 'token', 'KgAuthToken', 'kugou_token');
+  const userName = cookieValue(cookie, 'UserName', 'nickname');
+  let nickname = userName || (userid ? `酷狗 ${userid}` : '酷狗用户');
+  let avatar = '';
+  try {
+    if (userid && token) {
+      const res = await mfHttp(`https://gateway.kugou.com/mstc/musicsymbol/v1/user/info?userid=${encodeURIComponent(userid)}&token=${encodeURIComponent(token)}`, {
+        headers: { 'User-Agent': 'KuGou/2024.0.0', mid: 'liuli-music' }
+      });
+      const data = JSON.parse(res.text || '{}');
+      const d = data.data || data;
+      nickname = String(d.nickname || d.nick_name || d.user_name || nickname);
+      avatar = String(d.pic || d.avatar || d.headimg || '');
+    }
+  } catch (e) { /* 接口不可用时保留 Cookie 里的昵称 */ }
+  return { userId: userid, nickname, avatar };
+}
+
+async function qqPlaylists(account) {
+  const uin = account?.userId || qqUinFromCookie(account?.cookie || '');
+  if (!uin) return [];
+  const res = await mfHttp(`https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss?format=json&hostuin=${encodeURIComponent(uin)}&uin=${encodeURIComponent(uin)}&g_tk=5381&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0`, {
+    headers: { Cookie: account.cookie, Referer: 'https://y.qq.com/', 'User-Agent': 'Mozilla/5.0' }
+  });
+  const data = JSON.parse(res.text || '{}');
+  const rows = data.data?.disslist || data.disslist || data.data?.list || [];
+  return rows.map(p => ({
+    id: String(p.dissid || p.tid || p.id || ''),
+    name: String(p.dissname || p.name || '未命名歌单'),
+    count: Number(p.songnum ?? p.song_count ?? 0),
+    cover: String(p.logo || p.cover || ''),
+    creator: String(p.nick || ''),
+    subscribed: false,
+    url: p.dissid || p.tid ? `https://y.qq.com/n/ryqq/playlist/${p.dissid || p.tid}` : ''
+  })).filter(p => p.id);
+}
+
+async function kugouPlaylists(account) {
+  if (!account?.userId || !account?.cookie) return [];
+  const token = cookieValue(account.cookie, 'token', 'KgAuthToken', 'kugou_token');
+  if (!token) return [];
+  const res = await mfHttp(`https://gateway.kugou.com/mstc/musicsymbol/v1/user/playlist?userid=${encodeURIComponent(account.userId)}&token=${encodeURIComponent(token)}&page=1&pagesize=100`, {
+    headers: { 'User-Agent': 'KuGou/2024.0.0', mid: 'liuli-music' }
+  });
+  const data = JSON.parse(res.text || '{}');
+  const rows = data.data?.info || data.data?.list || data.info || data.list || [];
+  return rows.map(p => ({
+    id: String(p.listid || p.list_id || p.id || ''),
+    name: String(p.name || p.listname || '未命名歌单'),
+    count: Number(p.count ?? p.songcount ?? 0),
+    cover: String(p.pic || p.cover || ''),
+    creator: '',
+    subscribed: false,
+    url: ''
+  })).filter(p => p.id);
+}
+
+
 function stopQrPoll() {
   if (qrTimer) clearInterval(qrTimer);
   qrTimer = null;
@@ -5570,38 +5871,58 @@ async function startNeteaseQr(box, status) {
   }
 }
 
-function openAccountModal() {
+let accountTab = 'netease';
+
+function openAccountModal(platform) {
+  if (platform && ACCOUNT_PLATFORMS[platform]) accountTab = platform;
   stopQrPoll();
   const card = $('modalCard');
   $('modal').hidden = false;
   card.className = 'modal-card account-card';
-  const acc = accountFor('netease');
+  const meta = ACCOUNT_PLATFORMS[accountTab];
+  const acc = accountFor(accountTab);
+  const platformTabs = Object.entries(ACCOUNT_PLATFORMS).map(([key, m]) => `
+    <button class="account-tab${key === accountTab ? ' active' : ''}" data-account-tab="${key}" role="tab" aria-selected="${key === accountTab}">${m.short}</button>`).join('');
   const profile = acc ? `
     <div class="account-profile">
       <span class="account-avatar">${acc.avatar ? `<img src="${esc(acc.avatar)}" alt="">` : icon('user')}</span>
-      <div><strong>${esc(acc.nickname || '网易云用户')}</strong><small>UID ${esc(acc.userId)} · 登录状态保存在本机</small></div>
+      <div><strong>${esc(acc.nickname || meta.name + '用户')}</strong><small>${acc.userId ? `ID ${esc(acc.userId)} · ` : ''}登录状态保存在本机</small></div>
       <button class="mini-link" data-account-logout>退出</button>
     </div>` : `
-    <div class="account-empty">${icon('user')}<span>还没有登录网易云。扫码或粘贴 Cookie 后，可以读取你的歌单并交给已安装的 MusicFree 插件解析。</span></div>`;
+    <div class="account-empty">${icon('user')}<span>还没有登录${meta.name}。${accountTab === 'netease' ? '扫码或粘贴 Cookie 后，可以读取你的歌单。' : '粘贴 Cookie 后，可以保存登录状态，对应平台插件会自动读取。'}</span></div>`;
   card.innerHTML = `
-    <h3>账号</h3>
-    <p>账号 Cookie 只写入本机 IndexedDB，不上传服务器。琉璃不内置版权音源，个人歌单通过已安装的平台插件解析与播放。</p>
+    <h3>账号中心</h3>
+    <p>账号 Cookie 只写入本机 IndexedDB，不上传服务器。琉璃不内置版权音源，个人歌单通过已安装的平台插件解析与播放；登录后对应平台插件会自动带上本机 Cookie。</p>
+    <div class="account-tabs" role="tablist">${platformTabs}</div>
     <div class="account-box">${profile}
-      ${acc ? '<button class="btn primary" data-account-refresh>刷新我的歌单</button>' : '<button class="btn primary" data-account-qr>扫码登录网易云</button>'}
+      <div class="account-actions">
+        ${acc ? '<button class="btn primary" data-account-refresh>刷新资料与歌单</button>' : (accountTab === 'netease' ? '<button class="btn primary" data-account-qr>扫码登录网易云</button>' : `<button class="btn primary" data-open-login>打开 ${meta.short} 登录页</button>`)}
+        ${acc && accountTab !== 'netease' ? `<button class="btn" data-open-login>打开平台网页</button>` : ''}
+      </div>
     </div>
-    <div class="qr-box" id="qrBox" hidden><div class="qr-polar"></div><div class="qr-status" id="qrStatus"></div><button class="mini-link" data-account-qr>重新生成</button></div>
-    <details class="account-cookie"><summary>改用 Cookie 登录 / 手动粘贴</summary>
-      <p>在浏览器登录 music.163.com，复制请求头里的 Cookie（至少包含 MUSIC_U）。只保存在本机。</p>
-      <textarea id="neteaseCookie" rows="3" placeholder="MUSIC_U=...; __csrf=..."></textarea>
-      <button class="mini-link" data-account-cookie>保存 Cookie</button>
+    ${accountTab === 'netease' ? '<div class="qr-box" id="qrBox" hidden><div class="qr-polar"></div><div class="qr-status" id="qrStatus"></div><button class="mini-link" data-account-qr>重新生成</button></div>' : ''}
+    <details class="account-cookie" ${acc ? '' : 'open'}>
+      <summary>${accountTab === 'netease' ? '改用 Cookie 登录 / 手动粘贴' : '使用 Cookie 登录 / 手动粘贴'}</summary>
+      <p>${meta.cookieHint} 在浏览器登录 ${meta.loginUrl.replace(/^https?:\/\//, '')}，打开开发者工具复制请求头里的 Cookie。只保存在本机。</p>
+      <textarea id="accountCookie" rows="3" placeholder="${meta.cookieExample}"></textarea>
+      <div class="account-cookie-actions">
+        <button class="mini-link" data-account-cookie>保存 Cookie</button>
+        <button class="mini-link" data-open-login>打开 ${meta.short}</button>
+      </div>
     </details>
     <div class="account-playlists" id="accountPlaylists"></div>
-    <p class="account-note">QQ 音乐 / 酷狗的登录与歌单读取由对应 MusicFree 插件提供；在插件里配置 Cookie 后，用「链接解析」导入即可。</p>
+    <p class="account-note">${meta.note}${accountTab === 'netease' ? ' QQ 音乐 / 酷狗可在上方切换平台。' : ' 网易云支持扫码登录。'}</p>
     <div class="modal-actions"><button class="btn" data-close>关闭</button><button class="btn" data-account-plugins>音源插件</button></div>`;
   const close = () => { stopQrPoll(); $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
   card.querySelector('[data-close]').onclick = close;
   card.querySelector('[data-account-plugins]').onclick = () => { close(); openPluginManager(); };
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  card.querySelectorAll('[data-account-tab]').forEach(btn => {
+    btn.onclick = () => openAccountModal(btn.dataset.accountTab);
+  });
+  card.querySelectorAll('[data-open-login]').forEach(btn => {
+    btn.onclick = () => window.open(meta.loginUrl, '_blank', 'noopener,noreferrer');
+  });
   const qrBtn = card.querySelector('[data-account-qr]');
   if (qrBtn) qrBtn.onclick = () => {
     $('qrBox').hidden = false;
@@ -5610,44 +5931,102 @@ function openAccountModal() {
   };
   const logout = card.querySelector('[data-account-logout]');
   if (logout) logout.onclick = async () => {
-    await clearAccount('netease');
-    toast('已退出网易云');
+    await clearAccount(accountTab);
+    toast(`已退出${meta.name}`);
     openAccountModal();
   };
   const cookieBtn = card.querySelector('[data-account-cookie]');
   if (cookieBtn) cookieBtn.onclick = async () => {
-    const cookie = String($('neteaseCookie')?.value || '').trim();
-    if (!/MUSIC_U=/.test(cookie)) { toast('Cookie 里需要有 MUSIC_U', true); return; }
+    const cookie = String($('accountCookie')?.value || '').trim();
     cookieBtn.disabled = true;
     try {
-      const p = await neteaseProfile(cookie);
-      await saveAccount({ platform: 'netease', cookie, ...p });
-      toast(`已登录网易云：${p.nickname}`);
+      const p = await importAccountCookie(accountTab, cookie);
+      toast(`已登录${meta.name}${p.nickname ? '：' + p.nickname : ''}`);
       openAccountModal();
     } catch (e) {
       toast(e.message || 'Cookie 登录失败', true, 4000);
     } finally { cookieBtn.disabled = false; }
   };
-  if (acc) renderNeteasePlaylists(acc, $('accountPlaylists'));
+  const refresh = card.querySelector('[data-account-refresh]');
+  if (refresh) refresh.onclick = async () => {
+    refresh.disabled = true;
+    try {
+      const p = await refreshAccountProfile(acc);
+      await saveAccount({ ...acc, ...p });
+      toast('账号资料已刷新');
+      openAccountModal();
+    } catch (e) {
+      toast(e.message || '账号刷新失败', true, 3600);
+    } finally { refresh.disabled = false; }
+  };
+  if (acc) renderAccountPlaylists(acc, $('accountPlaylists'), accountTab);
 }
 
-async function renderNeteasePlaylists(acc, box) {
+async function refreshAccountProfile(acc) {
+  if (acc.platform === 'netease') return neteaseProfile(acc.cookie);
+  if (acc.platform === 'qq') return qqProfile(acc.cookie);
+  if (acc.platform === 'kugou') return kugouProfile(acc.cookie);
+  throw new Error('未知平台');
+}
+
+async function importAccountCookie(platform, cookie) {
+  if (!cookie) throw new Error('请先粘贴 Cookie');
+  if (platform === 'netease') {
+    if (!/MUSIC_U=/.test(cookie)) throw new Error('Cookie 里需要有 MUSIC_U');
+    const p = await neteaseProfile(cookie);
+    await saveAccount({ platform, cookie, ...p });
+    return p;
+  }
+  if (platform === 'qq') {
+    const uin = qqUinFromCookie(cookie);
+    if (!uin && !/qqmusic_key=|qm_keyst=/i.test(cookie)) throw new Error('Cookie 里需要有 uin 或 qqmusic_key');
+    const p = await qqProfile(cookie);
+    await saveAccount({ platform, cookie, ...p, userId: p.userId || uin });
+    return p;
+  }
+  if (platform === 'kugou') {
+    const userid = cookieValue(cookie, 'userid', 'KugouID', 'kugouid');
+    const token = cookieValue(cookie, 'token', 'KgAuthToken', 'kugou_token');
+    if (!userid || !token) throw new Error('Cookie 里需要有 userid 和 token');
+    const p = await kugouProfile(cookie);
+    await saveAccount({ platform, cookie, ...p, userId: userid });
+    return p;
+  }
+  throw new Error('未知平台');
+}
+
+async function renderAccountPlaylists(acc, box, platform) {
   if (!box) return;
   box.innerHTML = '<div class="account-pl-loading">正在读取你的歌单…</div>';
   try {
-    const rows = await neteasePlaylists(acc);
-    if (!rows.length) { box.innerHTML = '<div class="account-pl-loading">没有读到歌单，可能 Cookie 已过期。</div>'; return; }
-    box.innerHTML = `<div class="market-head">我的歌单 <em>${rows.length} 个</em></div>` + rows.map(p => `
-      <button class="account-pl" data-account-pl="${esc(p.id)}">
+    const rows = platform === 'netease'
+      ? await neteasePlaylists(acc)
+      : (platform === 'qq' ? await qqPlaylists(acc) : await kugouPlaylists(acc));
+    if (!rows.length) {
+      box.innerHTML = '<div class="account-pl-loading">平台没有返回歌单，可能是 Cookie 过期或接口风控。可以点上方「打开平台网页」查看，或用链接解析导入。</div>';
+      return;
+    }
+    box.innerHTML = `<div class="market-head">我的歌单 <em>${rows.length} 个</em></div>` + rows.map(p => {
+      const fallback = platform === 'netease'
+        ? `https://music.163.com/playlist?id=${p.id}`
+        : (platform === 'qq'
+          ? `https://y.qq.com/n/ryqq/playlist/${p.id}`
+          : `https://www.kugou.com/yy/special/single/${p.id}.html`);
+      return `
+      <button class="account-pl" data-pl-url="${esc(p.url || fallback)}">
         <span class="account-pl-cover">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy">` : icon('music')}</span>
-        <span class="account-pl-main"><strong>${esc(p.name)}</strong><small>${p.count} 首${p.creator ? ` · ${esc(p.creator)}` : ''}${p.subscribed ? ' · 收藏' : ''}</small></span>
+        <span class="account-pl-main"><strong>${esc(p.name)}</strong><small>${p.count || ''}${p.count ? ' 首' : ''}${p.creator ? ` · ${esc(p.creator)}` : ''}${p.subscribed ? ' · 收藏' : ''}</small></span>
         <span class="account-pl-go">${icon('link')}</span>
-      </button>`).join('');
-    box.querySelectorAll('[data-account-pl]').forEach(btn => {
-      btn.onclick = () => openLinkModal(`https://music.163.com/playlist?id=${btn.dataset.accountPl}`);
+      </button>`;
+    }).join('');
+    box.querySelectorAll('[data-pl-url]').forEach(btn => {
+      btn.onclick = () => openLinkModal(btn.dataset.plUrl);
     });
   } catch (e) {
-    box.innerHTML = `<div class="account-pl-loading">${esc(e.message || '歌单读取失败')}</div>`;
+    const msg = platform === 'netease'
+      ? (e.message || '歌单读取失败')
+      : '平台接口没有返回歌单，可能 Cookie 过期或接口风控。可以点上方「打开平台网页」查看。';
+    box.innerHTML = `<div class="account-pl-loading">${esc(msg)}</div>`;
   }
 }
 
@@ -7403,8 +7782,10 @@ function bindEvents() {
     const t = currentTrack();
     if (!f || !t) return;
     t.lrc = await f.text();
+    t.transLrc = null;
+    t.transSource = '';
     await dbPut('tracks', t);
-    state.lyrics = parseLRC(t.lrc);
+    state.lyrics = buildLyricRows(t);
     renderLyrics();
     updateProgress();
     toast('歌词已导入');
@@ -7414,6 +7795,8 @@ function bindEvents() {
     $('lrcInput').click();
   };
   if ($('btnFetchLyrics')) $('btnFetchLyrics').onclick = () => fetchOnlineLyrics(currentTrack());
+  if ($('btnLyricTrans')) $('btnLyricTrans').onclick = () => toggleLyricTranslation();
+  syncLyricTransButton();
   if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => checkForUpdates(true);
   $('lrcMinus').onclick = () => stepLrcOffset(-0.5);
   $('lrcPlus').onclick = () => stepLrcOffset(0.5);

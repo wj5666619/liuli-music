@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.14.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.14.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.2)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -69,7 +69,9 @@
 | 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗列出 15 个国内平台音源，显示安装进度与失败原因，可单个安装、批量补装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
 | MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，自动映射 `search`、`getMediaSource`、`getLyric`、`importMusicSheet`、`getMusicComments`；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
+| 歌词翻译 | YesPlayMusic / MusicFree | 支持双语 LRC（同时间戳第二行视为译文），也可按「歌名 + 歌手」从网易云拉取中文翻译；主歌词页与纯文字桌面歌词逐行显示译文，开关按本机记忆 |
 | 网易云账号 | YesPlayMusic / MusicFree | 支持扫码登录与 Cookie 登录，读取账号资料与「我的歌单」；Cookie 只写本机 IndexedDB，不内置版权音源，歌单交给平台插件解析 |
+| QQ / 酷狗账号面板 | MusicFree | 账号中心可在网易云 / QQ / 酷狗间切换；QQ、酷狗用 Cookie 登录，尝试读取昵称、ID 与「我的歌单」，接口风控时给出明确提示；同平台 MusicFree 插件会自动读取本机 Cookie |
 | 评论与 MV 入口 | MusicFree | 在线曲目详情页可拉取插件提供的评论，显示头像、IP 属地、点赞与时间；有作品页的曲目可一键打开 MV / 原视频 |
 | 播客 / 视频音源扩展 | MusicFree | MusicFree 的 B 站等插件把视频音轨当音乐播放，配合本机媒体代理解决防盗链；不下载、不转存视频 |
 | 有声 / 播客音源 | MusicFree | 喜马拉雅、蜻蜓、荔枝、番茄、猫耳与 B 站音频插件按同一套协议加载；可搜索、取播放地址，DRM / 付费内容仍受平台限制 |
@@ -556,7 +558,7 @@ B1/
 - 全部数据在浏览器 **IndexedDB**（库名 `liuli-music`，四个表：`tracks` / `playlists` / `settings` / `plugins`）。
 - 你导入的音频文件**不会被复制**：库里保存的是 `File` 引用，播放时用 `URL.createObjectURL` 直接读原文件。移动或删除源文件后，条目会提示失效。
 - 华语热歌榜只把元数据写入 IndexedDB（歌单表），不复制、不缓存音频；你导入的本地文件仍然是原来的 `File` 引用。
-- 不联网、无埋点、无账号——**除非你主动安装并播放网络音源插件**，那时才会向插件里写的地址发请求。
+- 不联网、无埋点、无账号——**除非你主动安装并播放网络音源插件，或主动登录音乐平台账号**，那时才会向插件 / 平台里写的地址发请求。
 - 清除站点数据等于清空音乐库和已装插件。
 
 ## 关于在线音源
@@ -573,7 +575,8 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - 批量导入以 3 路并发解析（读标签 + 解码时长 + 取色），约每首 0.2~0.6 秒；几千首仍需要等待。批量标签弹窗一次最多列出全部曲目，超大曲库建议先用筛选缩小范围。
 - 远程音源不参与均衡器与频谱；封面、歌词取不到时显示占位。
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
-- 平台账号只完整接了网易云扫码 / Cookie；QQ 音乐、酷狗要装对应 MusicFree 插件，琉璃只保存 Cookie，不代为登录。Cookie 以明文存本机 IndexedDB，公共电脑用完请「退出账号」。
+- 平台账号已接网易云扫码 / Cookie，以及 QQ 音乐、酷狗的 Cookie 面板与资料 / 歌单读取；QQ / 酷狗歌单接口有风控，失败时会提示而不是报错。Cookie 以明文存本机 IndexedDB，公共电脑用完请「退出账号」。
+- 歌词翻译固定拉取网易云中文翻译；本地歌词与平台时间轴完全对不上时按行序兜底对齐，逐字（KRC / QRC）译文仍不支持。
 - 评论 / MV 只对提供 `getMusicComments` / 作品页的插件生效；MV 是外部打开原视频，不是站内视频播放器。
 - Electron 安装包已接入 `.github/workflows/build.yml` 三平台构建；本机已生成 Windows 的 NSIS 安装包与便携版（便携版实跑通过，安装包未做静默安装测试），macOS / Linux 产物需在对应系统或 CI 上生成，且全部未签名。
 
@@ -589,10 +592,11 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] MusicFree 单文件插件兼容、平台链接解析、网易云扫码 / Cookie 账号
 - [x] 0.14.0：清空示例 / 电台音源，自动安装 15 个国内平台插件，热歌榜跨平台换源
 - [x] 0.14.1：纯文字桌面歌词，只保留歌词文字，透明度默认 100%，悬停才显示控制
+- [x] 0.14.2：QQ / 酷狗账号面板与个人歌单、歌词翻译（双语 LRC / 网易云自动翻译）
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
-- [ ] QQ 音乐 / 酷狗账号与个人歌单（依赖对应插件）
-- [ ] 歌词翻译、Jellyfin / Emby、Last.fm / ListenBrainz（下一轮连接能力）
+- [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）
+- [ ] Jellyfin / Emby、Last.fm / ListenBrainz（下一轮连接能力）
 - [x] GitHub Actions 打包三平台安装包
 
 ## 许可

@@ -47,6 +47,8 @@ body{
 .dl-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;transition:opacity .25s,color .25s}
 .dl-line.prev,.dl-line.next{font-size:clamp(11px,calc(var(--lyr-font) * .42),22px);opacity:.36;height:1.35em;line-height:1.35em}
 .dl-line.cur{font-size:var(--lyr-font);font-weight:600;line-height:1.25;letter-spacing:.01em}
+.dl-tr{display:block;margin-top:1px;font-size:.48em;line-height:1.35;font-weight:400;letter-spacing:0;opacity:.72;color:rgba(244,246,251,.9)}
+[data-theme="light"] .dl-tr{color:rgba(19,22,32,.8)}
 #dl[data-lines="double"] .dl-line.prev{display:none}
 #dl[data-lines="single"] .dl-line.prev,#dl[data-lines="single"] .dl-line.next{display:none}
 .kara{

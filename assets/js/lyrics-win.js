@@ -113,6 +113,8 @@ function tick() {
       $('lineNext').textContent = '';
       $('lineCur').className = 'kara';
       $('lineCur').textContent = p.hasTrack ? '♪ ' + (p.title || '') : '在主窗口里选一首歌';
+      $('lineTr').textContent = '';
+      $('lineTr').style.display = 'none';
       $('lineCur').style.setProperty('--p', '0%');
       lastIdx = -2;
       requestAnimationFrame(tick);
@@ -126,6 +128,9 @@ function tick() {
       const next = lyrics[idx + 1];
       $('linePrev').textContent = idx > 0 ? lyrics[idx - 1].text : '';
       fillLine($('lineCur'), cur || { text: '♪ ' + (p.title || '') });
+      const tr = p.trans && cur && cur.tr ? cur.tr : '';
+      $('lineTr').textContent = tr;
+      $('lineTr').style.display = tr ? 'block' : 'none';
       $('lineNext').textContent = next ? next.text : '';
     }
 
@@ -150,6 +155,7 @@ chan.onmessage = e => {
     const sameLyrics = payload
       && payload.title === m.title
       && (payload.lyrics ? payload.lyrics.length : 0) === (m.lyrics ? m.lyrics.length : 0)
+      && payload.trans === m.trans
       && (payload.lyrics && payload.lyrics[0] ? payload.lyrics[0].t : -1) === (m.lyrics && m.lyrics[0] ? m.lyrics[0].t : -1);
     payload = m;
     recvAt = performance.now();
