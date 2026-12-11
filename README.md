@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.16.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.16.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.16.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.16.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.16.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -61,7 +61,7 @@
 | A-B 循环 | museeks / foobar2000 | 沉浸页按当前时间设 A、B 两点，循环播放这一小段；再点一次关闭 |
 | 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS / 网络地址安装、可启停删除；首次启动自动装好国内平台音源 |
 | 国内平台音源目录 | MusicFree / 社区插件 | 内置 15 个国内平台音源：网易云、QQ、酷狗、酷我、咪咕、汽水、千千、华为、5sing、B 站、喜马拉雅、蜻蜓、荔枝、番茄、猫耳；首次升级自动清理旧示例 / 电台插件并逐个从镜像下载 |
-| 跨平台自动换源 | MusicFree / Musicdl | 热歌榜只带元数据；播放时先试原平台，失败后按「歌名 + 歌手」在其它已装平台搜索同曲并解析，命中后自动切源，会员 / 下架曲目会明确报错 |
+| 跨平台自动换源 | MusicFree / Musicdl | 热歌榜只带元数据；播放时先试原平台，失败后按「歌名 + 歌手」在其它已装平台搜索同曲并解析，命中后自动切源；会员 / 下架 / 同名不同版本会给出简短原因，完整诊断收进「详情」，不把插件原始日志铺满主界面 |
 | 在线歌词匹配 | YesPlayMusic / MusicFree | 一键从 LRCLIB 搜索同步 LRC，按标题、歌手与时长打分，只采用带时间轴的结果；写入曲目并即时刷新沉浸歌词页 |
 | 自动封面 / 元数据 | YesPlayMusic / MusicFree | 右键「补封面 / 专辑」从 iTunes Search API 匹配封面、专辑与年份，封面转 data URL 存进曲库，离线也能显示 |
 | 检查更新 | — | 顶部工具栏刷新按钮读取 GitHub 最新 Release 并比较版本；桌面端由主进程请求，网页端直接请求 GitHub API，有新版本时显示更新说明并提供一键更新（下载、安装、取消） |
@@ -233,6 +233,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.16.1 更新：音源错误不再铺满界面
+
+- **长日志收进详情**：插件返回的 `same-song check rejected all N candidates`、逐条版本标签对比等长诊断，不再原样塞进底部提示；主界面只显示一句可读原因，完整日志放进可滚动、可复制的「详情」弹窗。
+- **错误分类**：同曲不同版本、会员 / 版权受限、没有搜索结果、没有返回可用链接、网络失败分别给出短句，切源失败时会优先展示更能说明问题的音源。
+- **换源行为不变**：仍然先试原平台，失败后按歌名 + 歌手搜索其它已装音源；酷我拒绝 20 个翻唱 / Remix 候选时只跳过该源，不再把诊断当成播放错误。
+- **原始诊断保留**：完整插件报错写入控制台，详情弹窗可一键复制，方便反馈插件问题；普通提示仍保持短句和自动消失。
+
+这一版只修错误呈现与换源反馈，不改音频链路、曲库和视觉主题。
+
+![音源错误详情](docs/preview-error-log.png)
 
 ## 0.16.0 更新：性能治理、3D 封面流与 10 段均衡器
 
@@ -672,6 +683,8 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.15.1：专辑墙正在播放宽幅主卡、舞台手机布局与双击封面手势
 - [x] 0.15.2：专辑墙排序（名 / 最近 / 歌手 / 播放 / 数量）与手机端排序、正在播放卡细节
 - [x] 0.15.3：应用内自动更新，下载进度、分平台安装包与国内镜像回退
+- [x] 0.16.0：封面内存治理、在线结果裁剪、轻量模式、3D 封面流与 10 段均衡器
+- [x] 0.16.1：音源长日志收进详情弹窗，换源失败按原因分类显示
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

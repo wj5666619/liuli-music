@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.16.0';
+const APP_VERSION = '0.16.1';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -272,10 +272,73 @@ function desktopPathFor(file) {
   try { return (window.liuliDesktop && window.liuliDesktop.pathForFile && window.liuliDesktop.pathForFile(file)) || ''; } catch (e) { return ''; }
 }
 
-function toast(msg, isError = false, ms = 2200) {
+function sourceIssue(raw, label = '音源') {
+  const text = String(raw || '').replace(/\s+/g, ' ').trim();
+  const same = text.match(/same-song check rejected all (\d+) candidates/i);
+  if (same) return `${label}：没有同名同版本原曲（${same[1]} 个候选为翻唱或改编）`;
+  if (/会员|付费|版权|下架|VIP|试听/i.test(text)) return `${label}：会员或版权受限`;
+  if (/聚合取链失败|所有可用源均未取得播放链接/.test(text)) return `${label}：没有返回可用链接`;
+  if (/没有返回播放地址|没有播放地址|未返回播放地址/.test(text)) return `${label}：没有返回可用地址`;
+  if (/超时|timeout|network|failed to fetch|fetch failed/i.test(text)) return `${label}：网络请求失败`;
+  if (/没有搜索结果|没有匹配/.test(text)) return `${label}：${text.slice(0, 60)}`;
+  return `${label}：${text.slice(0, 70)}${text.length > 70 ? '…' : ''}`;
+}
+
+function summarizeErrorText(raw) {
+  const text = String(raw || '').replace(/\r/g, '').trim();
+  const same = text.match(/same-song check rejected all (\d+) candidates/i);
+  if (same) return `没有找到同名同版本的原曲：${same[1]} 个候选都是翻唱、Remix 或改编，已跳过该音源。`;
+  const first = text.split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
+  if (first.length > 160) return first.slice(0, 160).replace(/[；;，,]\s*$/, '') + '…';
+  if (text.length > 180) return text.slice(0, 180).replace(/[；;，,]\s*$/, '') + '…';
+  return text;
+}
+
+function openErrorLog(text, title = '音源错误') {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card error-log-card';
+  card.innerHTML = `
+    <h3>${title}</h3>
+    <p>完整诊断已保留。可以复制后反馈，不需要把长日志直接弹在主界面上。</p>
+    <pre class="error-log"></pre>
+    <div class="modal-actions">
+      <button class="btn" data-copy-error>复制详情</button>
+      <button class="btn primary" data-close>知道了</button>
+    </div>`;
+  card.querySelector('.error-log').textContent = String(text || '');
+  const close = () => {
+    $('modal').hidden = true;
+    $('modal').onclick = null;
+    card.className = 'modal-card';
+  };
+  card.querySelector('[data-close]').onclick = close;
+  card.querySelector('[data-copy-error]').onclick = () => copyText(text, '错误详情已复制');
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+}
+
+function toast(msg, isError = false, ms = 2200, detail = '') {
   const el = $('toast');
-  el.textContent = msg;
+  const raw = String(msg ?? '');
+  const brief = summarizeErrorText(raw);
+  const extra = String(detail || '');
+  const long = raw.length > 180 || raw.split('\n').length > 3 || (isError && !!extra);
+  el.replaceChildren();
+  const text = document.createElement('span');
+  text.className = 'toast-text';
+  text.textContent = brief;
+  el.append(text);
+  if (long && isError) {
+    const detailBtn = document.createElement('button');
+    detailBtn.type = 'button';
+    detailBtn.className = 'toast-detail';
+    detailBtn.textContent = '详情';
+    detailBtn.onclick = ev => { ev.stopPropagation(); openErrorLog(extra || raw); };
+    el.append(detailBtn);
+    console.warn('[琉璃音乐] 音源错误详情：', extra || raw);
+  }
   el.classList.toggle('error', !!isError);
+  el.classList.toggle('long', long);
   el.classList.add('show');
   clearTimeout(toastTimer);
   if (ms > 0) toastTimer = setTimeout(() => el.classList.remove('show'), ms);
@@ -2180,7 +2243,7 @@ async function queueDownloads(list, opts = {}) {
 async function downloadOnline(t) {
   if (t?.needsResolve) {
     try { await hydrateMusicFreeTrack(t); }
-    catch (e) { toast(e.message || '拿不到下载地址', true, 4200); return null; }
+    catch (e) { toast(e.message || '拿不到下载地址', true, 5200, e.detail || ''); return null; }
   }
   return queueDownload(t, { open: true });
 }
@@ -3478,16 +3541,27 @@ async function hydrateMusicFreeTrack(t) {
   }
 
   let lastError = '';
+  const failures = [];
+  const rawFailures = [];
   for (const { src, direct } of candidates) {
+    const label = src.pluginName || src.name || '音源';
     let attempt = t;
     if (!direct) {
       try {
         const rows = await src.search([t.title, t.artist].filter(Boolean).join(' '));
-        if (!Array.isArray(rows) || !rows.length) continue;
+        if (!Array.isArray(rows) || !rows.length) {
+          failures.push(`${label}：没有搜索结果`);
+          rawFailures.push(`[${label}] 没有搜索结果`);
+          continue;
+        }
         const hit = rows.find(r => norm(r.title) === wantTitle && (!wantArtist || norm(r.artist).includes(wantArtist)))
           || rows.find(r => norm(r.title) === wantTitle)
           || rows.find(r => wantTitle && norm(r.title).includes(wantTitle));
-        if (!hit) continue;
+        if (!hit) {
+          failures.push(`${label}：没有匹配「${t.title}」`);
+          rawFailures.push(`[${label}] 没有匹配「${t.title}」`);
+          continue;
+        }
         attempt = {
           ...t,
           sourceId: hit.sourceId || '',
@@ -3498,6 +3572,9 @@ async function hydrateMusicFreeTrack(t) {
         };
       } catch (e) {
         lastError = e.message || String(e);
+        failures.push(sourceIssue(lastError, label));
+        rawFailures.push(`[${label}] ${lastError}`);
+        console.warn(`[琉璃音乐] ${label} 搜索失败：`, e);
         continue;
       }
     }
@@ -3520,9 +3597,19 @@ async function hydrateMusicFreeTrack(t) {
       return t;
     } catch (e) {
       lastError = e.message || String(e);
+      failures.push(sourceIssue(lastError, label));
+      rawFailures.push(`[${label}] ${lastError}`);
+      console.warn(`[琉璃音乐] ${label} 取源失败：`, e);
     }
   }
-  throw new Error(lastError || '所有已安装音源都没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
+  const useful = failures.filter(x => /同名同版本|会员或版权|没有返回可用地址|没有返回可用链接/.test(x));
+  const rest = failures.filter(x => !useful.includes(x));
+  const picked = [...useful, ...rest];
+  const brief = picked.slice(0, 3).join('；');
+  const more = picked.length > 3 ? `；另有 ${picked.length - 3} 个音源失败` : '';
+  const err = new Error(`没有找到可播放的同版本音源。${brief}${more}`);
+  err.detail = rawFailures.join('\n\n');
+  throw err;
 }
 
 function activatePlugin(def) {
@@ -4485,7 +4572,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   if (!t) return;
   if (t.needsResolve) {
     try { await hydrateMusicFreeTrack(t); }
-    catch (e) { toast(e.message || '这个音源暂时无法播放', true, 4200); return; }
+    catch (e) { toast(e.message || '这个音源暂时无法播放', true, 5200, e.detail || ''); return; }
   }
   if (!t.file && !t.url) { toast('这个条目的文件引用已失效，请重新导入', true); return; }
   rememberPosition();
@@ -9145,7 +9232,7 @@ async function boot() {
     openServerModal, serverPing, registerAllServers,
     openListeningReport, statTick, statFlush, downloadReportCard,
     dailyMix, homeContinue, homeNewTracks, homeArtists, playHomeMix, playHomeContinue,
-    streamAudio, audio,
+    streamAudio, audio, toast, openErrorLog,
     probeRemote: url => {
       const t = {
         id: 'probe:' + Date.now(), remote: true, title: '远程流测试', artist: 'probe',
