@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.17.0';
+const APP_VERSION = '0.18.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -163,6 +163,19 @@ let palette = [265, 78, 66];
 let specGrad = null, specGradKey = '';
 let pendingSeek = 0;
 const viewScroll = new Map();
+let viewShiftTimer = 0;
+let lastProgCur = '';
+let lastProgDur = '';
+let progRowId = '';
+let progRowEl = null;
+function cssId(v) {
+  return window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, '\\$&');
+}
+function setDrawer(open) {
+  document.body.classList.toggle('drawer-open', !!open);
+  const btn = $('btnMenu');
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
 let vlist = null, vlistFrame = 0;
 const VLIST_LIMIT = 200;
 let toastTimer = null;
@@ -1866,12 +1879,15 @@ function renderOverlayMeta() {
 }
 
 function markPlaying() {
-  const rows = document.querySelectorAll('.row[data-id]');
-  rows.forEach(r => r.classList.toggle('playing', r.dataset.id === state.currentId));
-  const onlineRows = document.querySelectorAll('.online-row[data-oid]');
-  onlineRows.forEach(r => r.classList.toggle('playing', r.dataset.oid === state.currentId));
-  const homeCards = document.querySelectorAll('.home-track-card[data-home-id]');
-  homeCards.forEach(c => c.classList.toggle('current', c.dataset.homeId === state.currentId));
+  // 只改“上一首 / 当前这首”对应的节点，避免每次播放状态变化都扫描整页曲目。
+  document.querySelectorAll('.row.playing, .online-row.playing, .home-track-card.current').forEach(el => {
+    el.classList.remove('playing', 'current');
+  });
+  const id = state.currentId;
+  if (!id) return;
+  const safe = cssId(id);
+  document.querySelectorAll(`.row[data-id="${safe}"], .online-row[data-oid="${safe}"]`).forEach(el => el.classList.add('playing'));
+  document.querySelectorAll(`.home-track-card[data-home-id="${safe}"]`).forEach(el => el.classList.add('current'));
 }
 
 function renderAll() {
@@ -4613,6 +4629,8 @@ function autoScroll(line) {
 }
 
 function updateLyric(t) {
+  // 歌词 DOM 只存在于全屏歌词层；没打开时不必每帧计算和刷新。
+  if (!state.overlay) return;
   if (!state.lyrics.length || !state.lyricEls.length) return;
   const off = lrcOffsetSec();
   const ct = t - off;
@@ -4819,17 +4837,23 @@ function updateProgress() {
     t = state.abA;
   }
   const p = d > 0 ? clamp(t / d, 0, 1) : 0;
-  $('nbFill').style.width = (p * 100) + '%';
-  $('nbKnob').style.left = (p * 100) + '%';
-  $('ovFill').style.width = (p * 100) + '%';
-  $('ovKnob').style.left = (p * 100) + '%';
-  $('mpFill').style.width = (p * 100) + '%';
+  const pct = (p * 100) + '%';
+  $('nbFill').style.width = pct;
+  $('nbKnob').style.left = pct;
+  $('mpFill').style.width = pct;
+  if (state.overlay) {
+    $('ovFill').style.width = pct;
+    $('ovKnob').style.left = pct;
+  }
   const c = fmtTime(t), e = fmtTime(d);
-  $('nbCur').textContent = c; $('nbDur').textContent = e;
-  const prow = document.querySelector(`.row[data-id="${state.currentId}"] .row-prog i`);
-  if (prow) prow.style.width = (p * 100).toFixed(1) + '%';
-  $('ovCur').textContent = c; $('ovDur').textContent = e;
-  $('mpTime').textContent = `${c} / ${e}`;
+  if (c !== lastProgCur) { $('nbCur').textContent = c; $('mpTime').textContent = `${c} / ${e}`; lastProgCur = c; }
+  if (e !== lastProgDur) { $('nbDur').textContent = e; $('mpTime').textContent = `${c} / ${e}`; lastProgDur = e; }
+  if (state.overlay) { $('ovCur').textContent = c; $('ovDur').textContent = e; }
+  if (state.currentId !== progRowId || !progRowEl || !progRowEl.isConnected) {
+    progRowId = state.currentId;
+    progRowEl = state.currentId ? document.querySelector(`.row[data-id="${cssId(state.currentId)}"] .row-prog i`) : null;
+  }
+  if (progRowEl) progRowEl.style.width = (p * 100).toFixed(1) + '%';
   updateLyric(t);
 }
 
@@ -8784,7 +8808,16 @@ function setView(type, id = null) {
   $('search').value = '';
   $('search').classList.remove('has-value');
   document.body.classList.remove('drawer-open');
+  const menuBtn = $('btnMenu');
+  if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false');
   renderAll();
+  if (main) {
+    main.classList.remove('view-shift');
+    void main.offsetHeight;
+    main.classList.add('view-shift');
+    clearTimeout(viewShiftTimer);
+    viewShiftTimer = setTimeout(() => main.classList.remove('view-shift'), 280);
+  }
   requestAnimationFrame(() => {
     if (!main) return;
     const smooth = main.style.scrollBehavior;
@@ -8842,14 +8875,36 @@ async function handleHeroClick(e) {
 }
 
 function bindEvents() {
+  // 弹窗打开时把焦点收进弹窗，关闭时还给触发按钮，键盘操作不再“丢位置”。
+  const modalEl = $('modal');
+  const modalCard = $('modalCard');
+  let modalWasOpen = false;
+  let modalOpener = null;
+  new MutationObserver(() => {
+    const open = !modalEl.hidden;
+    if (open && !modalWasOpen) {
+      modalWasOpen = true;
+      modalOpener = document.activeElement;
+      requestAnimationFrame(() => {
+        if (modalEl.hidden) return;
+        if (!modalCard.contains(document.activeElement)) modalCard.focus({ preventScroll: true });
+      });
+    } else if (!open && modalWasOpen) {
+      modalWasOpen = false;
+      const back = modalOpener;
+      modalOpener = null;
+      if (back && back.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
+    }
+  }).observe(modalEl, { attributes: true, attributeFilter: ['hidden'] });
+
   // 导航
   document.querySelectorAll('[data-view]').forEach(b => {
     b.addEventListener('click', () => setView(b.dataset.view));
   });
-  $('btnMenu').onclick = () => document.body.classList.toggle('drawer-open');
+  $('btnMenu').onclick = () => setDrawer(!document.body.classList.contains('drawer-open'));
   document.addEventListener('pointerdown', e => {
     if (!document.body.classList.contains('drawer-open')) return;
-    if (!e.target.closest('#sidebar') && !e.target.closest('#btnMenu')) document.body.classList.remove('drawer-open');
+    if (!e.target.closest('#sidebar') && !e.target.closest('#btnMenu')) setDrawer(false);
   });
 
   // 搜索 / 排序 / 主题
@@ -9251,6 +9306,7 @@ function bindEvents() {
     $('overlay').classList.add('open');
     $('overlay').setAttribute('aria-hidden', 'false');
     updateProgress();
+    kickLoop();
     setTimeout(() => { if (state.lyricIndex >= 0 && state.lyricEls[state.lyricIndex]) autoScroll(state.lyricEls[state.lyricIndex]); }, 120);
   };
   const closeOverlay = () => {
@@ -9266,6 +9322,7 @@ function bindEvents() {
     $('overlay').classList.toggle('stage-mode', state.stage);
     $('btnStage').setAttribute('aria-pressed', state.stage ? 'true' : 'false');
     if (state.stage) drawStage(); else drawSpectrum();
+    if (state.overlay) kickLoop();
   };
   $('btnStage').onclick = () => setStage(!state.stage);
   $('stageExit').onclick = () => setStage(false);
@@ -9339,6 +9396,7 @@ function bindEvents() {
     schedulePresence(0);
     if (!remoteMode) startGaplessWatch();
     statOnPlay();
+    kickLoop();
   };
   const onPause = el => {
     if (el !== player()) return;
@@ -9445,11 +9503,20 @@ function bindEvents() {
         { const t = currentTrack(); if (t) toggleFav(t); } break;
       case 'l': case 'L':
         state.overlay ? closeOverlay() : openOverlay(); break;
-      case 'Escape':
-        if (state.overlay) closeOverlay();
+      case 'Escape': {
+        const modal = $('modal');
+        if (modal && !modal.hidden) {
+          const card = $('modalCard');
+          const closeBtn = card.querySelector('[data-close],[data-report-close]');
+          if (closeBtn) closeBtn.click();
+          else { modal.hidden = true; card.className = 'modal-card'; }
+          break;
+        }
+        if (state.overlay) { closeOverlay(); break; }
         closeEq();
-        document.body.classList.remove('drawer-open');
+        setDrawer(false);
         break;
+      }
     }
   });
 
@@ -9675,14 +9742,25 @@ function renderAppearanceModal(card = $('modalCard')) {
 
 /* ---------------- 循环 ---------------- */
 let loopLast = 0;
+let progressLast = 0;
+let loopRaf = 0;
+function kickLoop() {
+  if (loopRaf) return;
+  loopRaf = requestAnimationFrame(loop);
+}
 function loop(ts = 0) {
-  if (state.playing) updateProgress();
+  // 进度条 30fps 已经足够顺滑，避免 60fps 反复写 DOM 和算歌词。
+  if (state.playing && ts - progressLast >= 33) {
+    progressLast = ts;
+    updateProgress();
+  }
   // 频谱只在歌词页可见时画，切到 30fps，省电也省 CPU
   if (state.overlay && ts - loopLast >= 33) {
     loopLast = ts;
     if (state.stage) drawStage(); else drawSpectrum();
   }
-  requestAnimationFrame(loop);
+  // 暂停且不在歌词页时完全停掉 rAF，不再空转。
+  loopRaf = (state.playing || state.overlay) ? requestAnimationFrame(loop) : 0;
 }
 
 /* ---------------- 启动 ---------------- */
@@ -9851,7 +9929,7 @@ async function boot() {
   publishApiState();
   setInterval(publishApiState, 1000);
   refreshAiBadge();
-  requestAnimationFrame(loop);
+  kickLoop();
 
   // PWA：缓存外壳，断网也能打开；网络优先，不会拿到旧代码
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {

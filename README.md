@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.17.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.17.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.17.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.17.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.18.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -236,6 +236,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.18.0 更新：全局手感、重绘治理与可访问性
+
+这一版不加新的曲库入口，专注把已有功能做得更顺、更轻、更适合键盘和长时间使用。
+
+- **播放高亮不再扫全页**：切歌 / 暂停时只清理上一首的播放态，再定位当前曲目节点，曲库很大时也不会每次遍历成百上千行。
+- **进度 UI 降频**：进度条与歌词仍保持顺滑，但 DOM 写入收到约 30fps；秒数文本只在变化时更新，歌词页收起后不再逐帧计算隐藏歌词。
+- **空闲动画停转**：暂停且歌词页关闭时，`requestAnimationFrame` 完全停止；重新播放或打开歌词 / 舞台时才恢复，不再后台空转。
+- **视图与弹窗手感**：切换视图加入短促淡入上浮；弹窗有出现动画，超高内容可滚动，打开时锁住主列表滚动，Esc 可直接关闭。
+- **键盘焦点闭环**：弹窗打开时焦点自动进入，关闭后回到原来的按钮；全局补齐 `:focus-visible` 焦点环，搜索框、Toast、弹窗与移动端菜单补上语义标记。
+- **长列表更省**：浏览卡片与专辑墙启用 `content-visibility`，滚出屏幕的卡片跳过布局和绘制；移动端侧栏给底部安全区留位。
 
 ## 0.17.0 更新：无缝播放、Last.fm / ListenBrainz 与 Discord Presence
 
@@ -703,6 +714,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.16.0：封面内存治理、在线结果裁剪、轻量模式、3D 封面流与 10 段均衡器
 - [x] 0.16.1：音源长日志收进详情弹窗，换源失败按原因分类显示
 - [x] 0.17.0：本地双 deck 无缝播放、Last.fm / ListenBrainz 记录、Discord Presence
+- [x] 0.18.0：播放高亮与进度重绘治理、空闲动画停转、弹窗焦点闭环与视图过渡
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

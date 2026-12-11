@@ -151,10 +151,10 @@
 
   <div class="stage">
     <header class="topbar">
-      <button class="icon-btn only-mobile" id="btnMenu" aria-label="菜单"><svg class="ic"><use href="#i-menu"/></svg></button>
+      <button class="icon-btn only-mobile" id="btnMenu" aria-label="菜单" aria-controls="sidebar" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
       <div class="search">
         <svg class="ic"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="搜索歌曲、歌手、专辑" autocomplete="off" spellcheck="false">
+        <input id="search" type="search" placeholder="搜索歌曲、歌手、专辑" aria-label="搜索歌曲、歌手、专辑" autocomplete="off" spellcheck="false">
         <button class="clear-btn" id="clearSearch" aria-label="清空"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
       <div class="topbar-right">
@@ -167,10 +167,10 @@
             <option value="played">按播放次数</option>
           </select>
         </label>
-        <button class="icon-btn only-mobile" id="btnExportM3U" title="导出 M3U"><svg class="ic"><use href="#i-export"/></svg></button>
-        <button class="icon-btn" id="btnCheckUpdate" title="检查更新"><svg class="ic"><use href="#i-refresh"/></svg></button>
-        <button class="icon-btn" id="btnAppearance" title="外观主题"><svg class="ic"><use href="#i-palette"/></svg></button>
-        <button class="icon-btn" id="btnTheme" title="切换主题">
+        <button class="icon-btn only-mobile" id="btnExportM3U" title="导出 M3U" aria-label="导出 M3U"><svg class="ic"><use href="#i-export"/></svg></button>
+        <button class="icon-btn" id="btnCheckUpdate" title="检查更新" aria-label="检查更新"><svg class="ic"><use href="#i-refresh"/></svg></button>
+        <button class="icon-btn" id="btnAppearance" title="外观主题" aria-label="外观主题"><svg class="ic"><use href="#i-palette"/></svg></button>
+        <button class="icon-btn" id="btnTheme" title="切换主题" aria-label="切换主题">
           <svg class="ic" id="themeIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2 17.2 6.8M6.8 17.2 5.2 18.8"/></svg>
         </button>
       </div>
@@ -313,12 +313,12 @@
 
 <div class="drop-hint" id="dropHint"><div class="drop-card"><svg class="ic"><use href="#i-import"/></svg><strong>松手即导入</strong><span>音频、文件夹或 M3U 歌单</span></div></div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <div class="ctx-menu" id="ctxMenu" hidden></div>
 
 <div class="modal" id="modal" hidden>
-  <div class="modal-card" id="modalCard"></div>
+  <div class="modal-card" id="modalCard" role="dialog" aria-modal="true" tabindex="-1"></div>
 </div>
 
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
