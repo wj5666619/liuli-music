@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.18.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.18.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -236,6 +236,16 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.18.1 更新：多源换源更稳，播放失败会自动再换
+
+这一版修的是「网易云没有返回链接、QQ / 酷狗网络失败后就整首放不了」的换源链路，目标是让队列里的歌尽量自己找到能播的源，而不是弹一条很长的失败提示。
+
+- **原生源与备用源同时开跑**：不再先等原生音源失败才去搜别的平台；原生源慢或超时时，其它平台已经并行搜索，命中后立即取链。
+- **15 个音源全部参与，而不是只试前 8 个**：并发限制 5 路，按「标题完全相同 + 歌手 / 时长匹配」打分，先取最可信的候选；有声书平台在有音乐源时不会混进来抢同名曲目。
+- **网络错误自动重试一次**：搜索、取链命中 `超时 / network / 503 / 429` 等临时错误时，会短暂等待后重试；仍然失败才换下一个源。
+- **播放中 403 / 链接失效自动换源**：远程音频解码失败时，自动排除刚才失败的原生源，重新解析最多 2 次；成功后提示「已自动换到其它音源」，不用手动再点播放。
+- **标题不再做模糊包含匹配**：只接受去掉标点、空格后完全同名的结果，避免「古」这类短标题被《古风》等无关歌顶替；短标题还要求歌手或时长能对上。
 
 ## 0.18.0 更新：全局手感、重绘治理与可访问性
 
@@ -715,6 +725,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.16.1：音源长日志收进详情弹窗，换源失败按原因分类显示
 - [x] 0.17.0：本地双 deck 无缝播放、Last.fm / ListenBrainz 记录、Discord Presence
 - [x] 0.18.0：播放高亮与进度重绘治理、空闲动画停转、弹窗焦点闭环与视图过渡
+- [x] 0.18.1：多源并行换源、网络错误重试、播放失败自动换源与严格同名匹配
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

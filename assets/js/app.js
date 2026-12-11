@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.18.0';
+const APP_VERSION = '0.18.1';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -245,6 +245,7 @@ async function copyText(text, okMsg = '已复制') {
   catch (e) { toast('复制失败，请手动选择内容', true); }
 }
 const trackById = id => state.tracks.find(t => t.id === id) || onlineMap.get(id) || null;
+let lastLoadedTrack = null;
 function currentTrack() {
   return trackById(state.currentId);
 }
@@ -3851,94 +3852,278 @@ function musicFreeSource(def, plugin) {
   };
 }
 
-async function hydrateMusicFreeTrack(t) {
+async function mapLimit(items, limit, worker) {
+  const out = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (true) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await worker(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+const MF_SEARCH_TIMEOUT = 15000;
+const MF_RESOLVE_TIMEOUT = 22000;
+
+function mfRetryableError(e) {
+  return /超时|timeout|network|failed to fetch|fetch failed|连不上|连接|socket|ECONN|ENOTFOUND|ETIMEDOUT|503|502|429/i.test(String(e?.message || e || ''));
+}
+
+async function mfRetryOnce(fn, label) {
+  try { return await fn(); }
+  catch (e) {
+    if (!mfRetryableError(e)) throw e;
+    await new Promise(r => setTimeout(r, 700));
+    try { return await fn(); }
+    catch (e2) {
+      if (e2 && !e2.message.includes(label)) e2.message = `${label}：${e2.message || e2}`;
+      throw e2;
+    }
+  }
+}
+
+async function hydrateMusicFreeTrack(t, opts = {}) {
   if (!t || !t.needsResolve) return t;
-  const norm = s => String(s || '').toLowerCase().replace(/[\s\-_·・()（）[\]【】]/g, '');
-  const wantTitle = norm(t.title);
-  const wantArtist = norm(String(t.artist || '').split('/')[0]);
+  const strip = s => String(s || '').toLowerCase()
+    .replace(/[（(【\[][^）)】\]]*[）)】\]]/g, ' ')
+    .replace(/[\s\-_·•・,，.。:：/\\()（）[\]【】《》<>「」『』'"!！?？+&]/g, '');
+  const norm = strip;
+  const wantTitle = strip(t.title);
+  const artistParts = String(t.artist || '').toLowerCase()
+    .split(/[\s,，、/&;；|]+/)
+    .map(x => strip(x))
+    .filter(x => x.length >= 2 && !/^(feat|ft|various|群星|未知)$/.test(x));
   const sources = activeSources();
   if (!sources.length) throw new Error('还没有可用的音源。请到「在线音源」安装国内平台插件，或导入本地音频。');
 
-  const own = sourceForTrack(t);
-  const candidates = [];
-  if (own) candidates.push({ src: own, direct: true });
-  for (const src of sources) {
-    if (src === own || typeof src.search !== 'function') continue;
-    candidates.push({ src, direct: false });
-    if (candidates.length >= 8) break;
-  }
-
-  let lastError = '';
+  const skipId = String(opts.excludeSourceId || '');
   const failures = [];
   const rawFailures = [];
-  for (const { src, direct } of candidates) {
+  const seenFailures = new Set();
+  const addFailure = (label, brief, raw) => {
+    if (seenFailures.has(label + brief)) return;
+    seenFailures.add(label + brief);
+    failures.push(`${label}：${brief}`);
+    rawFailures.push(`[${label}] ${raw || brief}`);
+  };
+
+  const scoreHit = hit => {
+    if (!hit || !wantTitle) return -1;
+    const got = strip(hit.title);
+    if (!got) return -1;
+    if (got !== wantTitle) return -1;
+    let score = 100;
+    const candArtist = strip(hit.artist);
+    const matched = artistParts.filter(a => candArtist.includes(a));
+    if (matched.length) score += 20 + Math.min(10, matched.length * 5);
+    else if (wantTitle.length <= 2 && artistParts.length) return -1;
+    const a = Number(t.duration || 0);
+    const b = Number(hit.duration || 0);
+    if (a > 0 && b > 0) {
+      const diff = Math.abs(a - b);
+      score += Math.max(0, 15 - Math.floor(diff / 10));
+      if (diff > 45) score -= 20;
+    }
+    return score;
+  };
+
+  const searchSource = async (src, query) => {
     const label = src.pluginName || src.name || '音源';
-    let attempt = t;
-    if (!direct) {
+    if (typeof src.search !== 'function') throw new Error('这个音源不支持搜索');
+    const rows = await mfRetryOnce(
+      () => withTimeout(Promise.resolve().then(() => src.search.call(src, query)), MF_SEARCH_TIMEOUT, `${label}搜索超时`),
+      `${label}搜索`
+    );
+    return Array.isArray(rows) ? rows : [];
+  };
+
+  const resolveSource = async (src, attempt) => {
+    const label = src.pluginName || src.name || '音源';
+    if (typeof src.resolve !== 'function') throw new Error('这个音源不支持取播放地址');
+    return mfRetryOnce(
+      () => withTimeout(Promise.resolve().then(() => src.resolve.call(src, attempt)), MF_RESOLVE_TIMEOUT, `${label}取源超时`),
+      `${label}取源`
+    );
+  };
+
+  const applySuccess = (attempt, r) => {
+    if (attempt !== t) {
+      t.sourceId = attempt.sourceId;
+      t.sourceName = attempt.sourceName;
+      t.platform = attempt.platform;
+      t.mfItem = attempt.mfItem;
+    }
+    t.url = r.url;
+    t.needsResolve = false;
+    if (r.lrc && !t.lrc) t.lrc = r.lrc;
+    if (r.transLrc && !t.transLrc) t.transLrc = r.transLrc;
+    if (r.transSource && !t.transSource) t.transSource = r.transSource;
+    if (r.format) t.format = r.format;
+    if (r.quality) t.quality = r.quality;
+    if (attempt.sourceName) t.sourceName = attempt.sourceName;
+    return t;
+  };
+
+  const own = sourceForTrack(t);
+  const direct = (async () => {
+    if (!own || own.sourceId === skipId) return null;
+    const label = own.pluginName || own.name || '音源';
+    try {
+      const r = await resolveSource(own, t);
+      if (!r?.url) throw new Error('音源没有返回播放地址');
+      return { attempt: t, r };
+    } catch (e) {
+      const raw = e.message || String(e);
+      addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
+      console.warn(`[琉璃音乐] ${label} 取源失败：`, e);
+      return null;
+    }
+  })();
+
+  const sourceLabel = src => `${src.platform || ''} ${src.pluginName || ''} ${src.name || ''}`;
+  const isAudioBookSource = src => /ximalaya|qingting|lizhi|fanqie|missevan|喜马拉雅|蜻蜓|荔枝|番茄|猫耳/i.test(sourceLabel(src));
+  const baseCandidates = sources.filter(src => src !== own && src.sourceId !== skipId && typeof src.search === 'function');
+  const musicCandidates = baseCandidates.filter(src => !isAudioBookSource(src));
+  const searchSources = musicCandidates.length ? musicCandidates : baseCandidates;
+  const hitQueue = [];
+  let wakeResolver = null;
+  let searchesDone = false;
+  let stopped = false;
+  const queueHit = item => {
+    if (stopped) return;
+    hitQueue.push(item);
+    hitQueue.sort((a, b) => b.score - a.score);
+    const wake = wakeResolver;
+    wakeResolver = null;
+    if (wake) wake();
+  };
+
+  const searchAll = (async () => {
+    await mapLimit(searchSources, 5, async src => {
+      if (stopped) return null;
+      const label = src.pluginName || src.name || '音源';
       try {
-        const rows = await src.search([t.title, t.artist].filter(Boolean).join(' '));
-        if (!Array.isArray(rows) || !rows.length) {
-          failures.push(`${label}：没有搜索结果`);
-          rawFailures.push(`[${label}] 没有搜索结果`);
-          continue;
+        let rows = await searchSource(src, [t.title, t.artist].filter(Boolean).join(' '));
+        if (!rows.length) rows = await searchSource(src, t.title);
+        if (stopped) return null;
+        if (!rows.length) {
+          addFailure(label, '没有搜索结果', '没有搜索结果');
+          return null;
         }
-        const hit = rows.find(r => norm(r.title) === wantTitle && (!wantArtist || norm(r.artist).includes(wantArtist)))
-          || rows.find(r => norm(r.title) === wantTitle)
-          || rows.find(r => wantTitle && norm(r.title).includes(wantTitle));
-        if (!hit) {
-          failures.push(`${label}：没有匹配「${t.title}」`);
-          rawFailures.push(`[${label}] 没有匹配「${t.title}」`);
-          continue;
+        const scored = rows.map(hit => ({ src, hit, score: scoreHit(hit) }))
+          .filter(x => x.score >= 35)
+          .sort((a, b) => b.score - a.score);
+        if (!scored.length) {
+          addFailure(label, `没有匹配「${t.title}」`, `没有匹配「${t.title}」`);
+          return null;
         }
-        attempt = {
-          ...t,
-          sourceId: hit.sourceId || '',
-          sourceName: hit.sourceName || src.name || '',
-          platform: hit.platform || src.platform || '',
-          mfItem: hit.mfItem || t.mfItem,
-          url: hit.url || ''
-        };
+        queueHit(scored[0]);
+        return scored[0];
       } catch (e) {
-        lastError = e.message || String(e);
-        failures.push(sourceIssue(lastError, label));
-        rawFailures.push(`[${label}] ${lastError}`);
+        if (stopped) return null;
+        const raw = e.message || String(e);
+        addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
         console.warn(`[琉璃音乐] ${label} 搜索失败：`, e);
+        return null;
+      }
+    });
+    searchesDone = true;
+    const wake = wakeResolver;
+    wakeResolver = null;
+    if (wake) wake();
+  })().catch(() => {});
+
+  const runner = (async () => {
+    while (!stopped) {
+      if (!hitQueue.length) {
+        if (searchesDone) return null;
+        await new Promise(resolve => { wakeResolver = resolve; });
         continue;
       }
-    }
-    try {
-      const r = await src.resolve(attempt);
-      if (!r?.url) throw new Error('音源没有返回播放地址');
-      if (attempt !== t) {
-        t.sourceId = attempt.sourceId;
-        t.sourceName = attempt.sourceName;
-        t.platform = attempt.platform;
-        t.mfItem = attempt.mfItem;
+      const item = hitQueue.shift();
+      const { src, hit } = item;
+      const label = src.pluginName || src.name || '音源';
+      const attempt = {
+        ...t,
+        sourceId: hit.sourceId || '',
+        sourceName: hit.sourceName || src.name || '',
+        platform: hit.platform || src.platform || '',
+        mfItem: hit.mfItem || t.mfItem,
+        url: hit.url || ''
+      };
+      try {
+        const r = await resolveSource(src, attempt);
+        if (!r?.url) throw new Error('音源没有返回播放地址');
+        stopped = true;
+        return { attempt, r };
+      } catch (e) {
+        const raw = e.message || String(e);
+        addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
+        console.warn(`[琉璃音乐] ${label} 取源失败：`, e);
       }
-      t.url = r.url;
-      t.needsResolve = false;
-      if (r.lrc && !t.lrc) t.lrc = r.lrc;
-      if (r.transLrc && !t.transLrc) t.transLrc = r.transLrc;
-      if (r.format) t.format = r.format;
-      if (r.quality) t.quality = r.quality;
-      if (attempt !== t && attempt.sourceName) t.sourceName = attempt.sourceName;
-      return t;
-    } catch (e) {
-      lastError = e.message || String(e);
-      failures.push(sourceIssue(lastError, label));
-      rawFailures.push(`[${label}] ${lastError}`);
-      console.warn(`[琉璃音乐] ${label} 取源失败：`, e);
     }
+    return null;
+  })();
+
+  const first = await Promise.race([direct, runner]);
+  if (first?.r) {
+    stopped = true;
+    return applySuccess(first.attempt, first.r);
   }
-  const useful = failures.filter(x => /同名同版本|会员或版权|没有返回可用地址|没有返回可用链接/.test(x));
+  const winner = await runner;
+  if (winner) return applySuccess(winner.attempt, winner.r);
+  const directLate = await direct;
+  if (directLate?.r) return applySuccess(directLate.attempt, directLate.r);
+  await searchAll;
+
+  const useful = failures.filter(x => /同名同版本|会员或版权|没有返回可用地址|没有返回可用链接|没有同名同版本原曲/.test(x));
   const rest = failures.filter(x => !useful.includes(x));
   const picked = [...useful, ...rest];
   const brief = picked.slice(0, 3).join('；');
-  const more = picked.length > 3 ? `；另有 ${picked.length - 3} 个音源失败` : '';
+  const notSearched = sources.filter(src => typeof src.search !== 'function' && src !== own).length;
+  const more = picked.length > 3 ? `；另有 ${picked.length - 3} 个音源失败` : (notSearched ? `；另有 ${notSearched} 个音源不支持搜索` : '');
   const err = new Error(`没有找到可播放的同版本音源。${brief}${more}`);
   err.detail = rawFailures.join('\n\n');
   throw err;
 }
+
+const remoteRetryState = { id: '', count: 0 };
+async function retryRemoteTrack(t) {
+  if (!t || t.file || t._retrying) return;
+  t._retrying = true;
+  const oldUrl = t.url;
+  const oldSourceId = t.sourceId;
+  t.needsResolve = true;
+  t.url = '';
+  try {
+    await hydrateMusicFreeTrack(t, { excludeSourceId: oldSourceId });
+    await loadTrack(t, true, true);
+    toast(`「${t.title}」已自动换到其它音源`, false, 2600);
+  } catch (e) {
+    t.url = oldUrl;
+    t.needsResolve = false;
+    state.playing = false;
+    setPlayIcons();
+    toast(`自动换源失败：${e.message || '没有可用音源'}`, true, 5200, e.detail || '');
+  } finally {
+    t._retrying = false;
+  }
+}
+streamAudio.addEventListener('error', () => {
+  const t = trackById(state.currentId) || (lastLoadedTrack && lastLoadedTrack.id === state.currentId ? lastLoadedTrack : null);
+  if (!t || t.file || !t.url) return;
+  if (remoteRetryState.id !== t.id) {
+    remoteRetryState.id = t.id;
+    remoteRetryState.count = 0;
+  }
+  if (remoteRetryState.count >= 2) return;
+  remoteRetryState.count += 1;
+  retryRemoteTrack(t);
+});
 
 function activatePlugin(def) {
   let list;
@@ -5119,6 +5304,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   el.volume = state.crossfade && autoplay ? 0 : targetVolume;
 
   state.currentId = t.id;
+  lastLoadedTrack = t;
   resetAB();
   pendingSeek = 0;
   if (!isRemote && t.file) {
