@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.14.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.14.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.3)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.14.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.14.3)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -228,6 +228,18 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.14.3 更新：安装包体积优化
+
+这一版不改功能，只做包体与启动优化：
+
+- **只带三套 Electron 语言包**：保留 `zh-CN` / `zh-TW` / `en-US`，删除 50 套未使用语言，`locales` 从 40.3 MB 降到 1.4 MB。
+- **安装包最大压缩**：NSIS / portable 使用 `compression: maximum`。
+- **移除未引用资源**：`assets/icon-app.png`（1536×1536，2.8 MB）没有被界面、清单或 Service Worker 引用，不再打进安装包。
+- **结果**：Windows 安装包 92.8 → 78.9 MB（约 -15%），便携版 85.2 → 72.3 MB（约 -15%）；`app.asar` 5.46 → 2.47 MB（约 -55%）。
+- **启动回归**：打包版冷启动页面加载约 0.33 秒，15 个音源插件、曲库和歌词功能正常。
+
+代价是 Electron 自带菜单只保留中文简体、中文繁体和英文；其他系统语言会回退到英文。应用内界面仍完整支持中文。
 
 ## 0.13.0 更新：华语热歌榜替换内置器乐
 
@@ -593,6 +605,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.14.0：清空示例 / 电台音源，自动安装 15 个国内平台插件，热歌榜跨平台换源
 - [x] 0.14.1：纯文字桌面歌词，只保留歌词文字，透明度默认 100%，悬停才显示控制
 - [x] 0.14.2：QQ / 酷狗账号面板与个人歌单、歌词翻译（双语 LRC / 网易云自动翻译）
+- [x] 0.14.3：安装包体积优化（三套语言包、最大压缩、移除未引用资源）
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

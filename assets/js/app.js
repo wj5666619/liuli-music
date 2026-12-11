@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const APP_VERSION = '0.14.2';
+const APP_VERSION = '0.14.3';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const RELEASE_PAGE = 'https://github.com/wj5666619/liuli-music/releases';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
