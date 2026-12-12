@@ -70,6 +70,8 @@ export const PLUGIN_CATALOG = [
     '苹果音乐目录与试听预览；无登录态时通常只能拿到试听片段。', true),
   entry('jamendo', 'Jamendo', '1.0.4', 'jamendo-source.plugin.js', '扩展 · CC 音乐',
     'CC 授权独立音乐，免登录；曲库与华语流行差异较大。', true),
+  entry('ytmusic', 'YouTube Music', '0.1.0', 'ytmusic-source.plugin.js', '扩展 · 海外音乐',
+    'YouTube Music 搜索、播放与歌词；0.1.0 早期版本，部分地区需要代理，版权曲目可能只给片段。', true),
   entry('agg', '聚合音源', '1.9.22', 'agg-source.plugin.js', '扩展 · 聚合',
     '聚合多个平台的搜索结果与取链；单个平台失败时会尝试其他源。', true),
   entry('joox', 'JOOX 音乐', '1.1.6', 'joox-source.plugin.js', '扩展 · 音乐',

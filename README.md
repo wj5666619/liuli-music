@@ -2,12 +2,12 @@
 
 本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化、本地无缝播放、Last.fm / ListenBrainz 记录与 Discord Presence，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；0.18.2 起另有 14 个可选扩展音源，需在「音源插件」里手动安装。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
+这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；0.18.2 起另有可选扩展音源，0.18.3 增至 15 个，需在「音源插件」里手动安装。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.18.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.18.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.3)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.3)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -236,6 +236,14 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.18.3 更新：补入 YouTube Music 扩展源
+
+这一版只补一个扩展音源，默认 15 个国内平台不动。
+
+- **新增 YouTube Music 0.1.0**：放进「可选扩展音源」分组，支持搜索、播放、歌词与歌单；0.1.0 是早期版本，部分地区需要代理，版权曲目可能只给片段。
+- **插件目录仍为 v2**：默认 15 + 扩展 15，共 30 个；默认音源版本没变，不会触发重装。
+- **其余 28 个上游插件仍不并入**：27 个 DJ / 电音与琉璃定位不符，Subsonic 已由内置音乐服务器覆盖。
 
 ## 0.18.2 更新：同步上游音源目录，插件升级不再清空自定义源
 
@@ -738,6 +746,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.18.0：播放高亮与进度重绘治理、空闲动画停转、弹窗焦点闭环与视图过渡
 - [x] 0.18.1：多源并行换源、网络错误重试、播放失败自动换源与严格同名匹配
 - [x] 0.18.2：上游音源目录同步、14 个可选扩展源、保留自定义插件、结构化歌词转增强 LRC
+- [x] 0.18.3：补入 YouTube Music 扩展源，目录 15 默认 + 15 扩展
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口
