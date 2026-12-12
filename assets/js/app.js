@@ -18,15 +18,15 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.19.0';
+const APP_VERSION = '0.19.1';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
   liuli: { name: '琉璃紫', desc: '品牌主色 · 随封面呼吸', accent: [265, 78, 66], accent2: [195, 85, 62] },
-  starry: { name: '星夜', desc: '深靛蓝 · 星云与银河', image: 'assets/backdrops/starry.jpg', accent: [238, 66, 65], accent2: [272, 72, 64], blur: 26, opacity: .66 },
-  sakura: { name: '樱花', desc: '暗梅紫 · 夜樱与花瓣', image: 'assets/backdrops/sakura.jpg', accent: [335, 78, 68], accent2: [15, 82, 70], blur: 22, opacity: .62 },
-  coast: { name: '海岸', desc: '深青 · 黄昏海面与薄雾', image: 'assets/backdrops/coast.jpg', accent: [188, 76, 58], accent2: [212, 82, 62], blur: 24, opacity: .62 },
-  aurora: { name: '极光', desc: '翠绿与紫 · 雪山湖面', image: 'assets/backdrops/aurora.jpg', accent: [158, 72, 56], accent2: [270, 72, 64], blur: 24, opacity: .62 }
+  starry: { name: '星夜', desc: '深靛蓝 · 星云与银河', image: 'assets/backdrops/starry.webp', accent: [238, 66, 65], accent2: [272, 72, 64], blur: 26, opacity: .66 },
+  sakura: { name: '樱花', desc: '暗梅紫 · 夜樱与花瓣', image: 'assets/backdrops/sakura.webp', accent: [335, 78, 68], accent2: [15, 82, 70], blur: 22, opacity: .62 },
+  coast: { name: '海岸', desc: '深青 · 黄昏海面与薄雾', image: 'assets/backdrops/coast.webp', accent: [188, 76, 58], accent2: [212, 82, 62], blur: 24, opacity: .62 },
+  aurora: { name: '极光', desc: '翠绿与紫 · 雪山湖面', image: 'assets/backdrops/aurora.webp', accent: [158, 72, 56], accent2: [270, 72, 64], blur: 24, opacity: .62 }
 };
 const DEFAULT_APPEARANCE = { pack: 'liuli', followCover: true, bgImage: '', bgOpacity: .6, bgBlur: 46 };
 
@@ -154,7 +154,7 @@ const EQ_PRESETS = {
 };
 
 const coverURLs = new Map();
-const COVER_URL_LIMIT = 64;
+const COVER_URL_LIMIT = 48;
 const ONLINE_MAP_LIMIT = 300;
 let audioSrcUrl = null;
 let actx = null, analyser = null, gainNode = null, freqData = null, graphReady = false;
@@ -269,6 +269,66 @@ function coverURL(t) {
   coverURLs.set(t.id, url);
   if (coverURLs.size > COVER_URL_LIMIT) scheduleCoverTrim();
   return url;
+}
+
+/* 大列表 / 专辑墙只给当前视口附近的封面创建 object URL。
+   之前一次性给上千张封面建 URL，Blob 和图片解码缓存会一直留在内存里。 */
+const lazyCoverNodes = new Set();
+const COVER_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+let coverObserver = null;
+let coverUnloadObserver = null;
+if ('IntersectionObserver' in window) {
+  coverObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) loadLazyCover(entry.target);
+    }
+  }, { rootMargin: '320px 0px' });
+  // 离开视口更远后卸掉封面，DOM 里留着 3000 张专辑磁贴也不会一直占着解码图。
+  // 两个 rootMargin 留出滞回区，避免在边界来回滚动时反复加载。
+  coverUnloadObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) unloadLazyCover(entry.target);
+    }
+  }, { rootMargin: '1200px 0px' });
+}
+function coverTag(t, attrs = '') {
+  if (!t || !t.cover) return '';
+  if (typeof t.cover === 'string') return `<img src="${esc(t.cover)}" ${attrs}>`;
+  return `<img data-cover-id="${esc(t.id)}" ${attrs}>`;
+}
+function loadLazyCover(img) {
+  const id = img.dataset.coverId;
+  if (!id || img.dataset.coverLoaded === '1') return;
+  const t = trackById(id);
+  const url = t ? coverURL(t) : '';
+  if (url) {
+    img.src = url;
+    img.dataset.coverLoaded = '1';
+  }
+}
+function unloadLazyCover(img) {
+  if (img.dataset.coverLoaded !== '1') return;
+  delete img.dataset.coverLoaded;
+  img.src = COVER_PLACEHOLDER;
+  scheduleCoverTrim();
+}
+function hydrateLazyCovers(root = document) {
+  const nodes = root.querySelectorAll ? root.querySelectorAll('img[data-cover-id]') : [];
+  for (const img of nodes) {
+    if (img.dataset.coverBound) continue;
+    img.dataset.coverBound = '1';
+    if (!coverObserver) { loadLazyCover(img); continue; }
+    lazyCoverNodes.add(img);
+    coverObserver.observe(img);
+    if (coverUnloadObserver) coverUnloadObserver.observe(img);
+  }
+  for (const img of lazyCoverNodes) {
+    if (!img.isConnected) {
+      coverObserver.unobserve(img);
+      if (coverUnloadObserver) coverUnloadObserver.unobserve(img);
+      lazyCoverNodes.delete(img);
+    }
+  }
 }
 
 let coverTrimQueued = false;
@@ -1123,7 +1183,7 @@ function heroHTML(list) {
 }
 
 function rowHTML(t, i, top = null) {
-  const cover = t.cover ? `<img src="${coverURL(t)}" alt="" loading="lazy">` : icon('music');
+  const cover = t.cover ? coverTag(t, 'alt="" loading="lazy"') : icon('music');
   const inPlaylist = state.view.type === 'playlist';
   const inSmart = state.view.type === 'smart';
   const inQueue = state.view.type === 'queue';
@@ -1210,7 +1270,7 @@ function browseHTML() {
       ? `${new Set(g.tracks.map(trackAlbum)).size} 张专辑 · ${g.tracks.length} 首`
       : `${g.tracks.length} 首 · ${fmtTime(g.duration)}`;
     return `<div class="browse-card" data-browse="${mode}" data-key="${esc(g.key)}" role="button" tabindex="0">
-      <div class="browse-cover">${g.cover ? `<img src="${coverURL(g.cover)}" alt="" loading="lazy">` : icon('music')}<span>${g.tracks.length} 首</span></div>
+      <div class="browse-cover">${g.cover ? coverTag(g.cover, 'alt="" loading="lazy"') : icon('music')}<span>${g.tracks.length} 首</span></div>
       <div class="browse-meta"><strong>${esc(g.key)}</strong><span>${sub}</span></div>
     </div>`;
   }).join('');
@@ -1260,7 +1320,7 @@ function wallHTML() {
   const nowCard = now ? `
     <div class="wall-tile wall-now" data-wall-now role="button" tabindex="0">
       <div class="wall-now-art">
-        ${now.cover ? `<img src="${coverURL(now)}" alt="" loading="lazy">` : `<span class="wall-now-fallback">${icon('music')}</span>`}
+        ${now.cover ? coverTag(now, 'alt="" loading="lazy"') : `<span class="wall-now-fallback">${icon('music')}</span>`}
         <span class="wall-now-glow"></span>
       </div>
       <div class="wall-now-copy">
@@ -1277,7 +1337,7 @@ function wallHTML() {
     return `
       <div class="wall-tile" data-browse="album" data-key="${esc(g.key)}" role="button" tabindex="0" style="--ar:${ratio}">
         <div class="wall-art">
-          ${g.cover ? `<img src="${coverURL(g.cover)}" alt="" loading="lazy">` : `<span class="wall-art-fallback">${icon('music')}</span>`}
+          ${g.cover ? coverTag(g.cover, 'alt="" loading="lazy"') : `<span class="wall-art-fallback">${icon('music')}</span>`}
           <span class="wall-count">${g.tracks.length} 首</span>
           <span class="wall-play">${icon('play')}</span>
         </div>
@@ -1532,7 +1592,7 @@ function greetingText() {
 
 function homeCover(t, cls = '') {
   return t && t.cover
-    ? `<img class="${cls}" src="${esc(coverURL(t))}" alt="" loading="lazy">`
+    ? coverTag(t, `class="${cls}" alt="" loading="lazy"`)
     : `<span class="home-cover-empty ${cls}">${icon('music')}</span>`;
 }
 
@@ -1717,9 +1777,10 @@ function updateVlist(force = false) {
     .slice(start, end)
     .map((t, k) => rowHTML(t, start + k, (start + k) * vlist.step))
     .join('');
+  hydrateLazyCovers(vlist.rows);
 }
 
-function renderMain() {
+function renderMainView() {
   pruneOnlineMap();
   if (coverURLs.size > COVER_URL_LIMIT) scheduleCoverTrim();
   const hero = $('hero');
@@ -1794,6 +1855,13 @@ function renderMain() {
   listBox.innerHTML = `${header}<div class="vlist" id="vlist" style="height:${list.length * step - 6}px"><div id="vrows"></div></div>`;
   vlist = { list, step, start: -1, end: -1, box: $('vlist'), rows: $('vrows') };
   updateVlist(true);
+}
+
+
+function renderMain() {
+  renderMainView();
+  hydrateLazyCovers($('trackList'));
+  hydrateLazyCovers($('hero'));
 }
 
 function setPlayIcons() {
@@ -5394,7 +5462,11 @@ function clearGaplessPreload(pauseSpare = true) {
   gaplessNextId = '';
   gaplessReady = false;
   if (pauseSpare) {
-    try { spareAudio.pause(); } catch (e) { /* ignore */ }
+    try {
+      spareAudio.pause();
+      spareAudio.removeAttribute('src');
+      spareAudio.load();
+    } catch (e) { /* ignore */ }
     spareAudio.volume = 0;
   }
   if (gaplessUrl) {
@@ -5479,7 +5551,11 @@ function swapGapless() {
       toast('下一首被系统暂停，请手动继续', true);
     });
     fadeElement(oldDeck, 0, 45, () => {
-      try { oldDeck.pause(); } catch (e) { /* ignore */ }
+      try {
+        oldDeck.pause();
+        oldDeck.removeAttribute('src');
+        oldDeck.load();
+      } catch (e) { /* ignore */ }
       oldDeck.volume = 0;
     });
     fadeElement(incoming, target, 45);
@@ -5536,6 +5612,13 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   const isRemote = !t.file;
   if (isRemote && !remoteMode) audio.pause();  if (!isRemote && remoteMode) streamAudio.pause();
   const oldRemote = remoteMode;
+  if (isRemote && !oldRemote) {
+    // 在线流不需要本地 deck 的缓冲，先卸载再加载，避免两套音频同时占内存。
+    try { audio.removeAttribute('src'); audio.load(); } catch (e) { /* ignore */ }
+    if (audioSrcUrl) { try { URL.revokeObjectURL(audioSrcUrl); } catch (e) { /* ignore */ } audioSrcUrl = null; }
+  } else if (!isRemote && oldRemote) {
+    try { streamAudio.removeAttribute('src'); streamAudio.load(); } catch (e) { /* ignore */ }
+  }
   remoteMode = isRemote;
   const el = player();
   const targetVolume = effectiveVolume(t);
@@ -5898,7 +5981,7 @@ function apiSnapshot() {
     queue: {
       index: state.qIndex,
       length: state.queue.length,
-      items: state.queue.slice(0, 200).map(id => apiTrack(trackById(id))).filter(Boolean)
+      items: state.queue.slice(0, 60).map(id => apiTrack(trackById(id))).filter(Boolean)
     },
     lyric: lyrics.length ? {
       count: lyrics.length,
@@ -10198,6 +10281,8 @@ function kickLoop() {
   loopRaf = requestAnimationFrame(loop);
 }
 function loop(ts = 0) {
+  // 主窗口收进托盘 / 最小化后不再画频谱与进度，音频继续播。
+  if (document.hidden) { loopRaf = 0; return; }
   // 进度条 30fps 已经足够顺滑，避免 60fps 反复写 DOM 和算歌词。
   if (state.playing && ts - progressLast >= 33) {
     progressLast = ts;
@@ -10211,6 +10296,13 @@ function loop(ts = 0) {
   // 暂停且不在歌词页时完全停掉 rAF，不再空转。
   loopRaf = (state.playing || state.overlay) ? requestAnimationFrame(loop) : 0;
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  updateProgress();
+  pushLyricsState(true);
+  if (state.playing || state.overlay) kickLoop();
+});
 
 /* ---------------- 启动 ---------------- */
 async function boot() {

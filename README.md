@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.19.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.19.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.19.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.19.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -88,7 +88,7 @@
 | 华语热歌榜 Top 10 | — | 首次启动自动生成「网易云音乐 · 热歌榜」当前前十的在线歌单，只保存歌名 / 歌手 / 封面等元数据；音频交给已安装的 MusicFree 插件解析，不随包分发版权录音 |
 | 听歌报告与分享卡片 | MusicPlayer2 / 网易云年度报告 | 记录累计时长、每日时长、播放次数、连续天数、最常播放的歌曲与歌手、时段分布；可生成 1080×1440 的毛玻璃分享图，全部只保存在本机 |
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
-| 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面 URL 走 64 张上限的按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
+| 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面只在视口附近懒加载，48 张上限按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
 | 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
 
 ## 华语热歌榜
@@ -237,6 +237,18 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.19.1 更新：应用体积与运行时内存压缩
+
+这一版不加新面板，专门收紧安装包和常驻内存。
+
+- **封面视口懒加载**：专辑墙、浏览页、曲目列表只给当前视口附近的封面创建 Blob URL，滚动时再补。3000 张专辑首屏从 3000 个 object URL 降到约 16 个；封面缓存上限从 64 张降到 48 张，离开大视图后立即回收未引用 URL。
+- **双解码缓冲回收**：切到在线流时卸载本地 deck，切回本地时卸载在线流 deck；无缝切歌完成后立即释放旧 deck 的下首歌 PCM，空闲时不再保留两份音频缓冲。
+- **隐藏窗口停止空转**：主窗口收进托盘 / 最小化后停掉频谱与进度 rAF，音频继续播放；重新显示时立即补一次进度和歌词同步。
+- **更轻的 Electron**：关闭 MediaRouter、组件更新、后台网络与 WebGL，减少空闲 GPU / 服务进程；主窗口仍保留毛玻璃和 Canvas 频谱。
+- **AI 状态快照瘦身**：`/v1/state` 的队列快照从 200 首降到 60 首，减少每秒 IPC 序列化和主进程常驻对象；完整队列仍可从 `/v1/queue` 取。
+- **静态资源压缩**：4 张 1600×900 JPG 主题背景换成 1280×720 WebP，PNG 图标改为调色板压缩；打进安装包的 `assets` 从约 2.55 MB 降到 1.38 MB（约 -46%），安装包主要体积仍是 Chromium 内核。
+- **验证**：800 / 3000 张专辑的墙与浏览页首屏只加载可见封面，滚动继续补齐；本地双解码切歌、在线 / 本地来回切换、桌面歌词与游戏 / 听歌悬浮层冒烟通过。
 
 ## 0.19.0 更新：游戏模式与听歌模式，歌词盖在游戏上层
 
@@ -749,7 +761,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - 平台账号已接网易云扫码 / Cookie，以及 QQ 音乐、酷狗的 Cookie 面板与资料 / 歌单读取；QQ / 酷狗歌单接口有风控，失败时会提示而不是报错。Cookie 以明文存本机 IndexedDB，公共电脑用完请「退出账号」。
 - 歌词翻译固定拉取网易云中文翻译；本地歌词与平台时间轴完全对不上时按行序兜底对齐，逐字（KRC / QRC）译文仍不支持。
 - 评论 / MV 只对提供 `getMusicComments` / 作品页的插件生效；MV 是外部打开原视频，不是站内视频播放器。
-- Electron 安装包已接入 `.github/workflows/build.yml` 三平台构建；本机已生成 Windows 的 NSIS 安装包与便携版（便携版实跑通过，安装包未做静默安装测试），macOS / Linux 产物需在对应系统或 CI 上生成，且全部未签名。
+- Electron 安装包已接入 `.github/workflows/build.yml` 三平台构建；0.19.1 本机已用 `electron-builder` 生成 Linux AppImage（77,045,886 B）并核对 asar 清单，Windows NSIS / 便携版与 macOS 产物由 CI 生成；全部未签名。
 
 ## Roadmap
 
@@ -778,6 +790,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.18.3：补入 YouTube Music 扩展源，目录 15 默认 + 15 扩展
 - [x] 0.18.4：在线歌词 LRCLIB 自动兜底、过滤「暂无歌词」、桌面歌词提前显示首句
 - [x] 0.19.0：游戏模式 / 听歌模式全屏悬浮层，跨应用置顶、鼠标穿透与全局快捷键
+- [x] 0.19.1：封面视口懒加载与离屏卸载、双解码缓冲回收、隐藏窗口停帧、WebP 背景与包内资源压缩
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口

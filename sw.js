@@ -2,7 +2,7 @@
  * 策略：网络优先，失败回落缓存 —— 本地服务在时永远拿最新文件，断网/服务停掉时还能打开壳。
  * 不做跨域缓存（在线音源插件自己处理请求）。
  */
-const CACHE = 'liuli-shell-v38';
+const CACHE = 'liuli-shell-v39';
 
 const CORE = [
   './',
@@ -24,10 +24,10 @@ const CORE = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/apple-touch-icon.png',
-  './assets/backdrops/starry.jpg',
-  './assets/backdrops/sakura.jpg',
-  './assets/backdrops/coast.jpg',
-  './assets/backdrops/aurora.jpg'
+  './assets/backdrops/starry.webp',
+  './assets/backdrops/sakura.webp',
+  './assets/backdrops/coast.webp',
+  './assets/backdrops/aurora.webp'
 ];
 
 self.addEventListener('install', event => {

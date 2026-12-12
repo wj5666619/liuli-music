@@ -35,6 +35,13 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 if (SMOKE) app.disableHardwareAcceleration();
+
+/* 桌面播放器不需要 Cast、自动填充和后台组件更新。
+   关掉这些 Chromium 常驻服务，减少空闲进程和后台网络。 */
+app.commandLine.appendSwitch('disable-background-networking');
+app.commandLine.appendSwitch('disable-component-update');
+app.commandLine.appendSwitch('disable-features', 'MediaRouter,OptimizationHints,AutofillServerCommunication');
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -368,7 +375,8 @@ function createSceneWindow(mode) {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
-      spellcheck: false
+      spellcheck: false,
+      webgl: false
     }
   });
 
@@ -437,7 +445,8 @@ function createLyricsWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
-      spellcheck: false
+      spellcheck: false,
+      webgl: false
     }
   });
   lyricsWin.setAlwaysOnTop(true, 'screen-saver');
@@ -667,7 +676,8 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: true,
-      spellcheck: false
+      spellcheck: false,
+      webgl: false
     }
   });
   Menu.setApplicationMenu(null);
@@ -695,6 +705,13 @@ async function createWindow() {
     try {
       fs.mkdirSync(out, { recursive: true });
       await wait(2200);
+      const metrics = () => app.getAppMetrics().map(m => ({
+        type: m.type, pid: m.pid,
+        workingSetMB: +(m.memory.workingSetSize / 1024).toFixed(1),
+        privateMB: +(m.memory.privateBytes / 1024).toFixed(1)
+      }));
+      console.log('MEM_MAIN', JSON.stringify(metrics()));
+      console.log('MEM_MAIN_PRIVATE', JSON.stringify(await process.getProcessMemoryInfo()));
       fs.writeFileSync(path.join(out, 'electron-main.png'), (await win.webContents.capturePage()).toPNG());
       createLyricsWindow();
       await wait(1600);
