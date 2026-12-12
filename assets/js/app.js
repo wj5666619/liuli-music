@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.19.1';
+const APP_VERSION = '0.20.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -2357,6 +2357,7 @@ function onlineHTML() {
       </div>
       <div class="hero-actions">
         <button class="pill-btn ${state.aggregateOnline ? 'primary' : ''}" data-online="aggregate" title="开启后一次搜索全部已安装音源">${icon('search')}${state.aggregateOnline ? '聚合已开' : '聚合搜索'}</button>
+        ${active.mf ? `<button class="pill-btn" data-online="browse">${icon('chart')}浏览专辑 / 榜单</button>` : ''}
         <button class="pill-btn" data-online="link">${icon('link')}链接解析</button>
         <button class="pill-btn" data-online="account">${icon('user')}账号</button>
         <button class="pill-btn" data-online="server">${icon('server')}音乐服务器</button>
@@ -3926,22 +3927,176 @@ function mfLyricPayload(raw) {
   return { lrc, transLrc };
 }
 
+function mfPluginMethod(plugin, ...names) {
+  for (const name of names) {
+    if (plugin && typeof plugin[name] === 'function') return plugin[name].bind(plugin);
+  }
+  return null;
+}
+
+function mfResultRows(res, ...keys) {
+  if (Array.isArray(res)) return res;
+  for (const key of keys) {
+    if (Array.isArray(res?.[key])) return res[key];
+  }
+  if (Array.isArray(res?.data)) return res.data;
+  return [];
+}
+
+function mfEntityFromPlugin(item, kind, plugin, sourceId) {
+  const raw = item || {};
+  const id = String(raw.id ?? raw.songId ?? raw.playlistId ?? raw.albumId ?? raw.artistId ?? raw.mid ?? uid());
+  const rawCover = raw.artwork ?? raw.cover ?? raw.pic ?? raw.coverUrl ?? raw.avatar ?? '';
+  const cover = mfCoverURL(typeof rawCover === 'string' ? rawCover : (rawCover?.url || ''));
+  const rawArtist = raw.artist ?? raw.artists ?? raw.singer ?? '';
+  const artist = Array.isArray(rawArtist)
+    ? rawArtist.map(a => (typeof a === 'string' ? a : a?.name || '')).filter(Boolean).join(' / ')
+    : (rawArtist?.name || rawArtist || '');
+  const count = Number(raw.playCount ?? raw.trackCount ?? raw.musicCount ?? raw.songCount ?? 0);
+  return {
+    id,
+    kind,
+    title: String(raw.title || raw.name || raw.albumName || '未命名'),
+    artist: String(artist || ''),
+    cover,
+    description: String(raw.description || raw.desc || ''),
+    count: Number.isFinite(count) ? count : 0,
+    platform: String(raw.platform || plugin.platform || 'MusicFree'),
+    mfItem: raw,
+    sourceId,
+    url: `mfentity://${encodeURIComponent(sourceId)}/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`
+  };
+}
+
 function musicFreeSource(def, plugin) {
   const sourceId = `${def.id}:mf`;
   const name = String(plugin.platform || plugin.title || def.name || 'MusicFree 音源');
+  const rawSupportedTypes = Array.isArray(plugin.supportedSearchType)
+    ? plugin.supportedSearchType.map(t => String(t).toLowerCase())
+    : [];
+  const supportedTypes = () => {
+    return rawSupportedTypes.length ? rawSupportedTypes.map(t => t === 'sheet' ? 'playlist' : t) : ['music'];
+  };
+  const canSearch = type => {
+    const types = supportedTypes();
+    return !types.length || types.includes(type) || (type === 'playlist' && types.includes('sheet'));
+  };
+  const searchPage = async (q, page = 1, type = 'music') => {
+    if (typeof plugin.search !== 'function') throw new Error('这个 MusicFree 插件不支持搜索');
+    if (!canSearch(type)) throw new Error(`这个 MusicFree 插件不支持${({ music: '单曲', album: '专辑', artist: '歌手', playlist: '歌单' })[type] || type}搜索`);
+    const wireType = type === 'playlist' && rawSupportedTypes.includes('sheet') && !rawSupportedTypes.includes('playlist') ? 'sheet' : type;
+    const res = await withTimeout(Promise.resolve(plugin.search.call(plugin, String(q || ''), Math.max(1, Number(page) || 1), wireType)), MF_SEARCH_TIMEOUT, `${name}搜索超时`);
+    return { raw: mfResultRows(res), isEnd: res?.isEnd !== false };
+  };
+  const detailPage = async (kind, item, page = 1, artistType = 'music') => {
+    const methodName = kind === 'album' ? 'getAlbumInfo'
+      : kind === 'playlist' ? ['getPlaylistInfo', 'getMusicSheetInfo']
+        : kind === 'artist' ? 'getArtistWorks'
+          : kind === 'top' ? 'getTopListDetail' : '';
+    const method = Array.isArray(methodName) ? mfPluginMethod(plugin, ...methodName) : mfPluginMethod(plugin, methodName);
+    if (!method) throw new Error(`这个 MusicFree 插件没有提供${{ album: '专辑', playlist: '歌单', artist: '歌手', top: '榜单' }[kind] || kind}详情`);
+    const rawItem = item?.mfItem || item;
+    const res = kind === 'artist'
+      ? await withTimeout(Promise.resolve(method(rawItem, Math.max(1, Number(page) || 1), artistType)), MF_SEARCH_TIMEOUT, `${name}读取歌手作品超时`)
+      : await withTimeout(Promise.resolve(method(rawItem, Math.max(1, Number(page) || 1))), MF_SEARCH_TIMEOUT, `${name}读取详情超时`);
+    const rows = mfResultRows(res, 'musicList', 'data');
+    return {
+      raw: rows,
+      isEnd: res?.isEnd !== false,
+      info: res?.albumItem || res?.playlistItem || res?.sheetItem || res?.topListItem || null
+    };
+  };
+
   return {
     id: 'mf',
     name,
     desc: `${plugin.author || 'MusicFree 插件'}${plugin.version ? ` · v${plugin.version}` : ''} · 单文件兼容`,
     platform: String(plugin.platform || ''),
     mf: true,
+    _mfDef: def,
+    _mfPlugin: plugin,
+    mfTypes: supportedTypes,
     async search(q) {
-      if (typeof plugin.search !== 'function') throw new Error('这个 MusicFree 插件不支持搜索');
-      const types = plugin.supportedSearchType || [];
-      if (types.length && !types.includes('music')) throw new Error('这个 MusicFree 插件不提供音乐搜索');
-      const res = await plugin.search.call(plugin, String(q || ''), 1, 'music');
-      const rows = Array.isArray(res) ? res : (res?.data || []);
-      return (Array.isArray(rows) ? rows : []).map(item => mfItemFromPlugin(item, plugin, sourceId));
+      const res = await searchPage(q, 1, 'music');
+      return res.raw.map(item => mfItemFromPlugin(item, plugin, sourceId));
+    },
+    async searchType(q, page, type) {
+      const res = await searchPage(q, page, type);
+      return {
+        isEnd: res.isEnd,
+        data: res.raw.map(item => type === 'music'
+          ? mfItemFromPlugin(item, plugin, sourceId)
+          : mfEntityFromPlugin(item, type, plugin, sourceId))
+      };
+    },
+    async album(item, page) {
+      const res = await detailPage('album', item, page);
+      return { isEnd: res.isEnd, data: res.raw.map(x => mfItemFromPlugin(x, plugin, sourceId)), info: res.info ? mfEntityFromPlugin({ ...(item?.mfItem || {}), ...res.info, id: res.info.id || item?.id }, 'album', plugin, sourceId) : null };
+    },
+    async playlist(item, page) {
+      const res = await detailPage('playlist', item, page);
+      return { isEnd: res.isEnd, data: res.raw.map(x => mfItemFromPlugin(x, plugin, sourceId)), info: res.info ? mfEntityFromPlugin({ ...(item?.mfItem || {}), ...res.info, id: res.info.id || item?.id }, 'playlist', plugin, sourceId) : null };
+    },
+    async artist(item, page, type = 'music') {
+      const res = await detailPage('artist', item, page, type);
+      return {
+        isEnd: res.isEnd,
+        data: res.raw.map(x => type === 'album'
+          ? mfEntityFromPlugin(x, 'album', plugin, sourceId)
+          : mfItemFromPlugin(x, plugin, sourceId))
+      };
+    },
+    async topLists() {
+      const method = mfPluginMethod(plugin, 'getTopLists');
+      if (!method) throw new Error('这个 MusicFree 插件没有提供排行榜');
+      const raw = await withTimeout(Promise.resolve(method()), MF_SEARCH_TIMEOUT, `${name}读取排行榜超时`);
+      const groups = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : []);
+      return groups.map(group => ({
+        title: String(group?.title || ''),
+        data: (Array.isArray(group?.data) ? group.data : []).map(item => mfEntityFromPlugin(item, 'top', plugin, sourceId))
+      })).filter(group => group.data.length);
+    },
+    async topDetail(item, page) {
+      const res = await detailPage('top', item, page);
+      return { isEnd: res.isEnd, data: res.raw.map(x => mfItemFromPlugin(x, plugin, sourceId)) };
+    },
+    async recommendTags() {
+      const method = mfPluginMethod(plugin, 'getRecommendPlaylistTags', 'getRecommendSheetTags');
+      if (!method) throw new Error('这个 MusicFree 插件没有提供推荐歌单');
+      const raw = await withTimeout(Promise.resolve(method()), MF_SEARCH_TIMEOUT, `${name}读取推荐标签超时`);
+      const pinned = Array.isArray(raw?.pinned) ? raw.pinned : [];
+      const groups = Array.isArray(raw?.data) ? raw.data : [];
+      return {
+        pinned: pinned.map(tag => ({ id: String(tag?.id ?? ''), title: String(tag?.title || '') })).filter(tag => tag.id !== ''),
+        groups: groups.map(group => ({
+          title: String(group?.title || ''),
+          data: (Array.isArray(group?.data) ? group.data : []).map(tag => ({ id: String(tag?.id ?? ''), title: String(tag?.title || '') })).filter(tag => tag.id !== '')
+        })).filter(group => group.data.length)
+      };
+    },
+    async recommendSheets(tag, page = 1) {
+      const method = mfPluginMethod(plugin, 'getRecommendPlaylistsByTag', 'getRecommendSheetsByTag');
+      if (!method) throw new Error('这个 MusicFree 插件没有提供推荐歌单');
+      const res = await withTimeout(Promise.resolve(method(tag, Math.max(1, Number(page) || 1))), MF_SEARCH_TIMEOUT, `${name}读取推荐歌单超时`);
+      return {
+        isEnd: res?.isEnd !== false,
+        data: mfResultRows(res, 'data').map(item => mfEntityFromPlugin(item, 'playlist', plugin, sourceId))
+      };
+    },
+    async info(t) {
+      const method = mfPluginMethod(plugin, 'getMusicInfo');
+      if (!method || !t?.mfItem) return null;
+      try {
+        const raw = await withTimeout(Promise.resolve(method(t.mfItem)), MF_SEARCH_TIMEOUT, `${name}读取歌曲信息超时`);
+        return raw && typeof raw === 'object' ? mfItemFromPlugin({ ...t.mfItem, ...raw, id: raw.id || t.mfItem.id }, plugin, sourceId) : null;
+      } catch (e) { return null; }
+    },
+    async importItem(url) {
+      const method = mfPluginMethod(plugin, 'importMusicItem');
+      if (!method) throw new Error('这个 MusicFree 插件不支持单曲链接导入');
+      const raw = await withTimeout(Promise.resolve(method(String(url || ''))), MF_SEARCH_TIMEOUT, `${name}导入单曲超时`);
+      if (!raw || typeof raw !== 'object') throw new Error('链接没有解析到单曲');
+      return mfItemFromPlugin(raw, plugin, sourceId);
     },
     async resolve(t) {
       if (!t?.mfItem) throw new Error('MusicFree 曲目信息已失效');
@@ -3985,10 +4140,11 @@ function musicFreeSource(def, plugin) {
     async importSheet(url) {
       const clean = String(url || '');
       let rows = [];
-      if (typeof plugin.importMusicSheet === 'function') {
+      const method = mfPluginMethod(plugin, 'importPlaylist', 'importMusicSheet');
+      if (method) {
         try {
-          const res = await plugin.importMusicSheet.call(plugin, clean);
-          rows = Array.isArray(res) ? res : (res?.musicList || res?.data || []);
+          const res = await method(clean);
+          rows = mfResultRows(res, 'musicList', 'data');
         } catch (e) { /* 单视频等链接继续走下面的兜底 */ }
       }
       if (!rows.length && /bilibili/i.test(String(plugin.platform || '')) && /bilibili\.com|b23\.tv/i.test(clean)) {
@@ -4010,19 +4166,25 @@ function musicFreeSource(def, plugin) {
       if (!rows.length) throw new Error('这个链接没有解析到曲目');
       return rows.map(item => mfItemFromPlugin(item, plugin, sourceId));
     },
-    async comments(t) {
+    async commentsPage(t, page = 1) {
       if (!t?.mfItem || typeof plugin.getMusicComments !== 'function') throw new Error('这个音源没有提供评论');
-      const res = await plugin.getMusicComments.call(plugin, t.mfItem);
+      const res = await withTimeout(Promise.resolve(plugin.getMusicComments.call(plugin, t.mfItem, Math.max(1, Number(page) || 1))), MF_SEARCH_TIMEOUT, `${name}读取评论超时`);
       const rows = Array.isArray(res) ? res : (res?.comments || res?.data || []);
-      return (Array.isArray(rows) ? rows : []).map(c => ({
-        id: String(c.id || ''),
-        user: String(c.nickName || c.userName || c.user || '匿名'),
-        avatar: mfCoverURL(c.avatar),
-        text: String(c.comment || c.content || ''),
-        like: Number(c.like || 0),
-        time: Number(c.createAt || c.time || 0),
-        location: String(c.location || '')
-      }));
+      return {
+        isEnd: res?.isEnd !== false,
+        data: (Array.isArray(rows) ? rows : []).map(c => ({
+          id: String(c.id || ''),
+          user: String(c.nickName || c.userName || c.user || '匿名'),
+          avatar: mfCoverURL(c.avatar),
+          text: String(c.comment || c.content || ''),
+          like: Number(c.like || 0),
+          time: Number(c.createAt || c.time || 0),
+          location: String(c.location || '')
+        }))
+      };
+    },
+    async comments(t) {
+      return (await this.commentsPage(t, 1)).data;
     }
   };
 }
@@ -4650,9 +4812,492 @@ async function installOpenAudioPlugin() {
   await installAllDomesticPlugins({ quiet: false });
 }
 
+let mfBrowse = null;
+
+function mfBrowseEntityLabel(kind) {
+  return ({ album: '专辑', artist: '歌手', playlist: '歌单', top: '榜单', music: '单曲' })[kind] || '内容';
+}
+
+function mfBrowseCover(cover, fallback = 'disc') {
+  return cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : icon(fallback);
+}
+
+function mfBrowseStatus(text, isError = false) {
+  const body = $('mfBody');
+  if (!body) return;
+  body.innerHTML = `<div class="mf-status${isError ? ' error' : ''}">${esc(text)}</div>`;
+}
+
+function mfBrowseFoot(html = '') {
+  const foot = $('mfFoot');
+  if (foot) foot.innerHTML = html;
+}
+
+function mfBrowseSetMode(mode) {
+  const card = $('modalCard');
+  card?.querySelectorAll('[data-mf-mode]').forEach(btn => btn.classList.toggle('active', btn.dataset.mfMode === mode));
+}
+
+function mfBrowsePushCard(entity) {
+  const idx = mfBrowse.cards.push(entity) - 1;
+  const label = mfBrowseEntityLabel(entity.kind);
+  const sub = [entity.artist, entity.count ? `${entity.count} 首` : '', entity.description].filter(Boolean).join(' · ');
+  return `<button class="mf-card" data-mf-card="${idx}" title="${esc(entity.title)}">
+    <span class="mf-card-cover">${mfBrowseCover(entity.cover)}</span>
+    <span class="mf-card-main">
+      <strong>${esc(entity.title)}</strong>
+      <small>${esc(sub || label)}</small>
+    </span>
+    <span class="mf-card-kind">${label}</span>
+  </button>`;
+}
+
+function mfBrowseTrackRows(tracks, key = 'dtrack') {
+  return tracks.map((t, i) => `<div class="mf-song" data-mf-${key}="${i}" data-mf-queue="${key}">
+    <span class="mf-song-num">${String(i + 1).padStart(2, '0')}</span>
+    <span class="mf-song-cover">${mfBrowseCover(t.cover, 'music')}</span>
+    <span class="mf-song-main">
+      <strong>${esc(t.title)}</strong>
+      <small>${esc([t.artist, t.album].filter(Boolean).join(' · ') || '未知歌手')}</small>
+    </span>
+    <span class="mf-song-dur">${t.duration ? fmtTime(t.duration) : '—'}</span>
+    <span class="mf-song-tools">
+      <button class="icon-btn" data-mf-download title="下载">${icon('import')}</button>
+      <button class="icon-btn" data-mf-play title="播放">${icon('play')}</button>
+    </span>
+  </div>`).join('');
+}
+
+function mfBrowseTrackCards(tracks) {
+  if (!tracks?.length) return '';
+  return `<div class="mf-song-list">${tracks.map((t, i) => {
+    const item = { ...t, kind: 'music' };
+    const idx = mfBrowse.cards.push(item) - 1;
+    return `<div class="mf-song" data-mf-card="${idx}" data-mf-queue="card">
+      <span class="mf-song-num">${String(i + 1).padStart(2, '0')}</span>
+      <span class="mf-song-cover">${mfBrowseCover(t.cover, 'music')}</span>
+      <span class="mf-song-main"><strong>${esc(t.title)}</strong><small>${esc([t.artist, t.album].filter(Boolean).join(' · ') || '未知歌手')}</small></span>
+      <span class="mf-song-dur">${t.duration ? fmtTime(t.duration) : '—'}</span>
+      <span class="mf-song-tools">
+        <button class="icon-btn" data-mf-download title="下载">${icon('import')}</button>
+        <button class="icon-btn" data-mf-play title="播放">${icon('play')}</button>
+      </span>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function mfBrowseAlbumCards(albums) {
+  return albums.map((item, i) => {
+    const sub = [item.artist, item.count ? `${item.count} 首` : '', item.description].filter(Boolean).join(' · ');
+    return `<button class="mf-card" data-mf-album="${i}" title="${esc(item.title)}">
+      <span class="mf-card-cover">${mfBrowseCover(item.cover)}</span>
+      <span class="mf-card-main"><strong>${esc(item.title)}</strong><small>${esc(sub || '专辑')}</small></span>
+      <span class="mf-card-kind">专辑</span>
+    </button>`;
+  }).join('');
+}
+
+function mfBrowseTagChips(tags, activeId) {
+  if (!tags) return '';
+  const all = [
+    ...(tags.pinned || []),
+    ...(tags.groups || []).flatMap(group => group.data || [])
+  ];
+  if (!all.length) return '';
+  return `<div class="mf-tags">${all.map(tag => `<button class="mf-tag ${tag.id === activeId ? 'active' : ''}" data-mf-tag="${esc(tag.id)}">${esc(tag.title || '推荐')}</button>`).join('')}</div>`;
+}
+
+function mfBrowseRenderHome() {
+  if (!mfBrowse) return;
+  const src = mfBrowse.source;
+  mfBrowse.cards = [];
+  mfBrowseSetMode(mfBrowse.mode);
+  let html = '';
+  if (mfBrowse.mode === 'recommend') {
+    html += mfBrowseTagChips(mfBrowse.tags, mfBrowse.activeTag?.id);
+    if (mfBrowse.sheets?.length) {
+      html += `<div class="mf-section-title">${esc(mfBrowse.activeTag?.title || '推荐歌单')}<em>${mfBrowse.sheets.length} 个</em></div><div class="mf-grid">${mfBrowse.sheets.map(item => mfBrowsePushCard(item)).join('')}</div>`;
+    } else {
+      html += `<div class="mf-status">这个标签下暂时没有歌单。</div>`;
+    }
+  } else if (mfBrowse.mode === 'top') {
+    if (mfBrowse.topGroups?.length) {
+      html += mfBrowse.topGroups.map(group => `<div class="mf-section-title">${esc(group.title || '排行榜')}</div><div class="mf-grid">${group.data.map(item => mfBrowsePushCard(item)).join('')}</div>`).join('');
+    } else {
+      html += `<div class="mf-status">这个插件没有返回排行榜。</div>`;
+    }
+  } else {
+    if (mfBrowse.results?.length) {
+      if (mfBrowse.type === 'music') html += mfBrowseTrackCards(mfBrowse.results);
+      else html += `<div class="mf-grid">${mfBrowse.results.map(item => mfBrowsePushCard(item)).join('')}</div>`;
+    } else {
+      html += `<div class="mf-status">输入关键词，选择单曲、专辑、歌手或歌单后搜索。</div>`;
+    }
+  }
+  const body = $('mfBody');
+  if (body) body.innerHTML = html;
+  mfBrowseFoot(mfBrowse.isEnd === false ? `<button class="btn" data-mf-more>加载更多</button>` : '');
+}
+
+function mfBrowseRenderDetail() {
+  if (!mfBrowse?.detail) return;
+  const d = mfBrowse.detail;
+  const entity = { ...d.entity, ...(d.info || {}) };
+  const kindLabel = mfBrowseEntityLabel(d.kind);
+  const sub = [entity.artist, d.kind === 'artist' && d.artistType === 'album' ? '专辑' : '', entity.count ? `${entity.count} 首` : '', entity.description].filter(Boolean).join(' · ');
+  let content = '';
+  if (d.loading && !d.rows.length && !d.albums.length) {
+    content = '<div class="mf-status">正在读取详情…</div>';
+  } else if (d.error) {
+    content = `<div class="mf-status error">${esc(d.error)}</div>`;
+  } else if (d.kind === 'artist') {
+    content += `<div class="mf-subtabs">
+      <button class="mf-subtab ${d.artistType === 'music' ? 'active' : ''}" data-mf-artist-type="music">歌曲</button>
+      <button class="mf-subtab ${d.artistType === 'album' ? 'active' : ''}" data-mf-artist-type="album">专辑</button>
+    </div>`;
+    if (d.artistType === 'album') {
+      content += d.albums.length
+        ? `<div class="mf-grid">${mfBrowseAlbumCards(d.albums)}</div>`
+        : '<div class="mf-status">这个歌手暂时没有专辑作品。</div>';
+    } else {
+      content += d.rows.length ? `<div class="mf-song-list">${mfBrowseTrackRows(d.rows)}</div>` : '<div class="mf-status">这个歌手暂时没有歌曲作品。</div>';
+    }
+  } else {
+    content += d.rows.length ? `<div class="mf-song-list">${mfBrowseTrackRows(d.rows)}</div>` : '<div class="mf-status">这里暂时没有歌曲。</div>';
+  }
+  $('mfBody').innerHTML = `<div class="mf-detail-head">
+    <button class="mini-link" data-mf-back>${icon('next')} 返回</button>
+    <span class="mf-detail-cover">${mfBrowseCover(entity.cover, 'disc')}</span>
+    <div class="mf-detail-copy"><span class="mf-detail-kind">${kindLabel}</span><h4>${esc(entity.title || '未命名')}</h4><p>${esc(sub || '暂无简介')}</p></div>
+    ${d.kind !== 'artist' && d.rows.length ? `<button class="btn primary" data-mf-playall>播放全部</button>` : ''}
+  </div>${content}`;
+  mfBrowseFoot(d.isEnd === false ? `<button class="btn" data-mf-more>加载更多</button>` : '');
+}
+
+async function mfBrowseLoadTags() {
+  if (!mfBrowse) return;
+  const token = mfBrowse.token;
+  mfBrowse.mode = 'recommend';
+  mfBrowseSetMode('recommend');
+  mfBrowseStatus('正在读取推荐歌单…');
+  mfBrowseFoot('');
+  try {
+    const tags = await mfBrowse.source.recommendTags();
+    if (!mfBrowse || mfBrowse.token !== token) return;
+    mfBrowse.tags = tags;
+    const all = [...(tags.pinned || []), ...(tags.groups || []).flatMap(group => group.data || [])];
+    const first = (tags.pinned || [])[0] || all[0] || { id: '', title: '推荐' };
+    mfBrowse.activeTag = first;
+    mfBrowse.sheets = [];
+    mfBrowse.isEnd = true;
+    await mfBrowseLoadSheets(first, 1, false);
+  } catch (e) {
+    if (mfBrowse && mfBrowse.token === token) mfBrowseStatus(e.message || '推荐歌单加载失败', true);
+  }
+}
+
+async function mfBrowseLoadSheets(tag, page = 1, append = false) {
+  if (!mfBrowse) return;
+  const token = mfBrowse.token;
+  mfBrowse.activeTag = tag;
+  mfBrowse.mode = 'recommend';
+  mfBrowse.loading = true;
+  mfBrowseStatus('正在读取歌单…');
+  mfBrowseFoot('');
+  try {
+    const res = await mfBrowse.source.recommendSheets(tag, page);
+    if (!mfBrowse || mfBrowse.token !== token) return;
+    mfBrowse.sheets = append ? [...(mfBrowse.sheets || []), ...(res?.data || [])] : (res?.data || []);
+    mfBrowse.page = page;
+    mfBrowse.isEnd = res?.isEnd !== false;
+    mfBrowse.loading = false;
+    mfBrowseRenderHome();
+  } catch (e) {
+    if (mfBrowse && mfBrowse.token === token) mfBrowseStatus(e.message || '推荐歌单加载失败', true);
+  }
+}
+
+async function mfBrowseLoadTop() {
+  if (!mfBrowse) return;
+  const token = mfBrowse.token;
+  mfBrowse.mode = 'top';
+  mfBrowseSetMode('top');
+  mfBrowseStatus('正在读取排行榜…');
+  mfBrowseFoot('');
+  try {
+    const groups = await mfBrowse.source.topLists();
+    if (!mfBrowse || mfBrowse.token !== token) return;
+    mfBrowse.topGroups = groups;
+    mfBrowse.isEnd = true;
+    mfBrowseRenderHome();
+  } catch (e) {
+    if (mfBrowse && mfBrowse.token === token) mfBrowseStatus(e.message || '排行榜加载失败', true);
+  }
+}
+
+async function mfBrowseLoadSearch(page = 1, append = false) {
+  if (!mfBrowse) return;
+  const token = mfBrowse.token;
+  const input = $('mfQuery');
+  const q = String(input?.value || '').trim();
+  if (!q) { toast('先输入关键词', true); return; }
+  mfBrowse.mode = 'search';
+  mfBrowseSetMode('search');
+  mfBrowse.query = q;
+  mfBrowse.loading = true;
+  mfBrowseStatus('正在搜索…');
+  mfBrowseFoot('');
+  try {
+    const res = await mfBrowse.source.searchType(q, page, mfBrowse.type);
+    if (!mfBrowse || mfBrowse.token !== token) return;
+    mfBrowse.results = append ? [...(mfBrowse.results || []), ...(res?.data || [])] : (res?.data || []);
+    mfBrowse.page = page;
+    mfBrowse.isEnd = res?.isEnd !== false;
+    mfBrowse.loading = false;
+    mfBrowseRenderHome();
+  } catch (e) {
+    if (mfBrowse && mfBrowse.token === token) mfBrowseStatus(e.message || '搜索失败', true);
+  }
+}
+
+async function mfBrowseOpenDetail(entity, kind) {
+  if (!mfBrowse) return;
+  const token = mfBrowse.token;
+  const prev = mfBrowse.detail
+    ? { detail: mfBrowse.detail }
+    : { detail: null, mode: mfBrowse.mode, type: mfBrowse.type, query: $('mfQuery')?.value || '', cards: mfBrowse.cards, page: mfBrowse.page, isEnd: mfBrowse.isEnd, activeTag: mfBrowse.activeTag, status: mfBrowse.status };
+  mfBrowse.viewStack = mfBrowse.viewStack || [];
+  mfBrowse.viewStack.push(prev);
+  mfBrowse.detail = {
+    entity,
+    kind,
+    rows: [],
+    albums: [],
+    page: 0,
+    isEnd: true,
+    loading: true,
+    error: '',
+    info: null,
+    artistType: 'music'
+  };
+  mfBrowseRenderDetail();
+  await mfBrowseLoadDetail(1, false);
+}
+
+async function mfBrowseLoadDetail(page = 1, append = false) {
+  if (!mfBrowse?.detail) return;
+  const token = mfBrowse.token;
+  const d = mfBrowse.detail;
+  d.loading = true;
+  d.error = '';
+  mfBrowseRenderDetail();
+  try {
+    const res = d.kind === 'album' ? await mfBrowse.source.album(d.entity, page)
+      : d.kind === 'playlist' ? await mfBrowse.source.playlist(d.entity, page)
+        : d.kind === 'artist' ? await mfBrowse.source.artist(d.entity, page, d.artistType)
+          : await mfBrowse.source.topDetail(d.entity, page);
+    if (!mfBrowse || mfBrowse.token !== token || mfBrowse.detail !== d) return;
+    const data = Array.isArray(res?.data) ? res.data : [];
+    if (d.kind === 'artist' && d.artistType === 'album') {
+      d.albums = append ? [...d.albums, ...data] : data;
+    } else {
+      d.rows = append ? [...d.rows, ...data] : data;
+    }
+    if (res?.info) d.info = res.info;
+    d.page = page;
+    d.isEnd = res?.isEnd !== false;
+    d.loading = false;
+    mfBrowseRenderDetail();
+  } catch (e) {
+    if (mfBrowse && mfBrowse.token === token && mfBrowse.detail === d) {
+      d.loading = false;
+      d.error = e.message || '详情加载失败';
+      mfBrowseRenderDetail();
+    }
+  }
+}
+
+function mfBrowsePlayTracks(tracks, start = 0) {
+  if (!mfBrowse || !Array.isArray(tracks) || !tracks.length) return;
+  const list = tracks.map(t => normOnline(t, mfBrowse.source));
+  const index = Math.max(0, Math.min(Number(start) || 0, list.length - 1));
+  state.queue = list.map(t => t.id);
+  state.qIndex = index;
+  renderNav();
+  loadTrack(list[index], true);
+}
+
+function mfBrowseDownloadTrack(track) {
+  if (!mfBrowse || !track) return;
+  downloadOnline(normOnline(track, mfBrowse.source));
+}
+
+async function openMFBrowser(sourceId) {
+  const src = sourceById(sourceId);
+  if (!src?._mfPlugin) { toast('这个音源不是 MusicFree 插件，无法浏览', true); return; }
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card mf-browser-card';
+  const token = `${Date.now()}-${Math.random()}`;
+  const types = src.mfTypes ? src.mfTypes() : ['music'];
+  const hasTags = !!mfPluginMethod(src._mfPlugin, 'getRecommendPlaylistTags', 'getRecommendSheetTags');
+  const hasTop = !!mfPluginMethod(src._mfPlugin, 'getTopLists');
+  mfBrowse = {
+    source: src,
+    token,
+    mode: hasTags ? 'recommend' : (hasTop ? 'top' : 'search'),
+    type: types.includes('music') ? 'music' : (types[0] || 'music'),
+    cards: [],
+    results: [],
+    sheets: [],
+    topGroups: [],
+    tags: null,
+    activeTag: null,
+    page: 0,
+    isEnd: true,
+    detail: null,
+    viewStack: []
+  };
+  const typeChips = types.map(type => `<button class="mf-type ${type === mfBrowse.type ? 'active' : ''}" data-mf-type="${esc(type)}">${({ music: '单曲', album: '专辑', artist: '歌手', playlist: '歌单' })[type] || esc(type)}</button>`).join('');
+  card.innerHTML = `
+    <div class="mf-head">
+      <div><span class="hero-eyebrow">MUSICFREE</span><h3>${esc(src.name)}</h3><p>${esc(src.desc || '插件浏览')}</p></div>
+      <button class="icon-btn" data-mf-close title="关闭">${icon('close')}</button>
+    </div>
+    <div class="mf-tabs">
+      ${hasTags ? '<button class="mf-tab" data-mf-mode="recommend">推荐歌单</button>' : ''}
+      ${hasTop ? '<button class="mf-tab" data-mf-mode="top">排行榜</button>' : ''}
+      <button class="mf-tab" data-mf-mode="search">搜索</button>
+    </div>
+    <div class="mf-searchbar">
+      <input id="mfQuery" type="text" placeholder="搜索关键词">
+      <button class="btn primary" data-mf-search>${icon('search')} 搜索</button>
+    </div>
+    <div class="mf-types">${typeChips}</div>
+    <div class="mf-body" id="mfBody"></div>
+    <div class="mf-foot" id="mfFoot"></div>`;
+  const close = () => {
+    mfBrowse = null;
+    $('modal').hidden = true;
+    $('modal').onclick = null;
+    card.className = 'modal-card';
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  card.querySelector('[data-mf-close]').onclick = close;
+  card.querySelector('#mfQuery').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); mfBrowseLoadSearch(1, false); }
+  });
+  card.onclick = async e => {
+    if (e.target.closest('[data-mf-close]')) { close(); return; }
+    if (e.target.closest('[data-mf-search]')) { await mfBrowseLoadSearch(1, false); return; }
+    const modeBtn = e.target.closest('[data-mf-mode]');
+    if (modeBtn) {
+      const mode = modeBtn.dataset.mfMode;
+      if (mode === 'recommend' && hasTags) await mfBrowseLoadTags();
+      else if (mode === 'top' && hasTop) await mfBrowseLoadTop();
+      else if (mode === 'search') { mfBrowse.mode = 'search'; mfBrowseSetMode('search'); mfBrowseRenderHome(); }
+      return;
+    }
+    const typeBtn = e.target.closest('[data-mf-type]');
+    if (typeBtn) {
+      mfBrowse.type = typeBtn.dataset.mfType;
+      card.querySelectorAll('[data-mf-type]').forEach(btn => btn.classList.toggle('active', btn === typeBtn));
+      if (String($('mfQuery')?.value || '').trim()) await mfBrowseLoadSearch(1, false);
+      else mfBrowseRenderHome();
+      return;
+    }
+    const tagBtn = e.target.closest('[data-mf-tag]');
+    if (tagBtn) {
+      const tag = [...(mfBrowse.tags?.pinned || []), ...(mfBrowse.tags?.groups || []).flatMap(g => g.data || [])].find(t => String(t.id) === tagBtn.dataset.mfTag) || { id: tagBtn.dataset.mfTag, title: tagBtn.textContent };
+      await mfBrowseLoadSheets(tag, 1, false);
+      return;
+    }
+    if (e.target.closest('[data-mf-more]')) {
+      if (mfBrowse.detail) await mfBrowseLoadDetail((mfBrowse.detail.page || 1) + 1, true);
+      else if (mfBrowse.mode === 'recommend') await mfBrowseLoadSheets(mfBrowse.activeTag, (mfBrowse.page || 1) + 1, true);
+      else if (mfBrowse.mode === 'search') await mfBrowseLoadSearch((mfBrowse.page || 1) + 1, true);
+      return;
+    }
+    if (e.target.closest('[data-mf-back]')) {
+      const prev = (mfBrowse.viewStack || []).pop();
+      if (prev?.detail) {
+        mfBrowse.detail = prev.detail;
+        mfBrowseRenderDetail();
+      } else {
+        mfBrowse.detail = null;
+        if (prev) {
+          mfBrowse.mode = prev.mode || 'recommend';
+          mfBrowse.type = prev.type || 'music';
+          mfBrowse.cards = prev.cards || [];
+          mfBrowse.page = prev.page || 1;
+          mfBrowse.isEnd = prev.isEnd !== false;
+          mfBrowse.activeTag = prev.activeTag ?? null;
+          if (prev.query !== undefined && $('mfQuery')) $('mfQuery').value = prev.query;
+          card.querySelectorAll('[data-mf-type]').forEach(btn => btn.classList.toggle('active', btn.dataset.mfType === mfBrowse.type));
+          mfBrowseSetMode(mfBrowse.mode);
+        }
+        mfBrowseRenderHome();
+      }
+      return;
+    }
+    if (e.target.closest('[data-mf-playall]')) {
+      if (mfBrowse.detail?.rows?.length) mfBrowsePlayTracks(mfBrowse.detail.rows, 0);
+      return;
+    }
+    const artistTypeBtn = e.target.closest('[data-mf-artist-type]');
+    if (artistTypeBtn) {
+      const type = artistTypeBtn.dataset.mfArtistType;
+      if (mfBrowse.detail && mfBrowse.detail.artistType !== type) {
+        mfBrowse.detail.artistType = type;
+        mfBrowse.detail.rows = [];
+        mfBrowse.detail.albums = [];
+        mfBrowse.detail.page = 0;
+        mfBrowse.detail.isEnd = true;
+        mfBrowseRenderDetail();
+        await mfBrowseLoadDetail(1, false);
+      }
+      return;
+    }
+    const albumCard = e.target.closest('[data-mf-album]');
+    if (albumCard) {
+      const item = mfBrowse.detail?.albums?.[Number(albumCard.dataset.mfAlbum)];
+      if (item) await mfBrowseOpenDetail(item, 'album');
+      return;
+    }
+    const homeCard = e.target.closest('[data-mf-card]');
+    if (homeCard) {
+      const item = mfBrowse.cards[Number(homeCard.dataset.mfCard)];
+      if (!item) return;
+      if (e.target.closest('[data-mf-download]')) { mfBrowseDownloadTrack(item); return; }
+      if (item.kind === 'music') mfBrowsePlayTracks([item], 0);
+      else await mfBrowseOpenDetail(item, item.kind);
+      return;
+    }
+    const detailRow = e.target.closest('[data-mf-dtrack]');
+    if (detailRow) {
+      const d = mfBrowse.detail;
+      if (!d) return;
+      const i = Number(detailRow.dataset.mfDtrack);
+      if (e.target.closest('[data-mf-download]')) { mfBrowseDownloadTrack(d.rows[i]); return; }
+      mfBrowsePlayTracks(d.rows, i);
+      return;
+    }
+  };
+  mfBrowseSetMode(mfBrowse.mode);
+  if (hasTags) await mfBrowseLoadTags();
+  else if (hasTop) await mfBrowseLoadTop();
+  else {
+    mfBrowse.mode = 'search';
+    mfBrowseSetMode('search');
+    mfBrowseRenderHome();
+  }
+}
+
+
 function openPluginManager() {
   const card = $('modalCard');
   $('modal').hidden = false;
+  card.className = 'modal-card';
   const close = () => { $('modal').hidden = true; $('modal').onclick = null; };
   const list = state.plugins.map(p => `
     <div class="plugin-row" data-plugin="${p.id}">
@@ -4662,6 +5307,7 @@ function openPluginManager() {
         <span>${esc(p.error ? '加载失败：' + p.error : ([p.author, p.desc].filter(Boolean).join(' · ') || `${Math.round((p.code || '').length / 1024)} KB 代码`))}</span>
       </div>
       <button class="plug-toggle ${p.enabled === false ? '' : 'on'}" data-toggle>${p.enabled === false ? '已关闭' : '已开启'}</button>
+      ${p.kind === 'musicfree' ? `<button class="mini-link" data-mf-open="${p.id}" title="浏览插件的专辑 / 歌手 / 歌单 / 榜单">浏览</button>` : ''}
       <button class="icon-btn" data-remove title="删除插件">${icon('trash')}</button>
     </div>`).join('');
 
@@ -4731,6 +5377,14 @@ function openPluginManager() {
       close();
       await importPluginLine(line);
       openPluginManager();
+      return;
+    }
+    const mfOpen = e.target.closest('[data-mf-open]');
+    if (mfOpen) {
+      const def = state.plugins.find(p => p.id === mfOpen.dataset.mfOpen);
+      if (!def || def.enabled === false || def.error) { toast(def?.error ? `插件加载失败：${def.error}` : '先开启这个插件', true); return; }
+      close();
+      openMFBrowser(`${def.id}:mf`);
       return;
     }
     const row = e.target.closest('.plugin-row');
@@ -7146,18 +7800,26 @@ let linkImport = null;
 async function parseMusicLink(url) {
   const clean = String(url || '').trim();
   if (!/^https?:\/\//i.test(clean)) throw new Error('请粘贴一个 http(s) 链接');
-  const sources = activeSources().filter(s => typeof s.importSheet === 'function');
+  const sources = activeSources().filter(s => typeof s.importSheet === 'function' || typeof s.importItem === 'function');
   if (!sources.length) throw new Error('没有支持链接解析的音源。先到「音源插件」安装对应平台的 MusicFree 插件（如 Bilibili），再回来解析');
   const out = [];
   const errors = [];
   for (const src of sources.slice(0, 4)) {
-    try {
-      const rows = await src.importSheet(clean);
-      if (Array.isArray(rows) && rows.length) {
-        rows.forEach(x => out.push(normOnline(x, src)));
+    if (typeof src.importItem === 'function') {
+      try {
+        const one = await src.importItem(clean);
+        if (one) out.push(normOnline(one, src));
+      } catch (e) { /* 不是单曲链接就继续尝试歌单解析 */ }
+    }
+    if (typeof src.importSheet === 'function') {
+      try {
+        const rows = await src.importSheet(clean);
+        if (Array.isArray(rows) && rows.length) {
+          rows.forEach(x => out.push(normOnline(x, src)));
+        }
+      } catch (e) {
+        errors.push(`${src.name}：${e.message || e}`);
       }
-    } catch (e) {
-      errors.push(`${src.name}：${e.message || e}`);
     }
   }
   if (!out.length) throw new Error(`${errors.join('；') || '链接里没有解析到歌曲'}。请确认已安装该平台的 MusicFree 插件，或换一个单曲 / 歌单链接`);
@@ -7183,7 +7845,7 @@ function openLinkModal(prefill = '') {
       <input type="url" id="linkURL" placeholder="https://music.163.com/playlist?id=... 或 https://www.bilibili.com/video/BV..." value="${esc(prefill)}">
       <button class="btn primary" data-link-parse>解析</button>
     </div>
-    <div class="link-status" id="linkStatus">支持链接的音源：${activeSources().filter(s => typeof s.importSheet === 'function').map(s => esc(s.name)).join('、') || '暂无'}</div>
+    <div class="link-status" id="linkStatus">支持链接的音源：${activeSources().filter(s => typeof s.importSheet === 'function' || typeof s.importItem === 'function').map(s => esc(s.name)).join('、') || '暂无'}</div>
     <div class="link-result" id="linkResult"></div>
     <div class="link-foot" id="linkFoot" hidden>
       <input type="text" id="linkName" maxlength="40" placeholder="歌单名称（可选）">
@@ -7654,27 +8316,59 @@ async function openTrackComments() {
   const t = currentTrack();
   if (!t) { toast('先播放一首在线曲目', true); return; }
   const src = sourceForTrack(t);
-  if (!src || typeof src.comments !== 'function') { toast('这个音源没有提供评论接口', true); return; }
+  if (!src || (typeof src.comments !== 'function' && typeof src.commentsPage !== 'function')) { toast('这个音源没有提供评论接口', true); return; }
   const card = $('modalCard');
   $('modal').hidden = false;
   card.className = 'modal-card comment-card';
-  card.innerHTML = `<h3>评论 · ${esc(t.title)}</h3><div class="comment-list" id="commentList"><div class="comment-empty">加载评论…</div></div>
+  card.innerHTML = `<h3>评论 · ${esc(t.title)}</h3><div class="comment-meta" data-comment-meta></div><div class="comment-list" id="commentList"><div class="comment-empty">加载评论…</div></div>
+    <div class="comment-foot" id="commentFoot"></div>
     <div class="modal-actions"><button class="btn" data-close>关闭</button>${trackPageURL(t) ? '<button class="btn primary" data-open-page>打开 MV / 作品页</button>' : ''}</div>`;
   const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
   card.querySelector('[data-close]').onclick = close;
+  if (typeof src.info === 'function') {
+    src.info(t).then(info => {
+      if (!info || !card.isConnected) return;
+      const bits = [info.artist, info.album, info.year].filter(Boolean);
+      if (bits.length) card.querySelector('[data-comment-meta]').textContent = bits.join(' · ');
+    }).catch(() => {});
+  }
   const pageBtn = card.querySelector('[data-open-page]');
   if (pageBtn) pageBtn.onclick = () => window.open(trackPageURL(t), '_blank', 'noopener,noreferrer');
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
-  try {
-    const rows = await src.comments(t);
-    $('commentList').innerHTML = rows.length ? rows.map(c => `
+  const rowHTML = c => `
       <div class="comment-row">
         <span class="comment-avatar">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" loading="lazy">` : icon('user')}</span>
         <div class="comment-body"><strong>${esc(c.user)}${c.location ? `<em>${esc(c.location)}</em>` : ''}</strong><p>${esc(c.text)}</p><small>${c.like ? `赞 ${c.like} · ` : ''}${c.time ? new Date(c.time).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</small></div>
-      </div>`).join('') : '<div class="comment-empty">这个作品还没有评论，或接口暂时没有返回。</div>';
-  } catch (e) {
-    $('commentList').innerHTML = `<div class="comment-empty">${esc(e.message || '评论加载失败')}</div>`;
-  }
+      </div>`;
+  let page = 0;
+  let loading = false;
+  let ended = false;
+  const load = async (next = 1, append = false) => {
+    if (loading || ended) return;
+    loading = true;
+    if (!append) $('commentList').innerHTML = '<div class="comment-empty">加载评论…</div>';
+    try {
+      const payload = typeof src.commentsPage === 'function'
+        ? await src.commentsPage(t, next)
+        : { data: await src.comments(t), isEnd: true };
+      const rows = Array.isArray(payload?.data) ? payload.data : [];
+      if (!append) $('commentList').innerHTML = '';
+      if (!rows.length && !append) $('commentList').innerHTML = '<div class="comment-empty">这个作品还没有评论，或接口暂时没有返回。</div>';
+      else $('commentList').insertAdjacentHTML('beforeend', rows.map(rowHTML).join(''));
+      page = next;
+      ended = payload?.isEnd !== false;
+      $('commentFoot').innerHTML = ended ? (page > 1 ? '<span class="comment-more-note">已经到底了</span>' : '') : `<button class="mini-link" data-comment-more>加载更多评论</button>`;
+    } catch (e) {
+      $('commentList').innerHTML = `<div class="comment-empty">${esc(e.message || '评论加载失败')}</div>`;
+      ended = true;
+    } finally {
+      loading = false;
+    }
+  };
+  $('commentFoot').onclick = e => {
+    if (e.target.closest('[data-comment-more]')) load(page + 1, true);
+  };
+  await load(1, false);
 }
 
 function openMigrateModal() {
@@ -9722,6 +10416,7 @@ function bindEvents() {
       if (kind === 'plugins') installAllDomesticPlugins({ quiet: false });
       if (kind === 'server') openServerModal();
       if (kind === 'link') openLinkModal();
+      if (kind === 'browse') openMFBrowser(state.onlineSource);
       if (kind === 'account') openAccountModal();
       if (kind === 'manage') openPluginManager();
       if (kind === 'aggregate') {
@@ -10523,7 +11218,7 @@ async function boot() {
   window.liuli = {
     state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
-    openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
+    openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, toggleSceneMode, applySceneState,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     lrclibBestLyrics, queueRemoteLyricsFallback,

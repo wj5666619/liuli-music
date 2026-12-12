@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.19.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.19.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.20.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.20.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -74,7 +74,7 @@
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
 | 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
 | 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗列出 15 个国内平台音源，显示安装进度与失败原因，可单个安装、批量补装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
-| MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，自动映射 `search`、`getMediaSource`、`getLyric`、`importMusicSheet`、`getMusicComments`；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
+| MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
 | 歌词翻译 | YesPlayMusic / MusicFree | 支持双语 LRC（同时间戳第二行视为译文），也可按「歌名 + 歌手」从网易云拉取中文翻译；主歌词页与纯文字桌面歌词逐行显示译文，开关按本机记忆 |
 | 网易云账号 | YesPlayMusic / MusicFree | 支持扫码登录与 Cookie 登录，读取账号资料与「我的歌单」；Cookie 只写本机 IndexedDB，不内置版权音源，歌单交给平台插件解析 |
@@ -237,6 +237,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.20.0 更新：MusicFree 插件浏览与协议补齐
+
+这一版把 MusicFree 插件从「只能搜单曲」补到可浏览专辑、歌手、歌单与排行榜，并对齐上游的 P0 协议方法。
+
+- **协议方法补齐**：新增按类型搜索（单曲 / 专辑 / 歌手 / 歌单）、专辑详情、歌单详情、歌手作品（歌曲 / 专辑分页）、排行榜列表与详情、推荐标签与推荐歌单、单曲链接导入、歌曲信息、评论分页；新旧方法名自动择优，`sheet` 自动映射为 `playlist`，旧插件仍可正常使用。
+- **插件浏览弹窗**：在线页「浏览专辑 / 榜单」或音源卡片「浏览」进入；顶部切换推荐歌单 / 排行榜 / 搜索，歌单标签按 `pinned` 与分组全量展示，支持分页加载更多。
+- **详情与返回栈**：专辑、歌单、榜单详情显示封面、标题、简介、歌曲列表与「播放全部」；歌手详情可切「歌曲 / 专辑」，从歌手进入专辑后返回会回到歌手页，而不是直接跳回首页。
+- **单曲导入优先**：链接解析先尝试插件 `importMusicItem`，单曲直接入列；不支持单曲时再回退歌单导入，B 站单视频与普通歌单链接都保留原有能力。
+- **评论分页**：评论弹窗按页请求，底部提供「加载更多评论」，接口标记结束时显示「已经到底了」；若插件提供 `getMusicInfo`，标题下方补显示歌手 · 专辑 · 年份。
+- **兼容与样式**：所有新增浏览界面沿用琉璃的玻璃层次与紧凑列表，移动端自动收窄；旧版 `getMusicSheetInfo` / `getRecommendSheetTags` / `getRecommendSheetsByTag` / `importMusicSheet` 已用独立 mock 插件验证回退路径。
 
 ## 0.19.1 更新：应用体积与运行时内存压缩
 
@@ -772,7 +783,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
 - 平台账号已接网易云扫码 / Cookie，以及 QQ 音乐、酷狗的 Cookie 面板与资料 / 歌单读取；QQ / 酷狗歌单接口有风控，失败时会提示而不是报错。Cookie 以明文存本机 IndexedDB，公共电脑用完请「退出账号」。
 - 歌词翻译固定拉取网易云中文翻译；本地歌词与平台时间轴完全对不上时按行序兜底对齐，逐字（KRC / QRC）译文仍不支持。
-- 评论 / MV 只对提供 `getMusicComments` / 作品页的插件生效；MV 是外部打开原视频，不是站内视频播放器。
+- 评论 / MV 只对提供 `getMusicComments` / 作品页的插件生效；评论按插件返回的 `isEnd` 分页，MV 是外部打开原视频，不是站内视频播放器。
 - Electron 安装包已接入 `.github/workflows/build.yml` 三平台构建；0.19.1 本机已用 `electron-builder` 生成 Linux AppImage（77,045,886 B）并核对 asar 清单，Windows NSIS / 便携版与 macOS 产物由 CI 生成；全部未签名。
 
 ## Roadmap
@@ -803,6 +814,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.18.4：在线歌词 LRCLIB 自动兜底、过滤「暂无歌词」、桌面歌词提前显示首句
 - [x] 0.19.0：游戏模式 / 听歌模式全屏悬浮层，跨应用置顶、鼠标穿透与全局快捷键
 - [x] 0.19.1：封面视口懒加载与离屏卸载、双解码缓冲回收、隐藏窗口停帧、WebP 背景与包内资源压缩
+- [x] 0.20.0：MusicFree 插件协议补齐、专辑 / 歌手 / 歌单 / 排行榜浏览、单曲导入与评论分页
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口
