@@ -40,7 +40,19 @@ jobs:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
 
       - name: Build (${{ matrix.name }})
-        run: npx electron-builder ${{ matrix.args }} --publish never
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "build attempt $attempt"
+            if npx electron-builder ${{ matrix.args }} --publish never; then
+              exit 0
+            fi
+            if [ "$RUNNER_OS" = "macOS" ]; then
+              hdiutil detach "/Volumes/LiuliMusic" -force || true
+            fi
+            sleep 15
+          done
+          exit 1
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
