@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.18.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.3)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.3)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.18.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.4)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.4)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -236,6 +236,15 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.18.4 更新：在线歌词自动兜底，桌面歌词不再只剩歌名
+
+这一版修的是「插件没给歌词时，桌面歌词只显示 ♪ 歌名」的问题。
+
+- **在线曲目自动补词**：插件没有返回歌词、或只返回「暂无歌词」时，后台用 LRCLIB 按歌名 / 歌手 / 时长匹配，命中后直接刷新主歌词页和桌面歌词，不阻塞播放。
+- **过滤伪歌词**：结构化歌词解析不出有效行、或内容只有「暂无歌词」时，不再把它当成有效歌词。
+- **首句提前显示**：歌曲前奏较长、还没到第一句时间轴时，桌面歌词先显示第一句，不再只显示歌名；下一句也会正确显示。
+- **本地歌曲行为不变**：仍然优先用同名 `.lrc`、内嵌歌词或手动导入。
 
 ## 0.18.3 更新：补入 YouTube Music 扩展源
 
@@ -747,6 +756,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.18.1：多源并行换源、网络错误重试、播放失败自动换源与严格同名匹配
 - [x] 0.18.2：上游音源目录同步、14 个可选扩展源、保留自定义插件、结构化歌词转增强 LRC
 - [x] 0.18.3：补入 YouTube Music 扩展源，目录 15 默认 + 15 扩展
+- [x] 0.18.4：在线歌词 LRCLIB 自动兜底、过滤「暂无歌词」、桌面歌词提前显示首句
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口

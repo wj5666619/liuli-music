@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.18.3';
+const APP_VERSION = '0.18.4';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -3009,6 +3009,10 @@ function buildLyricRows(t) {
   return rows;
 }
 
+function lrcHasLyrics(lrc) {
+  return !!lrc && parseLRC(lrc).some(line => line.text && !/^暂无歌词$/.test(line.text.trim()));
+}
+
 function syncLyricTransButton() {
   const btn = $('btnLyricTrans');
   if (!btn) return;
@@ -3110,6 +3114,66 @@ async function toggleLyricTranslation() {
   }
 }
 
+async function lrclibBestLyrics(t) {
+  const queries = [`${t?.title || ''} ${t?.artist || ''}`.trim(), t?.title || ''].filter(Boolean);
+  let results = [];
+  for (const q of queries) {
+    const res = await withTimeout(
+      fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(12000)
+      }),
+      14000, '歌词请求超时'
+    );
+    if (!res.ok) throw new Error(`LRCLIB HTTP ${res.status}`);
+    const data = await res.json();
+    if (Array.isArray(data) && data.length) { results = data; break; }
+  }
+  const synced = results.filter(x => x && x.syncedLyrics && !x.instrumental);
+  if (!synced.length) return null;
+  const nt = normMatch(t?.title), na = normMatch(t?.artist);
+  const scored = synced.map(x => {
+    let score = 0;
+    if (normMatch(x.trackName) === nt) score += 100;
+    else if (normMatch(x.trackName).includes(nt) || nt.includes(normMatch(x.trackName))) score += 45;
+    if (na && normMatch(x.artistName) === na) score += 60;
+    else if (na && (normMatch(x.artistName).includes(na) || na.includes(normMatch(x.artistName)))) score += 20;
+    if (t?.duration && x.duration) {
+      const d = Math.abs(Number(x.duration) - Number(t.duration));
+      if (d <= 2) score += 30;
+      else if (d <= 8) score += 10;
+      else score -= Math.min(30, d / 10);
+    }
+    return { x, score };
+  }).sort((a, b) => b.score - a.score);
+  return scored[0]?.x || null;
+}
+
+const remoteLyricsCache = new Map();
+function queueRemoteLyricsFallback(t) {
+  if (!t?.remote || t._lyricsFallback || lrcHasLyrics(t.lrc)) return;
+  const key = `${normMatch(t.title)}|${normMatch(t.artist)}|${Math.round(Number(t.duration) || 0)}`;
+  t._lyricsFallback = true;
+  const apply = lrc => {
+    if (!lrc || lrcHasLyrics(t.lrc)) return;
+    t.lrc = lrc;
+    t.lrcSource = t.lrcSource || 'LRCLIB · 自动补词';
+    if (currentTrack()?.id === t.id) {
+      state.lyrics = buildLyricRows(t);
+      renderLyrics();
+      pushLyricsState(true);
+    }
+  };
+  if (remoteLyricsCache.has(key)) { apply(remoteLyricsCache.get(key)); return; }
+  lrclibBestLyrics(t).then(best => {
+    const lrc = best?.syncedLyrics || '';
+    if (!lrc) return;
+    remoteLyricsCache.set(key, lrc);
+    if (remoteLyricsCache.size > 24) remoteLyricsCache.delete(remoteLyricsCache.keys().next().value);
+    apply(lrc);
+  }).catch(() => {});
+}
+
 async function fetchOnlineLyrics(t = currentTrack()) {
   if (!t) { toast('先选一首歌', true); return; }
   if (t.remote) { toast('在线曲目请先下载到本地再匹配歌词', true); return; }
@@ -3119,42 +3183,11 @@ async function fetchOnlineLyrics(t = currentTrack()) {
   }
   toast('正在 LRCLIB 匹配歌词…', false, 0);
   try {
-    const queries = [`${t.title || ''} ${t.artist || ''}`.trim(), t.title || ''].filter(Boolean);
-    let results = [];
-    for (const q of queries) {
-      const res = await withTimeout(
-        fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(12000)
-        }),
-        14000, '歌词请求超时'
-      );
-      if (!res.ok) throw new Error(`LRCLIB HTTP ${res.status}`);
-      const data = await res.json();
-      if (Array.isArray(data) && data.length) { results = data; break; }
-    }
-    const synced = results.filter(x => x && x.syncedLyrics && !x.instrumental);
-    if (!synced.length) {
+    const best = await lrclibBestLyrics(t);
+    if (!best) {
       toast('LRCLIB 没有找到带时间轴的歌词，试试在搜索框手动找，或导入 .lrc', true, 4200);
       return;
     }
-    const nt = normMatch(t.title), na = normMatch(t.artist);
-    const scored = synced.map(x => {
-      let score = 0;
-      if (normMatch(x.trackName) === nt) score += 100;
-      else if (normMatch(x.trackName).includes(nt) || nt.includes(normMatch(x.trackName))) score += 45;
-      if (na && normMatch(x.artistName) === na) score += 60;
-      else if (na && (normMatch(x.artistName).includes(na) || na.includes(normMatch(x.artistName)))) score += 20;
-      if (t.duration && x.duration) {
-        const d = Math.abs(Number(x.duration) - Number(t.duration));
-        if (d <= 2) score += 30;
-        else if (d <= 8) score += 10;
-        else score -= Math.min(30, d / 10);
-      }
-      return { x, score };
-    }).sort((a, b) => b.score - a.score);
-    const best = scored[0]?.x;
-    if (!best) { toast('没有足够匹配的歌词', true); return; }
     t.lrc = best.syncedLyrics;
     t.lrcOffset = 0;
     t.transLrc = null;
@@ -3850,7 +3883,7 @@ function musicFreeSource(def, plugin) {
       try { media = await plugin.getMediaSource.call(plugin, t.mfItem, wanted); } catch (e) { media = null; }
       if (!media?.url && wanted !== 'high') media = await plugin.getMediaSource.call(plugin, t.mfItem, 'high');
       if (!media?.url) throw new Error('音源没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
-      let lrc = t.lrc || null;
+      let lrc = lrcHasLyrics(t.lrc) ? t.lrc : null;
       let transLrc = t.transLrc || null;
       if (!lrc) {
         // 新插件把 KRC / QRC 这类逐字歌词放在 getWordByWordLyric 或 lines 里；
@@ -3861,7 +3894,9 @@ function musicFreeSource(def, plugin) {
           try {
             const raw = await plugin[method].call(plugin, t.mfItem);
             const payload = mfLyricPayload(raw);
-            if (payload.lrc) {
+            // 有的插件会把「暂无歌词」也包成 LRC，或返回解析不出行的结构化数据；
+            // 这种结果不能挡住后面的 getLyric / LRCLIB 兜底。
+            if (lrcHasLyrics(payload.lrc)) {
               lrc = payload.lrc;
               transLrc = payload.transLrc || transLrc;
               break;
@@ -5414,6 +5449,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   applyPalette(t);
   renderNow();
   renderLyrics();
+  queueRemoteLyricsFallback(t);
   updateProgress();
   try { el.currentTime = pendingSeek || 0; } catch (e) { /* metadata 还没到 */ }
 
@@ -10268,6 +10304,7 @@ async function boot() {
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
+    lrclibBestLyrics, queueRemoteLyricsFallback,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,

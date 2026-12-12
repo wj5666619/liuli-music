@@ -125,10 +125,12 @@ function tick() {
     if (idx !== lastIdx) {
       lastIdx = idx;
       const cur = lyrics[idx];
-      const next = lyrics[idx + 1];
+      const upcoming = idx < 0 ? lyrics[0] : null;
+      const next = idx < 0 ? lyrics[1] : lyrics[idx + 1];
+      const shown = cur || upcoming;
       $('linePrev').textContent = idx > 0 ? lyrics[idx - 1].text : '';
-      fillLine($('lineCur'), cur || { text: '♪ ' + (p.title || '') });
-      const tr = p.trans && cur && cur.tr ? cur.tr : '';
+      fillLine($('lineCur'), shown || { text: '♪ ' + (p.title || '') });
+      const tr = p.trans && shown && shown.tr ? shown.tr : '';
       $('lineTr').textContent = tr;
       $('lineTr').style.display = tr ? 'block' : 'none';
       $('lineNext').textContent = next ? next.text : '';
