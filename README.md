@@ -2,12 +2,12 @@
 
 本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化、本地无缝播放、Last.fm / ListenBrainz 记录与 Discord Presence，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
+这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 10」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；0.18.2 起另有 14 个可选扩展音源，需在「音源插件」里手动安装。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.18.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.18.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.2)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -236,6 +236,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.18.2 更新：同步上游音源目录，插件升级不再清空自定义源
+
+这一版只做“音源数据同步 + 兼容层”，不引入 GPL 客户端源码，也不把 58 个插件一股脑塞进默认安装。
+
+- **7 个默认音源跟到上游最新版**：网易云 1.9.66、酷我 1.9.47、咪咕 1.9.39、汽水 1.9.60、蜻蜓 1.1.0、番茄 1.4.0、猫耳 1.2.0；QQ、酷狗、千千、华为、5sing、B 站、喜马拉雅、荔枝保持原版本。
+- **新增 14 个可选扩展音源**：一听、街声、快音、Apple Music、Jamendo、聚合、JOOX、好听轻音乐、番茄有声书、懒人听书、博看听书、网易云电台、CCTV 听音、相声评书。它们放在「可选扩展音源」分组，默认启动不安装，避免首屏被大量失效源拖慢。
+- **目录升级不再清空全部插件**：`pluginCatalogVersion` 升到 2，升级时只替换默认目录里的 15 个旧条目，用户手动导入的插件和已装的扩展源会保留。
+- **默认音源安装改为 3 路并发**：首次启动 15 个插件从约 50 秒降到约 10–15 秒（视网络而定），单个源失败不影响其它源。
+- **接入 MusicFree 结构化歌词**：插件通过 `lines` / `getWordByWordLyric` 返回 KRC / QRC 逐字时间时，会转换成琉璃的增强 LRC，逐字高亮和行级翻译都能直接显示；普通 `rawLrc` 插件仍走原路径。
+- **本次不同步**：MusicFree 的 AGPL 客户端源码、LX / CeruMusic / Baka 插件格式，以及上游无许可证的插件源码都不并入本仓库；只同步插件目录元数据，插件仍由用户在本地安装执行。
 
 ## 0.18.1 更新：多源换源更稳，播放失败会自动再换
 
@@ -694,7 +705,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 
 - `m4a` / `aac` 的内嵌标签未解析，用文件名兜底（`歌手 - 歌名` 会自动拆分）。
 - 不支持 WMA；FLAC 与 MP3 的播放能力取决于浏览器。
-- 歌词只支持标准 LRC，不解析 KRC / QRC 逐字格式。
+- 本地歌词文件只解析标准 LRC；插件返回的 `lines` / `getWordByWordLyric`（KRC / QRC 逐字）会转成增强 LRC，但本地 `.krc` / `.qrc` 文件仍不直接解析；音译、伴唱标记暂未显示。
 - 批量导入以 3 路并发解析（读标签 + 解码时长 + 取色），约每首 0.2~0.6 秒；几千首仍需要等待。批量标签弹窗一次最多列出全部曲目，超大曲库建议先用筛选缩小范围。
 - 远程音源不参与均衡器与频谱；封面、歌词取不到时显示占位。
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
@@ -726,6 +737,9 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.17.0：本地双 deck 无缝播放、Last.fm / ListenBrainz 记录、Discord Presence
 - [x] 0.18.0：播放高亮与进度重绘治理、空闲动画停转、弹窗焦点闭环与视图过渡
 - [x] 0.18.1：多源并行换源、网络错误重试、播放失败自动换源与严格同名匹配
+- [x] 0.18.2：上游音源目录同步、14 个可选扩展源、保留自定义插件、结构化歌词转增强 LRC
+- [ ] 音译 / 伴唱歌词显示
+- [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）

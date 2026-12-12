@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.18.1';
+const APP_VERSION = '0.18.2';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -231,7 +231,10 @@ const pluginSources = new Map();   // sourceId -> source（含插件元信息）
 let pluginErrors = [];
 let lastPluginError = '';
 const PLUGIN_MARKET = PLUGIN_CATALOG;
+const DEFAULT_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => !entry.extended);
+const EXTENDED_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => entry.extended);
 let pluginCatalogTask = null;
+let pluginExtraTask = null;
 
 const lyricsChan = 'BroadcastChannel' in window ? new BroadcastChannel('liuli-lyrics') : null;
 let lyricsWin = null;
@@ -3716,7 +3719,8 @@ function execMusicFreePlugin(def) {
     },
     appVersion: APP_VERSION,
     os: 'web',
-    lang: 'zh-CN'
+    lang: 'zh-CN',
+    capabilities: { structuredLyric: true }
   };
   const fn = new Function('module', 'exports', 'require', 'env', 'console', 'liuli',
     `"use strict";\n${def.code}\n//# sourceURL=musicfree-${def.id}.js`);
@@ -3763,6 +3767,63 @@ function mfItemFromPlugin(item, plugin, sourceId) {
   };
 }
 
+function mfLyricStamp(ms) {
+  const centis = Math.max(0, Math.round((Number(ms) || 0) / 10));
+  const m = Math.floor(centis / 6000);
+  const s = Math.floor((centis % 6000) / 100);
+  const cs = centis % 100;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function mfRawText(value) {
+  if (typeof value === 'string') {
+    const text = value.replace(/\s+/g, ' ').trim();
+    return { text, segments: null };
+  }
+  if (!Array.isArray(value)) return { text: '', segments: null };
+  const segments = [];
+  for (const raw of value) {
+    if (!raw) continue;
+    const text = String(raw.text ?? '');
+    if (!text) continue;
+    const start = Number(raw.start);
+    segments.push({ text, start: Number.isFinite(start) ? start : null });
+  }
+  const text = segments.map(segment => segment.text).join('').trim();
+  return { text, segments: segments.some(segment => segment.start != null) ? segments : null };
+}
+
+function mfStructuredLineLrc(line, key = 'original') {
+  const start = Number(line?.start);
+  if (!Number.isFinite(start) || start < 0) return '';
+  const { text, segments } = mfRawText(line?.[key]);
+  if (!text) return '';
+  const body = segments
+    ? segments.map(segment => `${segment.start != null ? `<${mfLyricStamp(segment.start)}>` : ''}${segment.text}`).join('')
+    : text;
+  return `[${mfLyricStamp(start)}]${body}`;
+}
+
+/* 把 MusicFree 的结构化歌词（lines，毫秒 + 片段）转成琉璃已经能渲染的增强 LRC。 */
+function mfLyricPayload(raw) {
+  if (typeof raw === 'string') return { lrc: raw, transLrc: null };
+  if (!raw || typeof raw !== 'object') return { lrc: null, transLrc: null };
+  const lines = Array.isArray(raw.lines) ? raw.lines : null;
+  if (lines?.length) {
+    const lrc = lines.map(line => mfStructuredLineLrc(line, 'original')).filter(Boolean).join('\n');
+    const trans = lines.map(line => mfStructuredLineLrc(line, 'translation')).filter(Boolean).join('\n');
+    if (lrc) {
+      const topTranslation = typeof raw.translation === 'string' ? raw.translation : null;
+      return { lrc, transLrc: trans || topTranslation };
+    }
+  }
+  const lrc = typeof raw.rawLrc === 'string' ? raw.rawLrc
+    : (typeof raw.lyric === 'string' ? raw.lyric : (typeof raw.lrc === 'string' ? raw.lrc : null));
+  const transLrc = typeof raw.translation === 'string' ? raw.translation
+    : (typeof raw.transLrc === 'string' ? raw.transLrc : (typeof raw.tlyric === 'string' ? raw.tlyric : null));
+  return { lrc, transLrc };
+}
+
 function musicFreeSource(def, plugin) {
   const sourceId = `${def.id}:mf`;
   const name = String(plugin.platform || plugin.title || def.name || 'MusicFree 音源');
@@ -3791,12 +3852,22 @@ function musicFreeSource(def, plugin) {
       if (!media?.url) throw new Error('音源没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
       let lrc = t.lrc || null;
       let transLrc = t.transLrc || null;
-      if (!lrc && typeof plugin.getLyric === 'function') {
-        try {
-          const ly = await plugin.getLyric.call(plugin, t.mfItem);
-          lrc = ly?.rawLrc || ly?.lyric || null;
-          transLrc = ly?.translation || ly?.transLrc || ly?.tlyric || transLrc;
-        } catch (e) { /* 歌词失败不影响播放 */ }
+      if (!lrc) {
+        // 新插件把 KRC / QRC 这类逐字歌词放在 getWordByWordLyric 或 lines 里；
+        // 先取逐字版，失败再退回普通 LRC，避免多打一次取词请求。
+        const methods = ['getWordByWordLyric', 'getLyric'];
+        for (const method of methods) {
+          if (typeof plugin[method] !== 'function') continue;
+          try {
+            const raw = await plugin[method].call(plugin, t.mfItem);
+            const payload = mfLyricPayload(raw);
+            if (payload.lrc) {
+              lrc = payload.lrc;
+              transLrc = payload.transLrc || transLrc;
+              break;
+            }
+          } catch (e) { /* 换下一个歌词方法，失败不影响播放 */ }
+        }
       }
       const playUrl = mfProxyURL(media.url, media.headers || {}, media.userAgent || '');
       return {
@@ -4285,48 +4356,64 @@ async function clearAllPlugins() {
   return old.length;
 }
 
-async function installAllDomesticPlugins({ quiet = false, force = false } = {}) {
-  if (pluginCatalogTask) return pluginCatalogTask;
-  pluginCatalogTask = (async () => {
-    let ok = 0, skip = 0, fail = 0;
-    const errors = [];
-    for (const entry of PLUGIN_MARKET) {
-      const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
-      if (!force && installed && !installed.error) {
-        skip++;
-        continue;
-      }
-      if (installed) await removePluginDef(installed);
-      const result = await installCatalogEntry(entry, { quiet: true });
-      if (result.ok) ok++;
-      else { fail++; errors.push(`${entry.name}：${result.error}`); }
-      if (!quiet) {
-        const done = ok + skip + fail;
-        toast(`正在安装国内平台音源 ${done}/${PLUGIN_MARKET.length} · ${entry.name}`, fail > 0, 2400);
-      }
+async function installCatalogGroup(entries, { quiet = false, force = false, label = '音源', trackVersion = false } = {}) {
+  let ok = 0, skip = 0, fail = 0;
+  const errors = [];
+  await mapLimit(entries, 3, async entry => {
+    const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
+    if (!force && installed && !installed.error) {
+      skip++;
+      return;
     }
+    if (installed) await removePluginDef(installed);
+    const result = await installCatalogEntry(entry, { quiet: true });
+    if (result.ok) ok++;
+    else { fail++; errors.push(`${entry.name}：${result.error}`); }
+    if (!quiet) {
+      const done = ok + skip + fail;
+      toast(`正在安装${label} ${done}/${entries.length} · ${entry.name}`, fail > 0, 2400);
+    }
+  });
+  if (trackVersion) {
     await dbSetSetting('pluginCatalogVersion', PLUGIN_CATALOG_VERSION).catch(() => {});
     await dbSetSetting('pluginCatalogFailures', errors).catch(() => {});
     await dbSetSetting('pluginCatalogInstalledAt', Date.now()).catch(() => {});
-    renderAll();
-    if (!quiet) {
-      toast(`国内平台音源：新增 ${ok} 个${skip ? `，已是最新 ${skip} 个` : ''}${fail ? `，失败 ${fail} 个` : ''}`, fail > 0, 4600);
-    }
-    return { ok, skip, fail, errors };
-  })().finally(() => { pluginCatalogTask = null; });
+  }
+  renderAll();
+  if (!quiet) {
+    toast(`${label}：新增 ${ok} 个${skip ? `，已是最新 ${skip} 个` : ''}${fail ? `，失败 ${fail} 个` : ''}`, fail > 0, 4600);
+  }
+  return { ok, skip, fail, errors };
+}
+
+async function installAllDomesticPlugins({ quiet = false, force = false } = {}) {
+  if (pluginCatalogTask) return pluginCatalogTask;
+  pluginCatalogTask = installCatalogGroup(DEFAULT_PLUGIN_MARKET, {
+    quiet, force, label: '国内平台音源', trackVersion: true
+  }).finally(() => { pluginCatalogTask = null; });
   return pluginCatalogTask;
+}
+
+async function installExtendedPlugins({ quiet = false, force = false } = {}) {
+  if (pluginExtraTask) return pluginExtraTask;
+  pluginExtraTask = installCatalogGroup(EXTENDED_PLUGIN_MARKET, {
+    quiet, force, label: '扩展音源'
+  }).finally(() => { pluginExtraTask = null; });
+  return pluginExtraTask;
 }
 
 async function ensureDomesticPlugins(savedSettings = {}) {
   const version = Number(savedSettings.pluginCatalogVersion) || 0;
   if (version >= PLUGIN_CATALOG_VERSION) return;
-  const oldCount = state.plugins.length;
-  if (oldCount) await clearAllPlugins();
+  // 只替换默认目录里的旧条目，保留用户自己导入的插件和可选扩展音源。
+  const defaultIds = new Set(DEFAULT_PLUGIN_MARKET.map(entry => entry.id));
+  const oldCatalog = state.plugins.filter(p => defaultIds.has(p.catalogId) || defaultIds.has(p.marketId));
+  for (const def of oldCatalog) await removePluginDef(def);
   const result = await installAllDomesticPlugins({ quiet: true, force: true });
-  if (oldCount && result.ok) {
-    toast(`已删除 ${oldCount} 个旧音源，安装 ${result.ok} 个国内平台音源`, false, 4800);
+  if (oldCatalog.length && result.ok) {
+    toast(`已更新 ${oldCatalog.length} 个音源，保留其他插件；新增 ${result.ok} 个`, false, 4800);
   } else if (result.fail) {
-    toast(`旧音源已清空；${result.fail} 个国内平台音源安装失败，可在「在线音源」重试`, true, 5200);
+    toast(`有 ${result.fail} 个国内平台音源安装失败，可在「音源插件」里重试`, true, 5200);
   }
 }
 
@@ -4474,7 +4561,7 @@ function openPluginManager() {
       <button class="icon-btn" data-remove title="删除插件">${icon('trash')}</button>
     </div>`).join('');
 
-  const market = PLUGIN_MARKET.map(entry => {
+  const renderMarketRows = entries => entries.map(entry => {
     const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
     const same = !!installed;
     return `
@@ -4487,7 +4574,10 @@ function openPluginManager() {
         <button class="mini-link" data-market-install="${entry.id}" ${same ? 'disabled' : ''}>${same ? '已安装' : (installed ? '更新' : '安装')}</button>
       </div>`;
   }).join('');
-  const installedCatalog = state.plugins.filter(p => p.catalogId || p.marketId).length;
+  const market = renderMarketRows(DEFAULT_PLUGIN_MARKET);
+  const extraMarket = renderMarketRows(EXTENDED_PLUGIN_MARKET);
+  const installedDefault = state.plugins.filter(p => DEFAULT_PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
+  const installedExtra = state.plugins.filter(p => EXTENDED_PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
 
   card.innerHTML = `
     <h3>音源插件</h3>
@@ -4498,13 +4588,15 @@ function openPluginManager() {
       <button class="mini-link" data-line-install>导入</button>
     </div>
     <p class="market-tip">依赖 axios / cheerio / crypto-js / dayjs / he 已内置；插件优先从 jsDelivr 下载，失败自动切 GitHub Pages。VIP、付费、DRM 曲目仍可能无法播放。</p>
-    <div class="market-head">国内平台音源 <em>${installedCatalog}/${PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-all>${pluginCatalogTask ? '安装中…' : '一键补装全部'}</button></div>
+    <div class="market-head">国内平台音源 <em>${installedDefault}/${DEFAULT_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-all>${pluginCatalogTask ? '安装中…' : '一键补装全部'}</button></div>
     <div class="plugin-list market-list">${market}</div>
+    <div class="market-head">可选扩展音源 <em>${installedExtra}/${EXTENDED_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-extra>${pluginExtraTask ? '安装中…' : '一键安装扩展'}</button></div>
+    <div class="plugin-list market-list">${extraMarket}</div>
     <div class="market-head">已安装 <em>${state.plugins.length} 个</em></div>
     <div class="plugin-list">${list || '<div class="pl-empty">还没有插件。<br>点上面的「一键补装全部」，或安装本地 .js。</div>'}</div>
     <div class="modal-actions">
       <button class="btn" data-close>关闭</button>
-      <button class="btn" data-market-all-bottom>${pluginCatalogTask ? '正在安装…' : '一键安装全部'}</button>
+      <button class="btn" data-market-all-bottom>${pluginCatalogTask ? '正在安装…' : '补装国内平台音源'}</button>
       <button class="btn primary" data-install>安装 .js</button>
     </div>`;
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
@@ -4514,6 +4606,12 @@ function openPluginManager() {
     if (e.target.closest('[data-market-all]') || e.target.closest('[data-market-all-bottom]')) {
       close();
       await installAllDomesticPlugins({ quiet: false });
+      openPluginManager();
+      return;
+    }
+    if (e.target.closest('[data-market-extra]')) {
+      close();
+      await installExtendedPlugins({ quiet: false });
       openPluginManager();
       return;
     }
@@ -10172,8 +10270,8 @@ async function boot() {
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
-    PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin,
-    installAllDomesticPlugins, clearAllPlugins, ensureDomesticPlugins,
+    PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
+    installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
     importPluginLine, installPluginSubscription,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,
