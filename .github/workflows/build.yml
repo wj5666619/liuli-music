@@ -39,6 +39,9 @@ jobs:
         env:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
 
+      - name: Build UI bundle
+        run: npm run build:ui
+
       - name: Build (${{ matrix.name }})
         shell: bash
         run: |
@@ -83,7 +86,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: 琉璃音乐 ${{ github.ref_name }}
-          body_path: docs/release-0.20.0.md
+          body_path: docs/release-0.20.1.md
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage

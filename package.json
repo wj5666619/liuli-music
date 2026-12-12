@@ -1,15 +1,20 @@
 {
   "name": "liuli-music",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "private": true,
   "type": "module",
   "description": "琉璃音乐 · 本地优先的全平台音乐播放器",
   "author": "Liuli Music <liuli-music@users.noreply.github.com>",
   "main": "electron/main.cjs",
   "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:ui": "node scripts/build-ui.mjs"
+  },
   "devDependencies": {
     "electron": "^33.2.0",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "terser": "^5.31.0"
   },
   "overrides": {
     "universalify": "2.0.1"
@@ -33,7 +38,8 @@
       "LICENSE",
       "package.json",
       "assets/**/*",
-      "!assets/icon-app.png",
+      "!assets/js/app.js",
+      "!assets/vendor/README.md",
       "electron/**/*"
     ],
     "win": {

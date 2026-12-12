@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.20.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.20.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.20.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.20.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,18 @@
 
 ![逐字歌词](docs/preview-karaoke.png)
 
+## 0.20.1 更新：更小的包，更低的常驻内存
+
+这一版不加新功能，只压缩包体、降低内存，并让曲库封面在长期使用后不再膨胀。
+
+- **封面入库即压缩**：本地导入、下载缓存写入、备份恢复的封面，在入库前缩到最长边 720px 的 WebP；列表、详情、桌面歌词仍保持清晰，IndexedDB 里不再堆积几 MB 的原图。
+- **曲库封面一键回收**：外观设置新增「压缩曲库封面」，只处理大于 8KB 的旧封面，分批写回 IndexedDB，结束后清理 Blob URL 缓存。浏览器实测 4 张 900×900 封面从 1.13MB 降到 0.39MB。
+- **小内存设备自动轻量**：检测到 `navigator.deviceMemory ≤ 4GB` 时默认开启轻量模式，封面缓存 28 张、在线结果 180 条、单张封面数据 10MB；8GB 及以上仍是 48 张 / 300 条 / 16MB。
+- **缓存上限自适应**：封面、在线结果和取色数据统一由性能档位计算，切换轻量模式立即收紧，不再依赖散落的固定常量。
+- **二维码按需加载**：56KB 的二维码库从首屏移除，只有点「扫码登录」时才加载；首屏少解析一个脚本，失败会提示改用 Cookie 登录。
+- **包内资源瘦身**：`icon.ico` 251→121KB（去掉重复的 128px 帧），四张背景 284→192KB，运行脚本 478→318KB（源码不进安装包）；2.8MB 未引用的 `icon-app.png` 直接从仓库删除。
+- **构建自动化**：新增 `npm run build:ui`，CI 在打包和 Pages 部署前重新生成 `app.min.js`，避免压缩脚本与源码不同步。
+
 ## 0.20.0 更新：MusicFree 插件浏览与协议补齐
 
 这一版把 MusicFree 插件从「只能搜单曲」补到可浏览专辑、歌手、歌单与排行榜，并对齐上游的 P0 协议方法。
@@ -428,7 +440,7 @@ Last.fm 和 Discord 都需要用户自己的应用凭据（Last.fm API account�
 
 - **只带三套 Electron 语言包**：保留 `zh-CN` / `zh-TW` / `en-US`，删除 50 套未使用语言，`locales` 从约 42.2 MB 降到 1.5 MB（-96%）。
 - **安装包最大压缩**：NSIS / portable 使用 `compression: maximum`。
-- **移除未引用资源**：`assets/icon-app.png`（1536×1536，2.8 MB）没有被界面、清单或 Service Worker 引用，不再打进安装包。
+- **移除未引用资源**：`assets/icon-app.png`（1536×1536，2.8 MB）没有被界面、清单或 Service Worker 引用，0.20.1 起已从仓库删除。
 - **结果**：Windows 安装包 92.8 → 82.7 MB（-10.9%），便携版 85.2 → 75.8 MB（-11.1%），`app.asar` 5.46 → 2.59 MB（-52.6%）。
 - **其他平台**：macOS `.dmg` 约 -20%，Linux AppImage 112.9 → 78.4 MB（-30.6%），deb 90.3 → 79.5 MB（-12%）。
 - **启动回归**：打包版冷启动页面加载约 0.33 秒，15 个音源插件、曲库和歌词功能正常。
@@ -815,6 +827,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.19.0：游戏模式 / 听歌模式全屏悬浮层，跨应用置顶、鼠标穿透与全局快捷键
 - [x] 0.19.1：封面视口懒加载与离屏卸载、双解码缓冲回收、隐藏窗口停帧、WebP 背景与包内资源压缩
 - [x] 0.20.0：MusicFree 插件协议补齐、专辑 / 歌手 / 歌单 / 排行榜浏览、单曲导入与评论分页
+- [x] 0.20.1：封面入库压缩与一键回收、小内存自动轻量、二维码懒加载、包内资源瘦身
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口

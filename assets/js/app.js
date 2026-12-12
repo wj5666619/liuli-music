@@ -16,9 +16,26 @@ import {
 import { HOT_CHART, buildHotTracks } from './hot.js';
 import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-catalog.js';
 
+const scriptLoads = new Map();
+function loadScriptOnce(src) {
+  if (scriptLoads.has(src)) return scriptLoads.get(src);
+  const p = new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = src;
+    el.async = true;
+    el.onload = () => resolve(true);
+    el.onerror = () => reject(new Error(`加载 ${src} 失败`));
+    document.head.appendChild(el);
+  }).catch(e => { scriptLoads.delete(src); throw e; });
+  scriptLoads.set(src, p);
+  return p;
+}
+
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.20.0';
+const APP_VERSION = '0.20.1';
+const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
+const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -68,7 +85,7 @@ const state = {
   eqEnabled: true,
   eqPreset: 'flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  lowMemory: false,
+  lowMemory: LOW_MEMORY_DEVICE,
   rgEnabled: true,
   webdav: { url: '', user: '', pass: '', file: 'liuli-backup.json' },
   downloads: {
@@ -154,8 +171,9 @@ const EQ_PRESETS = {
 };
 
 const coverURLs = new Map();
-const COVER_URL_LIMIT = 48;
-const ONLINE_MAP_LIMIT = 300;
+let coverLimit = LOW_MEMORY_DEVICE ? 28 : 48;
+let onlineLimit = LOW_MEMORY_DEVICE ? 180 : 300;
+let coverDataLimit = LOW_MEMORY_DEVICE ? 10 : 16;
 let audioSrcUrl = null;
 let actx = null, analyser = null, gainNode = null, freqData = null, graphReady = false;
 const mediaSources = new WeakMap();
@@ -267,7 +285,7 @@ function coverURL(t) {
   }
   const url = URL.createObjectURL(t.cover);
   coverURLs.set(t.id, url);
-  if (coverURLs.size > COVER_URL_LIMIT) scheduleCoverTrim();
+  if (coverURLs.size > coverLimit) scheduleCoverTrim();
   return url;
 }
 
@@ -343,14 +361,14 @@ function scheduleCoverTrim() {
 
 // 只回收当前页面没有引用的封面，避免大专辑墙里已渲染的封面被误撤销
 function trimCoverCache() {
-  if (coverURLs.size <= COVER_URL_LIMIT) return;
+  if (coverURLs.size <= coverLimit) return;
   const used = new Set();
   document.querySelectorAll('img').forEach(img => {
     const src = img.currentSrc || img.src;
     if (src) used.add(src);
   });
   // 当前视图引用的必须保留；其余只留 8 张余量，离开大视图后尽快回落
-  const target = Math.min(COVER_URL_LIMIT, used.size + 8);
+  const target = Math.min(coverLimit, used.size + (state.lowMemory ? 4 : 8));
   for (const [id, url] of coverURLs) {
     if (coverURLs.size <= target) break;
     if (used.has(url)) continue;
@@ -1782,7 +1800,7 @@ function updateVlist(force = false) {
 
 function renderMainView() {
   pruneOnlineMap();
-  if (coverURLs.size > COVER_URL_LIMIT) scheduleCoverTrim();
+  if (coverURLs.size > coverLimit) scheduleCoverTrim();
   const hero = $('hero');
   const listBox = $('trackList');
   const sortWrap = $('sort') && $('sort').closest('.sort-wrap');
@@ -2285,13 +2303,13 @@ function normOnline(item, src) {
 
 // 在线条目只保留“当前列表 + 队列 + 正在播放”，避免跨平台搜索越用越占内存
 function pruneOnlineMap() {
-  if (onlineMap.size <= ONLINE_MAP_LIMIT) return;
+  if (onlineMap.size <= onlineLimit) return;
   const keep = new Set();
   if (state.currentId) keep.add(state.currentId);
   for (const id of state.queue || []) keep.add(id);
   for (const t of state.onlineList || []) keep.add(t.id);
   for (const id of onlineMap.keys()) {
-    if (onlineMap.size <= ONLINE_MAP_LIMIT) break;
+    if (onlineMap.size <= onlineLimit) break;
     if (!keep.has(id)) onlineMap.delete(id);
   }
 }
@@ -2901,7 +2919,8 @@ async function downloadTaskRun(task) {
     track.license = t.license || task.license;
     track.licenseUrl = t.licenseUrl || task.licenseUrl;
     track.pageUrl = t.pageUrl || task.pageUrl;
-    track.cover = cover ? new Blob([cover.data], { type: cover.mime }) : null;
+    const coverBlob = cover ? await optimizeCoverBlob(new Blob([cover.data], { type: cover.mime })) : null;
+    track.cover = coverBlob;
     track.colors = t.colors || hashPalette(t.title || task.title);
     track.lrc = lyrics || t.lrc || null;
 
@@ -5588,7 +5607,7 @@ function coverDataURL(t) {
     const fr = new FileReader();
     fr.onload = () => {
       coverDataCache.set(t.id, fr.result);
-      if (coverDataCache.size > 16) coverDataCache.delete(coverDataCache.keys().next().value);
+      if (coverDataCache.size > coverDataLimit) coverDataCache.delete(coverDataCache.keys().next().value);
       resolve(fr.result);
     };
     fr.onerror = () => resolve('');
@@ -7053,7 +7072,8 @@ async function importFiles(files) {
     const title = (tags.title || guess.title || baseName(f.name) || f.name).trim();
     const artist = (tags.artist || guess.artist || '未知歌手').trim();
     const duration = (tags.duration && tags.duration > 1) ? tags.duration : await readFileDuration(f);
-    const colors = tags.cover ? (await extractPalette(tags.cover)) : hashPalette(title);
+    const coverBlob = tags.cover ? await optimizeCoverBlob(tags.cover) : null;
+  const colors = coverBlob ? (await extractPalette(coverBlob)) : hashPalette(title);
 
     let lrc = null;
     const key = baseName(f.name).toLowerCase();
@@ -7233,6 +7253,53 @@ async function resumeWatchFolder() {
   if (r?.ok) syncWatchFolder();
 }
 
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${Math.round(v)} B`;
+  if (v < 1048576) return `${(v / 1024).toFixed(1)} KB`;
+  return `${(v / 1048576).toFixed(2)} MB`;
+}
+
+const COVER_STORE_MAX = 720;
+const COVER_STORE_TARGET = 160 * 1024;
+/* 本地封面常见 1000–3000px、单张几百 KB 到几 MB。入库前缩到最长边 720px 的 WebP，
+   既保留列表 / 详情 / 桌面歌词的清晰度，又明显减少 IndexedDB 体积与解码内存。 */
+async function optimizeCoverBlob(blob) {
+  if (!(blob instanceof Blob) || !blob.size) return blob;
+  const type = String(blob.type || '').toLowerCase();
+  if (!type.startsWith('image/') || /svg|gif|animated/.test(type)) return blob;
+  if (typeof createImageBitmap !== 'function') return blob;
+  if (blob.size < 2 * 1024) return blob;
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(blob);
+    const maxSide = Math.max(bitmap.width || 0, bitmap.height || 0);
+    if (!maxSide) return blob;
+    const scale = maxSide > COVER_STORE_MAX ? COVER_STORE_MAX / maxSide : 1;
+    if (scale === 1 && blob.size <= COVER_STORE_TARGET) return blob;
+    const w = Math.max(1, Math.round((bitmap.width || 1) * scale));
+    const h = Math.max(1, Math.round((bitmap.height || 1) * scale));
+    if (w < 32 || h < 32) return blob;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!ctx) return blob;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    const out = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', .82));
+    canvas.width = 0;
+    canvas.height = 0;
+    if (out && out.size && out.size < blob.size * .88) return out;
+    return blob;
+  } catch (e) {
+    return blob;
+  } finally {
+    try { bitmap?.close?.(); } catch (e) { /* ignore */ }
+  }
+}
+
 async function buildTrackFromFile(f, overrides = {}) {
   let tags = {};
   try { tags = await readTags(f); } catch (e) { tags = {}; }
@@ -7260,7 +7327,7 @@ async function buildTrackFromFile(f, overrides = {}) {
     lrcOffset: 0,
     lrc: null,
     colors,
-    cover: tags.cover || null,
+    cover: coverBlob,
     rgTrack: tags.rgTrack ?? null,
     rgAlbum: tags.rgAlbum ?? null,
     rgPeak: tags.rgPeak ?? null,
@@ -8098,7 +8165,11 @@ function stopQrPoll() {
 
 async function startNeteaseQr(box, status) {
   stopQrPoll();
-  if (!window.qrcode) { status.textContent = '二维码组件没有加载，请刷新页面或改用 Cookie 登录'; return; }
+  if (!window.qrcode) {
+    status.textContent = '正在加载二维码组件…';
+    try { await loadScriptOnce('assets/vendor/qrcode-generator.js'); } catch (e) { /* 下面统一提示 */ }
+  }
+  if (!window.qrcode) { status.textContent = '二维码组件加载失败，请检查网络后重试，或改用 Cookie 登录'; return; }
   status.textContent = '正在向网易云申请二维码…';
   try {
     const res = await mfHttp('https://music.163.com/api/login/qrcode/unikey?type=1', {
@@ -10841,20 +10912,64 @@ function appearancePackCard(id) {
   </button>`;
 }
 
+let coverShrinkBusy = false;
+async function shrinkLibraryCovers() {
+  if (coverShrinkBusy) return { changed: 0, saved: 0, total: 0 };
+  const targets = state.tracks.filter(t => t.cover instanceof Blob && t.cover.size >= 8 * 1024);
+  if (!targets.length) return { changed: 0, saved: 0, total: 0 };
+  coverShrinkBusy = true;
+  let changed = 0;
+  let saved = 0;
+  const batch = [];
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      const before = t.cover;
+      const after = await optimizeCoverBlob(before);
+      if (after && after !== before && after.size < before.size) {
+        saved += before.size - after.size;
+        t.cover = after;
+        batch.push(t);
+        changed++;
+      }
+      if (batch.length >= 25) await dbBulkPut('tracks', batch.splice(0));
+      if (i % 8 === 0) toast(`正在压缩曲库封面 ${i + 1}/${targets.length}`, false, 0);
+    }
+    if (batch.length) await dbBulkPut('tracks', batch);
+  } catch (e) {
+    console.warn('压缩曲库封面失败', e);
+    toast('压缩中断，已经写回的封面会保留', true);
+  } finally {
+    coverShrinkBusy = false;
+  }
+  clearCoverCache();
+  renderAll();
+  return { changed, saved, total: targets.length };
+}
+
 function openAppearanceModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
   renderAppearanceModal(card);
 }
 
+function tuneMemoryCaches() {
+  coverLimit = state.lowMemory ? 28 : 48;
+  onlineLimit = state.lowMemory ? 180 : 300;
+  coverDataLimit = state.lowMemory ? 10 : 16;
+  if (coverURLs.size > coverLimit) scheduleCoverTrim();
+  if (onlineMap.size > onlineLimit) pruneOnlineMap();
+}
+
 function applyPerformanceMode() {
   document.documentElement.dataset.perf = state.lowMemory ? 'low' : 'full';
+  tuneMemoryCaches();
 }
 
 function perfSnapshot() {
   const mem = performance.memory || null;
   const heap = mem ? `JS 堆 ${(mem.usedJSHeapSize / 1048576).toFixed(1)} MB` : 'JS 堆 不可用';
-  return { cover: coverURLs.size, online: onlineMap.size, heap };
+  return { cover: coverURLs.size, online: onlineMap.size, heap, coverLimit, onlineLimit, deviceMemory: DEVICE_MEMORY_GB, lowMemory: state.lowMemory };
 }
 
 function renderAppearanceModal(card = $('modalCard')) {
@@ -10885,13 +11000,14 @@ function renderAppearanceModal(card = $('modalCard')) {
         <div><strong>性能与缓存</strong><span>封面和在线结果只留在内存里，随时可清，不动音乐库与歌单。</span></div>
         <em>${perfSnapshot().heap}</em>
       </div>
-      <label class="switch-line"><input type="checkbox" id="apLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>关闭毛玻璃、封面模糊与动态光晕，降低 GPU / 内存占用</em></label>
+      <label class="switch-line"><input type="checkbox" id="apLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>${LOW_MEMORY_DEVICE ? '已检测到 4GB 及以下内存设备，默认开启' : '关闭毛玻璃、封面模糊与动态光晕，降低 GPU / 内存占用'}</em></label>
       <div class="perf-grid">
         <div><span>封面缓存</span><b>${perfSnapshot().cover} 张</b></div>
         <div><span>在线结果</span><b>${perfSnapshot().online} 条</b></div>
-        <div><span>自动回收上限</span><b>${COVER_URL_LIMIT} 张</b></div>
+        <div><span>自动回收上限</span><b>${coverLimit} 张 / 在线 ${onlineLimit} 条</b></div>
       </div>
       <div class="perf-actions">
+        <button class="mini-link" data-shrink-covers>${icon('disc')}压缩曲库封面</button>
         <button class="mini-link" data-clear-cover>${icon('trash')}清理封面缓存</button>
         <button class="mini-link" data-clear-online>${icon('refresh')}清理在线结果</button>
       </div>
@@ -10944,6 +11060,15 @@ function renderAppearanceModal(card = $('modalCard')) {
     saveSetting('lowMemory', state.lowMemory);
     toast(state.lowMemory ? '轻量模式已开启' : '已恢复完整视觉效果');
     renderAppearanceModal();
+  };
+  const shrinkCovers = card.querySelector('[data-shrink-covers]');
+  if (shrinkCovers) shrinkCovers.onclick = async () => {
+    if (coverShrinkBusy) { toast('正在压缩封面，请稍候', true); return; }
+    const ok = await confirmModal('压缩曲库封面？', '会把大于 24KB 的本地封面缩到最长边 720px 的 WebP，原图不保留；列表、详情和桌面歌词仍会清晰。');
+    if (!ok) return;
+    const r = await shrinkLibraryCovers();
+    renderAppearanceModal();
+    toast(r.total ? `已压缩 ${r.changed} 张封面，节省 ${fmtBytes(r.saved)}` : '曲库封面已经足够小，没有需要压缩的');
   };
   const clearCover = card.querySelector('[data-clear-cover]');
   if (clearCover) clearCover.onclick = () => {
@@ -11226,6 +11351,7 @@ async function boot() {
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
     installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
+    optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot,
     importPluginLine, installPluginSubscription,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,
