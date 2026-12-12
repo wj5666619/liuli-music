@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.18.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.4)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.18.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.18.4)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.19.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.19.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.19.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -21,6 +21,7 @@
 | 沉浸歌词页、点击歌词跳转 | YesPlayMusic | 全屏歌词覆盖层 + 点行 seek |
 | 当前行逐字渐变（卡拉OK式） | MusicPlayer2 | 用 `background-clip:text` + 播放进度计算填充百分比 |
 | 桌面歌词独立窗口 | MusicPlayer2 / Listen 1 | 独立透明置顶窗 + BroadcastChannel 状态同步 + 鼠标穿透 |
+| 游戏 / 听歌悬浮模式 | MusicPlayer2 / LX Music | 全屏透明覆盖层：游戏模式顶部双行强描边歌词，听歌模式底部液态玻璃歌词卡；跨应用置顶、不抢焦点、鼠标穿透，托盘与全局快捷键可随时切换 |
 | 均衡器 | MusicPlayer2 / foobar2000 | 10 段 BiquadFilter 串联（31.5Hz–16kHz），7 组预设，可单独开关 |
 | 频谱可视化 | MusicPlayer2 | AnalyserNode → Canvas，对数频段映射 + 发光 |
 | 播放模式 / 倍速 / 快捷键 / 系统媒体键 | LX Music | MediaSession API + 全局键盘绑定 |
@@ -236,6 +237,23 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.19.0 更新：游戏模式与听歌模式，歌词盖在游戏上层
+
+这一版新增两个全屏悬浮场景。它们不是把整块屏幕铺黑，而是只画歌词：透明、置顶、不抢焦点，鼠标直接穿透到下面的游戏或其他应用。
+
+- **游戏模式**：歌词固定在屏幕上方，双行显示，当前句强描边、下一句压低亮度；隐藏封面、进度和按钮，尽量不挡视野。适合无边框全屏或窗口化游戏。
+- **听歌模式**：歌词变成屏幕底部的液态玻璃卡，保留歌曲名、歌手、封面、上一句、下一句和播放进度；浏览网页、看视频或整理桌面时也能沉浸跟唱。
+- **不抢焦点 / 鼠标穿透**：覆盖层用 Electron 的 `screen-saver` 置顶层级，并调用 `setIgnoreMouseEvents`，点击会直接落到游戏或下面的窗口，不会把游戏切出去。
+- **入口与快捷键**：播放器歌词工具栏新增「游戏/听歌」按钮，弹窗里可切换模式、查看运行状态；桌面托盘也提供两个模式。全局快捷键 `Ctrl+Alt+G` 切换游戏模式，`Ctrl+Alt+M` 切换听歌模式。
+- **多屏逻辑**：默认覆盖鼠标所在的那块屏幕，按快捷键前把鼠标放到游戏屏幕即可。
+- **边界说明**：独占全屏（Exclusive Fullscreen）会绕过桌面合成器，覆盖层可能看不到，请把游戏改成「无边框全屏」或「窗口化」；部分反作弊游戏会拦截任何外部覆盖层，这属于游戏侧限制。
+
+![游戏模式](docs/preview-scene-game.png)
+
+![听歌模式](docs/preview-scene-listen.png)
+
+![场景选择](docs/preview-scene-modal.png)
 
 ## 0.18.4 更新：在线歌词自动兜底，桌面歌词不再只剩歌名
 
@@ -757,6 +775,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.18.2：上游音源目录同步、14 个可选扩展源、保留自定义插件、结构化歌词转增强 LRC
 - [x] 0.18.3：补入 YouTube Music 扩展源，目录 15 默认 + 15 扩展
 - [x] 0.18.4：在线歌词 LRCLIB 自动兜底、过滤「暂无歌词」、桌面歌词提前显示首句
+- [x] 0.19.0：游戏模式 / 听歌模式全屏悬浮层，跨应用置顶、鼠标穿透与全局快捷键
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口

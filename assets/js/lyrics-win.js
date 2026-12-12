@@ -5,15 +5,34 @@
 
 const $ = id => document.getElementById(id);
 const chan = new BroadcastChannel('liuli-lyrics');
-
+const SCENE_QUERY = new URLSearchParams(location.search).get('scene');
+const SCENE_MODE = ['game', 'listen'].includes(SCENE_QUERY) ? SCENE_QUERY : '';
 let payload = null;
 let recvAt = 0;
 let locked = false;
 let lastIdx = -2;
+let sceneLastIdx = -2;
 let lastTitle = '';
+
+if (SCENE_MODE) {
+  document.body.dataset.scene = SCENE_MODE;
+  $('scene').hidden = false;
+  $('sceneBadge').textContent = SCENE_MODE === 'game' ? '游戏模式' : '听歌模式';
+  $('sceneHint').textContent = SCENE_MODE === 'game' ? 'Ctrl+Alt+G 退出游戏模式' : 'Ctrl+Alt+M 退出听歌模式';
+  document.title = SCENE_MODE === 'game' ? '游戏歌词 · 琉璃音乐' : '听歌歌词 · 琉璃音乐';
+}
 
 function fmtAccent(a) {
   return `hsl(${a[0]} ${a[1]}% ${a[2]}%)`;
+}
+
+function hslToRgbTriple(h, s, l) {
+  s = Number(s) / 100;
+  l = Number(l) / 100;
+  const k = n => (n + Number(h) / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return `${Math.round(f(0) * 255)}, ${Math.round(f(8) * 255)}, ${Math.round(f(4) * 255)}`;
 }
 
 const LYRICS_COLORS = { white: '#f4f6fb', warm: '#ffd8a8', mint: '#9fe8d8', rose: '#ffb3d9' };
@@ -30,6 +49,19 @@ function applyLyricsStyle(p) {
   $('dl').dataset.mode = s.mode === 'text' ? 'text' : 'panel';
 }
 
+function setCoverHost(host, src) {
+  if (!host) return;
+  if (src) {
+    if (host.firstChild && host.firstChild.tagName === 'IMG') {
+      if (host.firstChild.getAttribute('src') !== src) host.firstChild.src = src;
+    } else {
+      host.innerHTML = `<img src="${escapeHtml(src)}" alt="">`;
+    }
+  } else {
+    host.innerHTML = '';
+  }
+}
+
 function applyStatic() {
   const p = payload;
   if (!p) return;
@@ -37,24 +69,22 @@ function applyStatic() {
   $('dlArtist').textContent = p.artist || '';
   if (p.title !== lastTitle) {
     lastTitle = p.title;
-    document.title = p.title ? `${p.title} · 桌面歌词` : '桌面歌词 · 琉璃音乐';
+    const suffix = SCENE_MODE === 'game' ? '游戏歌词' : SCENE_MODE === 'listen' ? '听歌歌词' : '桌面歌词';
+    document.title = p.title ? `${p.title} · ${suffix}` : `${suffix} · 琉璃音乐`;
   }
 
-  const cover = $('dlCover');
   if (typeof p.cover === 'string') {
-    if (p.cover) {
-      if (cover.firstChild && cover.firstChild.tagName === 'IMG') {
-        if (cover.firstChild.src !== p.cover) cover.firstChild.src = p.cover;
-      } else {
-        cover.innerHTML = `<img src="${p.cover}" alt="">`;
-      }
-    } else {
-      cover.innerHTML = '';
-    }
+    setCoverHost($('dlCover'), p.cover);
+    if (SCENE_MODE) setCoverHost($('sceneCover'), p.cover);
+  }
+  if (SCENE_MODE) {
+    $('sceneTitle').textContent = p.title || '未在播放';
+    $('sceneArtist').textContent = p.artist || '';
   }
 
   if (Array.isArray(p.accent) && p.accent.length === 3) {
     document.documentElement.style.setProperty('--accent', fmtAccent(p.accent));
+    document.documentElement.style.setProperty('--accent-rgb', hslToRgbTriple(p.accent[0], p.accent[1], p.accent[2]));
     const a2 = [(p.accent[0] + 42) % 360, p.accent[1], Math.min(70, p.accent[2] + 8)];
     document.documentElement.style.setProperty('--accent-2', fmtAccent(a2));
   }
@@ -97,6 +127,71 @@ function paintWords(el, t) {
   });
 }
 
+function fmtTime(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function fillSceneLine(el, lyric) {
+  if (!lyric) { el.textContent = ''; el.className = 'scene-kara'; return; }
+  if (lyric.words?.length) {
+    el.className = 'scene-kara words';
+    el.innerHTML = lyric.words.map(w => `<span class="word" data-wt="${Number(w.t).toFixed(3)}">${escapeHtml(w.text)}</span>`).join('');
+  } else {
+    el.className = 'scene-kara';
+    el.textContent = lyric.text || '';
+  }
+}
+
+function paintScene(p, t, lyrics, idx) {
+  const scene = $('scene');
+  if (!scene || scene.hidden) return;
+  const no = !lyrics.length;
+  scene.classList.toggle('no-lyrics', no);
+  const cur = idx >= 0 ? lyrics[idx] : null;
+  const shown = cur || lyrics[0];
+  const next = idx < 0 ? lyrics[1] : lyrics[idx + 1];
+
+  if (no) {
+    if (sceneLastIdx !== -3) {
+      sceneLastIdx = -3;
+      $('scenePrev').textContent = '';
+      $('sceneNext').textContent = '';
+      fillSceneLine($('sceneCur'), null);
+      $('sceneCur').textContent = p.hasTrack ? '♪ ' + (p.title || '') : '在主窗口里选一首歌';
+      $('sceneTr').textContent = '';
+      $('sceneTr').style.display = 'none';
+      $('sceneCur').style.setProperty('--p', '0%');
+    }
+  } else if (idx !== sceneLastIdx) {
+    sceneLastIdx = idx;
+    $('scenePrev').textContent = idx > 0 ? lyrics[idx - 1].text : '';
+    fillSceneLine($('sceneCur'), shown || { text: '♪ ' + (p.title || '') });
+    $('sceneCur').style.setProperty('--p', '0%');
+    const tr = p.trans && shown && shown.tr ? shown.tr : '';
+    $('sceneTr').textContent = tr;
+    $('sceneTr').style.display = tr ? 'block' : 'none';
+    $('sceneNext').textContent = next ? next.text : '';
+  }
+
+  const duration = Number(p.duration) || 0;
+  const clock = Math.max(0, duration ? Math.min(duration, t) : t);
+  $('sceneClock').textContent = `${fmtTime(clock)} / ${fmtTime(duration)}`;
+  $('sceneFill').style.width = duration ? `${Math.max(0, Math.min(100, (clock / duration) * 100)).toFixed(2)}%` : '0%';
+
+  if (cur) {
+    const end = next ? next.t : cur.t + Math.max(2.5, (duration - cur.t) || 3);
+    const span = Math.max(0.6, end - cur.t);
+    if (cur.words?.length) paintWords($('sceneCur'), t);
+    else {
+      const progress = Math.max(0, Math.min(1, (t - cur.t) / span));
+      $('sceneCur').style.setProperty('--p', (progress * 100).toFixed(1) + '%');
+    }
+  }
+}
+
 function tick() {
   if (payload) {
     const p = payload;
@@ -106,6 +201,13 @@ function tick() {
     for (let i = 0; i < lyrics.length; i++) {
       if (lyrics[i].t <= t + 0.05) idx = i; else break;
     }
+
+    if (SCENE_MODE) {
+      paintScene(p, t, lyrics, idx);
+      requestAnimationFrame(tick);
+      return;
+    }
+
     const dl = $('dl');
     if (!lyrics.length) {
       dl.classList.add('no-lyrics');
@@ -161,7 +263,7 @@ chan.onmessage = e => {
       && (payload.lyrics && payload.lyrics[0] ? payload.lyrics[0].t : -1) === (m.lyrics && m.lyrics[0] ? m.lyrics[0].t : -1);
     payload = m;
     recvAt = performance.now();
-    if (!sameLyrics) lastIdx = -2;
+    if (!sameLyrics) { lastIdx = -2; sceneLastIdx = -2; }
     applyStatic();
   }
   if (m.type === 'closed') { /* 主窗口关闭 */ }

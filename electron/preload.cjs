@@ -57,6 +57,13 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   closeLyrics: () => ipcRenderer.invoke('lyrics:close'),
   setLyricsLock: v => ipcRenderer.invoke('lyrics:lock', !!v),
+  sceneToggle: mode => ipcRenderer.invoke('scene:toggle', String(mode || '')),
+  sceneClose: () => ipcRenderer.invoke('scene:close'),
+  sceneState: () => ipcRenderer.invoke('scene:state'),
+  onSceneState: cb => {
+    ipcRenderer.removeAllListeners('scene:state');
+    ipcRenderer.on('scene:state', (_e, st) => cb(st || {}));
+  },
   onLyricsLock: cb => {
     ipcRenderer.on('lyrics:lock-state', (_e, v) => cb(!!v));
   }

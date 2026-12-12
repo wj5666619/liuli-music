@@ -18,7 +18,7 @@ import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.18.4';
+const APP_VERSION = '0.19.0';
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
@@ -240,6 +240,7 @@ const lyricsChan = 'BroadcastChannel' in window ? new BroadcastChannel('liuli-ly
 let lyricsWin = null;
 let lyricsActive = false;
 let lyricsTimer = null;
+let sceneMode = '';
 
 /* ---------------- 小工具 ---------------- */
 const icon = (name, cls = 'ic') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
@@ -4893,6 +4894,132 @@ function openTextDesktopLyrics() {
   openDesktopLyrics();
 }
 
+/* ---------------- 游戏 / 听歌悬浮场景 ---------------- */
+function paintSceneUi() {
+  const btn = $('btnSceneMode');
+  if (btn) {
+    btn.classList.toggle('active', !!sceneMode);
+    btn.setAttribute('aria-pressed', sceneMode ? 'true' : 'false');
+  }
+  for (const mode of ['game', 'listen']) {
+    const card = $(`sceneCard_${mode}`);
+    if (!card) continue;
+    const active = sceneMode === mode;
+    card.classList.toggle('active', active);
+    const go = card.querySelector('[data-go]');
+    if (go) go.textContent = !window.liuliDesktop?.sceneToggle ? '桌面版可用' : active ? '关闭' : (sceneMode ? '切换' : '开启');
+  }
+  const hint = $('sceneActiveHint');
+  if (hint) {
+    hint.textContent = sceneMode === 'game'
+      ? '游戏模式正在运行：歌词置顶在游戏画面上方，鼠标会穿透。'
+      : sceneMode === 'listen'
+        ? '听歌模式正在运行：歌词沉在屏幕底部，浏览其他应用时也能看到。'
+        : '当前没有运行悬浮场景。';
+    hint.classList.toggle('on', !!sceneMode);
+  }
+  const stop = $('sceneStop');
+  if (stop) stop.hidden = !sceneMode;
+}
+
+function applySceneState(st = {}) {
+  sceneMode = st && st.active ? String(st.mode || '') : '';
+  paintSceneUi();
+}
+
+function closeSceneModal() {
+  $('modal').hidden = true;
+  $('modal').onclick = null;
+  $('modalCard').classList.remove('scene-card');
+}
+
+async function toggleSceneMode(mode) {
+  if (!window.liuliDesktop?.sceneToggle) {
+    toast('游戏 / 听歌模式需要桌面客户端：网页版无法跨应用置顶', true, 4200);
+    return;
+  }
+  try {
+    const st = await window.liuliDesktop.sceneToggle(mode);
+    applySceneState(st || {});
+    if (st?.active && st.mode === mode) {
+      toast(mode === 'game'
+        ? '游戏模式已开启：全屏置顶、鼠标穿透，Ctrl+Alt+G 退出'
+        : '听歌模式已开启：底部沉浸歌词，Ctrl+Alt+M 退出', false, 3600);
+    } else {
+      toast(mode === 'game' ? '已退出游戏模式' : '已退出听歌模式');
+    }
+  } catch (e) {
+    toast(`${mode === 'game' ? '游戏' : '听歌'}模式开启失败：${e.message || '桌面接口不可用'}`, true);
+  }
+}
+
+function openSceneModal() {
+  const canUse = !!window.liuliDesktop?.sceneToggle;
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.classList.add('scene-card');
+  $('modal').onclick = e => { if (e.target === $('modal')) closeSceneModal(); };
+  card.innerHTML = `
+    <div class="scene-head">
+      <div>
+        <span class="scene-kicker">全屏悬浮 · 鼠标穿透</span>
+        <h3>游戏 / 听歌模式</h3>
+      </div>
+      <span class="scene-state ${sceneMode ? 'on' : ''}" id="sceneActiveHint">${sceneMode === 'game'
+        ? '游戏模式正在运行：歌词置顶在游戏画面上方，鼠标会穿透。'
+        : sceneMode === 'listen'
+          ? '听歌模式正在运行：歌词沉在屏幕底部，浏览其他应用时也能看到。'
+          : '当前没有运行悬浮场景。'}</span>
+    </div>
+    <p class="scene-lead">把歌词铺在正在运行的游戏或其他应用上层。窗口全屏透明、不抢焦点、鼠标直接穿透，操作游戏不会被挡住；用快捷键或这里随时关闭。</p>
+    <div class="scene-grid">
+      <button class="scene-mode-card" id="sceneCard_game" data-mode="game" ${canUse ? '' : 'disabled'}>
+        <span class="scene-ico game">${icon('game')}</span>
+        <span class="scene-copy">
+          <strong>游戏模式</strong>
+          <em>顶部双行歌词，强描边，尽量不挡视野</em>
+          <small>建议游戏用「无边框全屏」或「窗口化」 · Ctrl+Alt+G</small>
+        </span>
+        <span class="scene-go" data-go>${canUse ? (sceneMode === 'game' ? '关闭' : sceneMode ? '切换' : '开启') : '桌面版可用'}</span>
+      </button>
+      <button class="scene-mode-card" id="sceneCard_listen" data-mode="listen" ${canUse ? '' : 'disabled'}>
+        <span class="scene-ico listen">${icon('headphones')}</span>
+        <span class="scene-copy">
+          <strong>听歌模式</strong>
+          <em>底部液态玻璃歌词卡，带歌曲信息和进度</em>
+          <small>看网页、视频或桌面时也能沉浸跟唱 · Ctrl+Alt+M</small>
+        </span>
+        <span class="scene-go" data-go>${canUse ? (sceneMode === 'listen' ? '关闭' : sceneMode ? '切换' : '开启') : '桌面版可用'}</span>
+      </button>
+    </div>
+    <div class="scene-note">
+      <span>${canUse ? '悬浮层默认覆盖鼠标所在的那块屏幕。' : '当前是网页版，安装桌面客户端后才能跨应用置顶。'}</span>
+      <span>独占全屏游戏可能绕过桌面合成器；部分反作弊游戏会拦截任何覆盖层。</span>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" data-close>关闭</button>
+      ${canUse ? `<button class="btn danger" id="sceneStop" data-stop ${sceneMode ? '' : 'hidden'}>关闭悬浮歌词</button>` : ''}
+    </div>`;
+  paintSceneUi();
+  card.querySelectorAll('[data-mode]').forEach(el => {
+    el.onclick = () => toggleSceneMode(el.dataset.mode);
+  });
+  const stop = card.querySelector('[data-stop]');
+  if (stop) stop.onclick = async () => {
+    try { applySceneState(await window.liuliDesktop.sceneClose() || {}); toast('已关闭悬浮歌词'); }
+    catch (e) { toast('关闭失败：' + (e.message || '桌面接口不可用'), true); }
+  };
+  card.querySelector('[data-close]').onclick = closeSceneModal;
+}
+
+function initSceneBridge() {
+  if (!window.liuliDesktop?.onSceneState) return;
+  window.liuliDesktop.sceneState()
+    .then(st => applySceneState(st || {}))
+    .catch(() => {});
+  window.liuliDesktop.onSceneState(st => applySceneState(st || {}));
+}
+
 if (lyricsChan) {
   lyricsChan.onmessage = e => {
     const m = e.data || {};
@@ -9341,7 +9468,9 @@ function bindEvents() {
   // 桌面歌词
   $('btnDesktopLyrics').onclick = openDesktopLyrics;
   if ($('btnDesktopLyricsText')) $('btnDesktopLyricsText').onclick = openTextDesktopLyrics;
+  if ($('btnSceneMode')) $('btnSceneMode').onclick = openSceneModal;
   $('btnLyricsStyle').onclick = openLyricsStyleModal;
+  initSceneBridge();
 
   $('fileInput').onchange = async e => {
     const files = [...e.target.files];
@@ -10303,6 +10432,7 @@ async function boot() {
     state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack,
+    openSceneModal, toggleSceneMode, applySceneState,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     lrclibBestLyrics, queueRemoteLyricsFallback,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,

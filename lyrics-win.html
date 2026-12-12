@@ -30,6 +30,28 @@
   </div>
   <div class="dl-hint" id="dlHint">拖住这块面板可以移动 · 锁定后按 Ctrl+Alt+L 解除</div>
 </div>
+
+<div class="scene" id="scene" hidden>
+  <div class="scene-glow" id="sceneGlow"></div>
+  <div class="scene-stage">
+    <div class="scene-meta">
+      <span class="scene-cover" id="sceneCover"></span>
+      <span class="scene-names">
+        <strong id="sceneTitle">未在播放</strong>
+        <em id="sceneArtist">在主窗口里选一首歌</em>
+      </span>
+      <span class="scene-badge" id="sceneBadge">游戏模式</span>
+    </div>
+    <div class="scene-prev" id="scenePrev"></div>
+    <div class="scene-current"><span class="scene-kara" id="sceneCur">等待主窗口播放</span><span class="scene-tr" id="sceneTr"></span></div>
+    <div class="scene-next" id="sceneNext"></div>
+    <div class="scene-foot">
+      <div class="scene-progress"><i id="sceneFill"></i></div>
+      <span id="sceneClock">0:00 / 0:00</span>
+    </div>
+  </div>
+  <div class="scene-hint" id="sceneHint">Ctrl+Alt+G 退出游戏模式</div>
+</div>
 <script type="module" src="assets/js/lyrics-win.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
  * 这样 ES 模块 / IndexedDB / MediaSession 都有稳定的 http 源。
  * 运行：npm install electron --save-dev && npm run desktop
  */
-const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog, Tray, nativeImage, screen } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
@@ -64,6 +64,9 @@ const MIME = {
 let server = null;
 let win = null;
 let lyricsWin = null;
+let sceneWin = null;
+let sceneMode = '';
+let sceneDisplayId = '';
 let tray = null;
 let baseURL = '';
 let quitting = false;
@@ -305,6 +308,102 @@ function startLibraryWatch(root) {
   }
 }
 
+function sceneState() {
+  const active = !!sceneWin && !sceneWin.isDestroyed();
+  return { active, mode: active ? sceneMode : '', displayId: active ? sceneDisplayId : '' };
+}
+
+function notifySceneState() {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  if (!win.webContents.isLoadingMainFrame()) win.webContents.send('scene:state', sceneState());
+}
+
+function closeSceneWindow() {
+  if (sceneWin && !sceneWin.isDestroyed()) {
+    try { sceneWin.close(); } catch (e) { /* ignore */ }
+  }
+  sceneWin = null;
+  sceneMode = '';
+  sceneDisplayId = '';
+  notifySceneState();
+}
+
+function createSceneWindow(mode) {
+  if (!baseURL || !['game', 'listen'].includes(mode)) return false;
+
+  // 普通桌面歌词和全屏场景不要叠在一起，只保留用户刚打开的那一个。
+  if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.close();
+  if (sceneWin && !sceneWin.isDestroyed()) {
+    sceneWin.destroy();
+    sceneWin = null;
+  }
+
+  const point = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(point);
+  const bounds = display.bounds;
+  sceneMode = mode;
+  sceneDisplayId = String(display.id);
+
+  sceneWin = new BrowserWindow({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    focusable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    title: mode === 'game' ? '游戏歌词 · 琉璃音乐' : '听歌歌词 · 琉璃音乐',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      spellcheck: false
+    }
+  });
+
+  // screen-saver 是 Windows / macOS 上最高的常规置顶层级。
+  // 游戏请使用「无边框全屏」或「窗口化」，独占全屏会绕过桌面合成器。
+  sceneWin.setAlwaysOnTop(true, 'screen-saver');
+  try { sceneWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (e) { /* ignore */ }
+  try { sceneWin.setIgnoreMouseEvents(true, { forward: true }); } catch (e) { /* ignore */ }
+  try { sceneWin.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
+
+  sceneWin.loadURL(`${baseURL}/lyrics-win.html?scene=${encodeURIComponent(mode)}`);
+  sceneWin.once('ready-to-show', () => {
+    if (!sceneWin || sceneWin.isDestroyed()) return;
+    sceneWin.showInactive();
+  });
+  sceneWin.on('closed', () => {
+    if (sceneWin) sceneWin = null;
+    sceneMode = '';
+    sceneDisplayId = '';
+    notifySceneState();
+  });
+  notifySceneState();
+  return true;
+}
+
+function toggleSceneWindow(mode) {
+  if (!['game', 'listen'].includes(mode)) return sceneState();
+  if (sceneWin && !sceneWin.isDestroyed() && sceneMode === mode) {
+    closeSceneWindow();
+    return sceneState();
+  }
+  if (createSceneWindow(mode)) return sceneState();
+  return { active: false, mode: '', displayId: '' };
+}
+
 function toggleLyricsLock(v) {  lyricsLocked = !!v;
   if (lyricsWin && !lyricsWin.isDestroyed()) {
     lyricsWin.setIgnoreMouseEvents(lyricsLocked, { forward: true });
@@ -313,6 +412,8 @@ function toggleLyricsLock(v) {  lyricsLocked = !!v;
 }
 
 function createLyricsWindow() {
+  if (!baseURL) return false;
+  if (sceneWin && !sceneWin.isDestroyed()) closeSceneWindow();
   if (lyricsWin && !lyricsWin.isDestroyed()) {
     lyricsWin.show();
     lyricsWin.focus();
@@ -501,6 +602,9 @@ function createTray() {
     tray.setToolTip('琉璃音乐 · Liquid Music');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示主窗口', click: showMainWindow },
+      { label: '游戏模式（Ctrl+Alt+G）', click: () => toggleSceneWindow('game') },
+      { label: '听歌模式（Ctrl+Alt+M）', click: () => toggleSceneWindow('listen') },
+      { label: '关闭悬浮歌词', click: closeSceneWindow },
       { type: 'separator' },
       { label: '播放 / 暂停', click: () => sendMediaCommand('toggle') },
       { label: '上一首', click: () => sendMediaCommand('prev') },
@@ -527,6 +631,21 @@ function registerMediaKeys() {
       if (!ok) console.warn('MEDIA_KEY_BUSY', accelerator);
     } catch (e) {
       console.warn('MEDIA_KEY_FAIL', accelerator, e.message);
+    }
+  }
+}
+
+function registerSceneKeys() {
+  const keys = [
+    ['CommandOrControl+Alt+G', 'game'],
+    ['CommandOrControl+Alt+M', 'listen']
+  ];
+  for (const [accelerator, mode] of keys) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => toggleSceneWindow(mode));
+      if (!ok) console.warn('SCENE_KEY_BUSY', accelerator);
+    } catch (e) {
+      console.warn('SCENE_KEY_FAIL', accelerator, e.message);
     }
   }
 }
@@ -582,6 +701,22 @@ async function createWindow() {
       if (lyricsWin && !lyricsWin.isDestroyed()) {
         fs.writeFileSync(path.join(out, 'electron-lyrics.png'), (await lyricsWin.webContents.capturePage()).toPNG());
       }
+      createSceneWindow('game');
+      await wait(900);
+      if (sceneWin && !sceneWin.isDestroyed()) {
+        console.log('SCENE_GAME_STATE', JSON.stringify({
+          alwaysOnTop: sceneWin.isAlwaysOnTop(),
+          focusable: sceneWin.isFocusable(),
+          bounds: sceneWin.getBounds(),
+          mode: sceneMode
+        }));
+        fs.writeFileSync(path.join(out, 'electron-scene-game.png'), (await sceneWin.webContents.capturePage()).toPNG());
+      }
+      createSceneWindow('listen');
+      await wait(900);
+      if (sceneWin && !sceneWin.isDestroyed()) {
+        fs.writeFileSync(path.join(out, 'electron-scene-listen.png'), (await sceneWin.webContents.capturePage()).toPNG());
+      }
       console.log('SMOKE_OK');
     } catch (err) {
       console.error('SMOKE_FAIL', err);
@@ -619,6 +754,10 @@ ipcMain.handle('lyrics:lock', (_e, v) => {
   toggleLyricsLock(v);
   return lyricsLocked;
 });
+
+ipcMain.handle('scene:toggle', (_e, mode) => toggleSceneWindow(String(mode || '')));
+ipcMain.handle('scene:close', () => { closeSceneWindow(); return sceneState(); });
+ipcMain.handle('scene:state', () => sceneState());
 
 ipcMain.handle('tags:write', (_e, payload = {}) => {
   try {
@@ -1123,6 +1262,7 @@ ipcMain.handle('library:unwatch', () => {
 
 app.whenReady().then(async () => {
   await createWindow();
+  registerSceneKeys();
   setupAiApi();
 });
 
