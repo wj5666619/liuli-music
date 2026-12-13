@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.21.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.21.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.21.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.21.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.22.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.22.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.22.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.22.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -32,7 +32,7 @@
 | 继续收听 | AlgerMusicPlayer / YesPlayMusic | 从每首独立记录的播放位置里挑出未播完的曲目，卡片底部显示进度，点一下从断点接着放 |
 | 歌单封面拼贴 | MusicFree | 侧栏歌单与歌单详情自动取前四首封面拼成 2×2 拼贴，空歌单保留图标占位 |
 | 客户端视觉与光感 | AlgerMusicPlayer / MusicFree | 未播放时保留琉璃紫品牌色，播放后跟随封面换色；侧栏、信息卡、列表与播放条统一玻璃层次，首页卡片逐个浮现，播放时封面与律动有反馈 |
-| 视觉主题包与自定义背景 | MusicFree | 内置琉璃紫、星夜、樱花、海岸、极光五套主题，固定主色与氛围背景一键切换；可上传本机图片当背景，调浓度 / 虚化，开关「跟随封面取色」；主题图随 Service Worker 离线缓存 |
+| 视觉主题包与自定义背景 | MusicFree | 内置琉璃紫、星夜、樱花、海岸、极光五套主题，固定主色与氛围背景一键切换；支持导入 `.mftheme` / `.css` 主题包，也可上传本机图片当背景；主题变量经过白名单过滤，主题图随 Service Worker 离线缓存 |
 | 下载音质偏好 | MusicFree / Musicdl | 插件可在条目里提供 `variants` 多音质地址；下载队列按「无损优先 / 高音质 / 标准 / 省空间」自动挑最合适的直链，无无损时明确提示回退，不伪造来源 |
 | 歌单搬家 2.0 | MusicFree | 粘贴「歌名 - 歌手」、M3U / TXT / CSV，先本地匹配，再用已装在线音源补缺；逐条预览本地 / 在线 / 未找到，勾选后一键建歌单，在线曲目随歌单持久化 |
 | 播放队列 | museeks | 侧边栏独立队列视图：曲目可「下一首播放」、拖动或右键上移/下移调整顺序、移除、清空，与播放列表共用同一份顺序 |
@@ -47,12 +47,12 @@
 | 本地无缝播放（Gapless） | foobar2000 / Strawberry / Feishin | 双 audio deck 预加载下一首，队列尾部 45ms 微交叉，本地连续专辑不再出现 `ended → load` 的静音缝隙；在线流与随机模式保持普通切歌 |
 | Last.fm / ListenBrainz 记录 | Clementine / Strawberry / Feishin | Last.fm 官方 token 授权 + Now Playing / Scrobble；ListenBrainz 只需用户 token；播放到 50% 或 4 分钟才提交，避免短跳被误记 |
 | Discord Rich Presence | YesPlayMusic / Feishin | 桌面端直连本机 Discord IPC，无第三方 RPC 依赖；显示歌名、歌手 / 专辑、进度与暂停状态，Discord 重启后自动重连 |
-| 曲库备份 / 恢复 | museeks | 曲库索引、标签、歌单与播放统计导出为 JSON；恢复后导入同名音频会自动补全文件引用 |
+| 曲库备份 / 恢复 | museeks | 曲库索引、标签、歌单、歌词与播放统计可选择性导出；恢复前分项预览，同名歌单可选追加或整体替换；设置备份不含密码 / Cookie |
 | 库内标签编辑 | museeks / MusicPlayer2 | 右键曲目或歌曲详情页改标题、歌手、专辑、年份，写回 IndexedDB，不改音频文件 |
 | MP3 / FLAC 标签写回 | MusicPlayer2 / foobar2000 | 桌面端可选「同时写回文件」：MP3 重写 ID3v2.3、FLAC 重写 Vorbis Comment，保留封面与文本帧，写前自动生成 `.liuli-bak` |
 | 文件夹监听自动入库 | MusicPlayer2 / museeks | 桌面端选一个音乐文件夹后持续监听，新拷入的 MP3 / FLAC 等自动解析标签并加入曲库，重名或已存在的文件不重复导入 |
 | 多源聚合搜索 | MusicFree | 已安装多个音源时可一键聚合：并行查询所有音源、按 URL 去重、合并成一份结果列表，单个音源失败不影响其他源 |
-| 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务：测试连接、最近添加专辑、在线搜索、封面与流播放；支持多台服务器，配置只存本机 |
+| 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome / Subsonic、Jellyfin、Emby：测试连接、最近添加、在线搜索、封面与流播放；支持多台服务器，配置只存本机 |
 | 系统托盘 / 全局媒体键 | YesPlayMusic | Electron 托盘常驻，关闭主窗口自动收进托盘；右键可显示主窗口、播放暂停、上一首、下一首、退出；注册系统媒体键并同步当前曲目到托盘提示 |
 | 在线音频离线缓存 | MusicFree | 在线列表每行可下载到本地曲库，保留作者、许可证和来源页；下载后断网也能播，上限 512MB |
 | 下载队列 | Musicdl / MusicFree | 侧边栏「下载队列」支持 1–3 路并发、`{artist} - {title}` 命名模板、音质偏好、进度 / 暂停 / 继续 / 重试 / 移除；桌面版保存到磁盘并内嵌封面 / 歌词，可自动同步 WebDAV |
@@ -237,6 +237,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.22.0 更新：主题包、选择性备份与 Jellyfin / Emby
+
+这一版把 P2 的体验收尾和 P3 的服务器生态一起补上，仍然保持琉璃自己的 MIT 实现。
+
+- **主题包导入**：外观设置新增「导入 .mftheme / .css」。JSON 主题支持 `vars` / `css` / `accent` / `accent2` / `background`，CSS 只提取 `--变量` 和 `data:image` 背景；`javascript:`、`@import`、`expression` 和外部 `url()` 一律拒绝。导入主题会进入主题网格并持久化，可一键清除。
+- **选择性备份**：导出前可勾选曲目索引、歌单、歌词、播放统计、设置与外观；设置快照明确排除密码、Cookie、账号令牌，背景图也不写入。
+- **恢复预览**：导入先显示分项清单，再按勾选恢复；已有曲目会更新歌词、偏移、收藏与统计，同名歌单可选「追加曲目」或「整体替换」。
+- **插件权限收紧**：安装前静态扫描 Node / Electron 模块、桌面主进程桥、动态代码执行、Cookie / 本地存储、后台连接等危险 API；命中会弹出授权确认，执行时再屏蔽 `window` / `globalThis` / `document` / `localStorage` / `process` / `Function` 等全局，插件管理显示「高风险」徽章。
+- **Jellyfin / Emby 接入**：服务器弹窗新增类型选择，Jellyfin / Emby 走 `AuthenticateByName` 登录并保存 token，最近添加、搜索、封面和 `/Audio/{id}/stream` 播放都已打通；Subsonic 逻辑保持不变。
+- **体积控制**：没有新增 vendor；`app.min.js` 约 342KB，Service Worker 升到 `liuli-shell-v43`。
 
 ## 0.21.0 更新：MusicFree 运行时补齐与歌词 / 音质手动控制
 
@@ -840,12 +851,13 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.20.0：MusicFree 插件协议补齐、专辑 / 歌手 / 歌单 / 排行榜浏览、单曲导入与评论分页
 - [x] 0.20.1：封面入库压缩与一键回收、小内存自动轻量、二维码懒加载、包内资源瘦身
 - [x] 0.21.0：MusicFree 补 big-integer / qs / WebDAV 与插件变量、M4B 标签、歌词搜索编辑、逐曲音质
+- [x] 0.22.0：主题包导入、选择性备份 / 恢复预览、插件权限收紧、Jellyfin / Emby 接入
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口
 - [ ] KRC / QRC 歌词格式解析
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）
-- [ ] macOS Now Playing / Linux MPRIS、Jellyfin / Emby 原生接入
+- [ ] macOS Now Playing / Linux MPRIS、Plex 原生接入、插件 iframe / Worker 级沙箱
 - [x] GitHub Actions 打包三平台安装包
 
 ## 许可

@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.21.0';
+const APP_VERSION = '0.22.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -70,6 +70,7 @@ const state = {
   wallSort: 'name',
   theme: 'dark',
   appearance: { ...DEFAULT_APPEARANCE },
+  customThemes: [],
   currentId: null,
   queue: [],
   qIndex: -1,
@@ -951,13 +952,13 @@ function hslToRgbTriple(h, s, l) {
 
 function applyPalette(t) {
   const ap = state.appearance || DEFAULT_APPEARANCE;
-  const pack = THEME_PACKS[ap.pack] || THEME_PACKS.liuli;
+  const pack = themePack(ap.pack) || THEME_PACKS.liuli;
   let p;
   if (ap.followCover && t) p = t.colors || (t.accent ? t : null) || hashPalette(t.title || t.name || 'liuli');
   else if (!ap.followCover) p = pack;
   else p = BRAND_PALETTE;
-  const a = (p.accent || p) || [265, 78, 66];
-  const a2 = p.accent2 || [(a[0] + 42) % 360, a[1], clamp(a[2] + 8, 46, 70)];
+  const a = Array.isArray(p) ? p : Array.isArray(p?.accent) ? p.accent : BRAND_PALETTE.accent;
+  const a2 = Array.isArray(p?.accent2) ? p.accent2 : [(a[0] + 42) % 360, a[1], clamp(a[2] + 8, 46, 70)];
   palette = a;
   const root = document.documentElement.style;
   root.setProperty('--accent', `hsl(${a[0]} ${a[1]}% ${a[2]}%)`);
@@ -968,12 +969,13 @@ function applyPalette(t) {
   root.setProperty('--accent2-rgb', hslToRgbTriple(a2[0], a2[1], a2[2]));
   root.setProperty('--accent-h', String(a[0]));
   root.setProperty('--accent2-h', String(a2[0]));
+  applyCustomVars(pack);
   applyAppearanceBackdrop(t, a, a2);
 }
 
 function applyAppearanceBackdrop(t, a, a2) {
   const ap = state.appearance || DEFAULT_APPEARANCE;
-  const pack = THEME_PACKS[ap.pack] || THEME_PACKS.liuli;
+  const pack = themePack(ap.pack) || THEME_PACKS.liuli;
   const bg = $('bgCover');
   if (!bg) return;
   const light = document.documentElement.dataset.theme === 'light';
@@ -2137,17 +2139,150 @@ async function serverJson(cfg, method, params = {}) {
   return sr;
 }
 
-async function serverPing(cfg) {
-  const sr = await serverJson(cfg, 'ping');
+function serverKind(cfg) {
+  const t = String(cfg?.serverType || cfg?.type || '').toLowerCase();
+  return t.includes('jellyfin') ? 'jellyfin' : t.includes('emby') ? 'emby' : 'subsonic';
+}
+
+function jellyfinBase(cfg) {
+  let base = normalizeServerUrl(cfg.url);
+  if (serverKind(cfg) === 'emby' && !/\/emby(\/|$)/i.test(base)) base += '/emby';
+  return base.replace(/\/+$/, '');
+}
+
+function jellyfinUrl(cfg, path, params = {}) {
+  const base = jellyfinBase(cfg);
+  const q = Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  return `${base}${path.startsWith('/') ? path : '/' + path}${q ? '?' + q : ''}`;
+}
+
+function jellyfinAuthHeaders(cfg) {
+  const token = String(cfg?.token || '');
+  const h = {
+    'X-Emby-Authorization': `MediaBrowser Client="LiuliMusic", Device="Desktop", DeviceId="liuli-music", Version="1.0.0"`,
+    'X-Emby-Token': token,
+    'Accept': 'application/json'
+  };
+  if (token) h.Authorization = `MediaBrowser Token="${token}"`;
+  return h;
+}
+
+async function jellyfinRequest(cfg, path, params = {}, opts = {}) {
+  const url = jellyfinUrl(cfg, path, params);
+  const headers = { ...jellyfinAuthHeaders(cfg), ...(opts.headers || {}) };
+  let text = '';
+  if (window.liuliDesktop?.fetchText) {
+    const r = await window.liuliDesktop.fetchText({ url, method: opts.method || 'GET', headers, body: opts.body, timeout: 30000 });
+    if (!r?.ok) throw new Error(r?.error || '连不上媒体服务器');
+    if (r.status >= 400) throw new Error(`媒体服务器返回 HTTP ${r.status}`);
+    text = r.text;
+  } else {
+    const res = await fetch(url, { method: opts.method || 'GET', headers, body: opts.body, cache: 'no-store', signal: AbortSignal.timeout(30000) });
+    if (!res.ok) throw new Error(`媒体服务器返回 HTTP ${res.status}（浏览器可能被 CORS 拦住，桌面版更稳）`);
+    text = await res.text();
+  }
+  let data;
+  try { data = JSON.parse(text || '{}'); } catch (e) { throw new Error('媒体服务器没有返回 JSON'); }
+  return data;
+}
+
+async function jellyfinLogin(cfg) {
+  const base = jellyfinBase(cfg);
+  const body = JSON.stringify({ Username: cfg.user || '', Pw: cfg.pass || '' });
+  const headers = {
+    'X-Emby-Authorization': `MediaBrowser Client="LiuliMusic", Device="Desktop", DeviceId="liuli-music", Version="1.0.0"`,
+    'Content-Type': 'application/json',
+    'Accept': 'application/json'
+  };
+  let text = '';
+  if (window.liuliDesktop?.fetchText) {
+    const r = await window.liuliDesktop.fetchText({ url: `${base}/Users/AuthenticateByName`, method: 'POST', headers, body, timeout: 30000 });
+    if (!r?.ok) throw new Error(r?.error || '登录媒体服务器失败');
+    if (r.status >= 400) throw new Error(`账号或密码不正确（HTTP ${r.status}）`);
+    text = r.text;
+  } else {
+    const res = await fetch(`${base}/Users/AuthenticateByName`, { method: 'POST', headers, body, signal: AbortSignal.timeout(30000) });
+    if (!res.ok) throw new Error(`账号或密码不正确（HTTP ${res.status}）`);
+    text = await res.text();
+  }
+  let data;
+  try { data = JSON.parse(text || '{}'); } catch (e) { throw new Error('登录返回不是 JSON'); }
+  const token = String(data.AccessToken || '');
+  const userId = String(data.User?.Id || data.UserId || '');
+  if (!token || !userId) throw new Error('媒体服务器没有返回访问令牌');
+  cfg.token = token;
+  cfg.userId = userId;
+  return { token, userId };
+}
+
+async function ensureJellyfinAuth(cfg) {
+  if (cfg.token && cfg.userId) return { token: cfg.token, userId: cfg.userId };
+  return jellyfinLogin(cfg);
+}
+
+function serverPing(cfg) {
+  return (async () => {
+    if (serverKind(cfg) === 'subsonic') {
+      const sr = await serverJson(cfg, 'ping');
+      return { ok: true, version: sr.version || '', type: sr.type || '', serverVersion: sr.serverVersion || '' };
+    }
+    const auth = await ensureJellyfinAuth(cfg);
+    const info = await jellyfinRequest(cfg, '/System/Info/Public', {}, {}).catch(() => ({}));
+    return {
+      ok: true,
+      version: auth.token ? 'token' : '',
+      type: serverKind(cfg) === 'emby' ? 'Emby' : 'Jellyfin',
+      serverVersion: info.Version || '',
+      token: auth.token,
+      userId: auth.userId
+    };
+  })();
+}
+
+function jellyfinTrack(cfg, item) {
+  const base = jellyfinBase(cfg);
+  const token = cfg.token || '';
+  const imgTag = item.ImageTags?.Primary ? `&tag=${encodeURIComponent(item.ImageTags.Primary)}` : '';
+  const cover = item.Id && token ? `${base}/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxHeight=320${imgTag}&api_key=${encodeURIComponent(token)}` : '';
+  const runtime = Number(item.RunTimeTicks) || 0;
   return {
-    ok: true,
-    version: sr.version || '',
-    type: sr.type || '',
-    serverVersion: sr.serverVersion || ''
+    id: `srv-jf-${item.Id}`,
+    title: item.Name || '未命名',
+    artist: item.Artists?.[0] || item.AlbumArtist || '未知歌手',
+    album: item.Album || '',
+    year: item.ProductionYear || '',
+    duration: runtime > 0 ? runtime / 10000000 : 0,
+    format: String(item.MediaSources?.[0]?.Container || item.Container || 'STREAM').toUpperCase(),
+    cover,
+    url: `${base}/Audio/${encodeURIComponent(item.Id)}/stream?static=true&api_key=${encodeURIComponent(token)}`,
+    license: serverKind(cfg) === 'emby' ? 'Emby' : 'Jellyfin',
+    pageUrl: base,
+    colors: hashPalette(`${item.Name || ''} ${item.AlbumArtist || ''}`)
   };
 }
 
+async function jellyfinRecentSongs(cfg) {
+  const { userId } = await ensureJellyfinAuth(cfg);
+  const data = await jellyfinRequest(cfg, `/Users/${encodeURIComponent(userId)}/Items`, {
+    IncludeItemTypes: 'Audio', Recursive: true, SortBy: 'DateCreated', SortOrder: 'Descending',
+    Limit: 120, Fields: 'Artists,AlbumArtist,Album,ProductionYear,RunTimeTicks,MediaSources,ImageTags'
+  });
+  return data.Items || [];
+}
+
+async function jellyfinSearchSongs(cfg, q) {
+  const { userId } = await ensureJellyfinAuth(cfg);
+  const query = String(q || '').trim();
+  if (!query) return jellyfinRecentSongs(cfg);
+  const data = await jellyfinRequest(cfg, `/Users/${encodeURIComponent(userId)}/Items`, {
+    searchTerm: query, IncludeItemTypes: 'Audio', Recursive: true, Limit: 60,
+    Fields: 'Artists,AlbumArtist,Album,ProductionYear,RunTimeTicks,MediaSources,ImageTags'
+  });
+  return data.Items || [];
+}
+
 function serverTrack(cfg, s) {
+  if (serverKind(cfg) !== 'subsonic') return jellyfinTrack(cfg, s);
   const coverArt = s.coverArt || '';
   return {
     id: `srv-${s.id}`,
@@ -2166,6 +2301,7 @@ function serverTrack(cfg, s) {
 }
 
 async function serverRecentSongs(cfg) {
+  if (serverKind(cfg) !== 'subsonic') return jellyfinRecentSongs(cfg);
   const albumRes = await serverJson(cfg, 'getAlbumList2', { type: 'newest', size: 12 });
   const albums = albumRes.albumList2?.album || [];
   if (albums.length) {
@@ -2179,6 +2315,7 @@ async function serverRecentSongs(cfg) {
 }
 
 async function serverSearchSongs(cfg, q) {
+  if (serverKind(cfg) !== 'subsonic') return jellyfinSearchSongs(cfg, q);
   const query = String(q || '').trim();
   if (!query) return serverRecentSongs(cfg);
   const res = await serverJson(cfg, 'search3', {
@@ -2195,7 +2332,7 @@ function registerServerSource(cfg) {
     sourceId,
     server: true,
     name: label,
-    desc: `Navidrome / Subsonic · 自建曲库`,
+    desc: serverKind(cfg) === 'jellyfin' ? 'Jellyfin · 自建曲库' : serverKind(cfg) === 'emby' ? 'Emby · 自建曲库' : 'Navidrome / Subsonic · 自建曲库',
     list() { return serverRecentSongs(cfg).then(list => list.map(s => serverTrack(cfg, s))); },
     search(q) { return serverSearchSongs(cfg, q).then(list => list.map(s => serverTrack(cfg, s))); }
   });
@@ -2232,12 +2369,17 @@ function openServerModal(editId = '') {
     </div>`).join('');
   card.innerHTML = `
     <h3>音乐服务器</h3>
-    <p>连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务，直接播放自己 NAS 或服务器上的曲库。账号密码只保存在这台设备。</p>
+    <p>连接 Navidrome / Subsonic、Jellyfin、Emby 等自建曲库，直接播放 NAS 或服务器上的音乐。账号密码只保存在这台设备。</p>
     ${rows ? `<div class="server-list">${rows}</div>` : `<div class="server-empty">还没有连接服务器。填好地址、用户名和密码就能接入。</div>`}
     <div class="server-form">
+      <label class="wide">服务器类型<select id="srvType">
+        <option value="subsonic"${!editing || serverKind(editing) === 'subsonic' ? ' selected' : ''}>Subsonic / Navidrome / Airsonic</option>
+        <option value="jellyfin"${editing && serverKind(editing) === 'jellyfin' ? ' selected' : ''}>Jellyfin</option>
+        <option value="emby"${editing && serverKind(editing) === 'emby' ? ' selected' : ''}>Emby</option>
+      </select></label>
       <label class="wide">服务器地址<input type="url" id="srvUrl" placeholder="https://music.example.com 或 http://192.168.1.8:4533" value="${esc(editing?.url || '')}"></label>
       <label>显示名称<input type="text" id="srvName" placeholder="我的 NAS（可留空）" value="${esc(editing?.name || '')}"></label>
-      <label>用户名<input type="text" id="srvUser" placeholder="Navidrome 账号" value="${esc(editing?.user || '')}"></label>
+      <label>用户名<input type="text" id="srvUser" placeholder="服务器账号" value="${esc(editing?.user || '')}"></label>
       <label>密码<input type="password" id="srvPass" placeholder="只保存在本机" value="${esc(editing?.pass || '')}"></label>
     </div>
     <p class="server-note">网页 / PWA 版需要服务器允许跨域；桌面版通过主进程请求，不受浏览器跨域限制。建议使用 HTTPS。</p>
@@ -2253,7 +2395,8 @@ function openServerModal(editId = '') {
     url: normalizeServerUrl(card.querySelector('#srvUrl').value),
     name: card.querySelector('#srvName').value.trim(),
     user: card.querySelector('#srvUser').value.trim(),
-    pass: card.querySelector('#srvPass').value
+    pass: card.querySelector('#srvPass').value,
+    serverType: card.querySelector('#srvType')?.value || 'subsonic'
   });
   const setStatus = (msg, bad) => {
     const el = card.querySelector('#srvStatus');
@@ -2311,7 +2454,9 @@ function openServerModal(editId = '') {
         user: draft.user,
         pass: draft.pass,
         addedAt: Date.now(),
-        serverType: info.type || 'Subsonic'
+        serverType: draft.serverType,
+        token: info.token || '',
+        userId: info.userId || ''
       };
       if (draft.id) {
         state.servers = state.servers.map(s => s.id === draft.id ? { ...s, ...item } : s);
@@ -3702,8 +3847,11 @@ function execPlugin(def) {
     },
     meta(m) { if (m && typeof m === 'object') Object.assign(def.meta, m); }
   };
-  const fn = new Function('liuli', 'console', `"use strict";\n${def.code}\n//# sourceURL=plugin-${def.id}.js`);
-  fn(api, console);
+  if (def.risk?.high && !def.riskAccepted) throw new Error(`插件包含高风险 API（${def.risk.labels.join('、')}），已阻止执行`);
+  const shield = pluginGlobalShield(api);
+  const fn = new Function('liuli', 'console', 'window', 'globalThis', 'self', 'document', 'localStorage', 'process', 'fetch', 'Function',
+    `"use strict";\n${def.code}\n//# sourceURL=plugin-${def.id}.js`);
+  fn(api, console, shield, shield, shield, undefined, undefined, undefined, safePluginFetch, undefined);
   return captured;
 }
 
@@ -4161,6 +4309,58 @@ function pluginAccountVariables(def) {
   return vars;
 }
 
+const PLUGIN_RISK_RULES = [
+  { re: /require\s*\(\s*['"](?:node:)?(?:fs|child_process|electron|original-fs|os|net|http|https|path|process)['"]/, label: 'Node / Electron 模块', high: true },
+  { re: /window\.liuliDesktop|liuliDesktop/, label: '桌面主进程桥', high: true },
+  { re: /ipcRenderer|contextBridge|desktopCapturer/, label: 'Electron IPC', high: true },
+  { re: /\beval\s*\(|new\s+Function\s*\(|Function\s*\(\s*['"]/, label: '动态代码执行', high: true },
+  { re: /\bprocess\s*(?:\.|\[)/, label: 'Node process', high: true },
+  { re: /\bchild_process\b|execSync|spawnSync/, label: '子进程调用', high: true },
+  { re: /document\.cookie|localStorage|sessionStorage|indexedDB/, label: 'Cookie / 本地存储', high: false },
+  { re: /\bfetch\s*\(\s*['"]file:/, label: '本地文件读取', high: true },
+  { re: /\bWebSocket\b|\bEventSource\b|\bWorker\b/, label: '后台连接 / 线程', high: false }
+];
+
+function pluginSecurityScan(code) {
+  const findings = [];
+  for (const rule of PLUGIN_RISK_RULES) if (rule.re.test(code)) findings.push({ label: rule.label, high: !!rule.high });
+  const high = findings.some(f => f.high) || findings.length >= 3;
+  return { findings, high, labels: findings.map(f => f.label) };
+}
+
+function safePluginFetch(input, init) {
+  const url = String(typeof input === 'string' ? input : input?.url || '');
+  if (!/^https?:\/\//i.test(url) && !/^data:/i.test(url)) throw new Error('插件只能访问 http(s) 或 data 地址');
+  return fetch(input, init);
+}
+
+function pluginGlobalShield(liuli) {
+  const allow = {
+    liuli,
+    console,
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    atob, btoa, URL, URLSearchParams, TextEncoder, TextDecoder, crypto,
+    fetch: safePluginFetch, AbortController, AbortSignal, Blob, File, FormData,
+    XMLHttpRequest, DOMParser, structuredClone, queueMicrotask
+  };
+  const denied = new Set(['liuliDesktop', 'require', 'process', 'Buffer', 'global', 'root', 'top', 'parent', 'opener', 'electron', 'ipcRenderer', 'localStorage', 'sessionStorage', 'indexedDB', 'document', 'WebSocket', 'EventSource', 'Worker', 'SharedWorker', 'eval', 'Function']);
+  return new Proxy(allow, {
+    get(t, k) {
+      if (k === Symbol.unscopables) return undefined;
+      if (k === 'window' || k === 'globalThis' || k === 'self') return t;
+      if (denied.has(k)) return undefined;
+      return t[k];
+    },
+    set(t, k, v) { if (denied.has(k)) return true; t[k] = v; return true; }
+  });
+}
+
+async function confirmPluginRisk(name, risk) {
+  if (!risk?.findings?.length) return true;
+  const lines = risk.labels.join('、');
+  return confirmModal('插件请求较高权限', `「${name || '这个插件'}」包含：${lines}。插件会在琉璃页面内执行，建议只安装你信任的作者；继续安装吗？`);
+}
+
 function execMusicFreePlugin(def) {
   const module = { exports: {} };
   const env = {
@@ -4174,9 +4374,14 @@ function execMusicFreePlugin(def) {
     lang: 'zh-CN',
     capabilities: { structuredLyric: true }
   };
+  if (def.risk?.high && !def.riskAccepted) throw new Error(`插件包含高风险 API（${def.risk.labels.join('、')}），已阻止执行`);
+  const liuliApi = window.liuli || {};
+  const shield = pluginGlobalShield(liuliApi);
   const fn = new Function('module', 'exports', 'require', 'env', 'console', 'liuli',
+    'window', 'globalThis', 'self', 'document', 'localStorage', 'sessionStorage', 'indexedDB', 'process', 'fetch', 'XMLHttpRequest', 'WebSocket', 'Function',
     `"use strict";\n${def.code}\n//# sourceURL=musicfree-${def.id}.js`);
-  fn(module, module.exports, mfRequire, env, console, window.liuli || {});
+  fn(module, module.exports, mfRequire, env, console, liuliApi,
+    shield, shield, shield, undefined, undefined, undefined, undefined, undefined, safePluginFetch, XMLHttpRequest, undefined, undefined);
   let plugin = module.exports;
   if (plugin && plugin.default && (plugin.default.platform || plugin.default.search || plugin.default.getMediaSource)) plugin = plugin.default;
   if (!plugin || typeof plugin !== 'object') throw new Error('MusicFree 插件没有导出对象');
@@ -4865,6 +5070,11 @@ async function loadPlugins() {
 async function installPluginText(code, fallbackName, extra = {}) {
   if (!code || !code.trim()) { lastPluginError = '插件文件是空的'; toast('插件文件是空的', true); return false; }
   lastPluginError = '';
+  const risk = pluginSecurityScan(code);
+  if (risk.findings.length && !extra.quiet) {
+    const ok = await confirmPluginRisk(fallbackName, risk);
+    if (!ok) { lastPluginError = '已取消安装'; toast('已取消安装', true); return false; }
+  }
   await ensurePluginDeps(code);
   const def = {
     id: uid(),
@@ -4874,7 +5084,9 @@ async function installPluginText(code, fallbackName, extra = {}) {
     meta: {},
     marketId: extra.marketId || '',
     catalogId: extra.catalogId || '',
-    sourceUrl: extra.sourceUrl || ''
+    sourceUrl: extra.sourceUrl || '',
+    risk,
+    riskAccepted: !risk.high || !!extra.quiet
   };
   let list;
   try {
@@ -5704,7 +5916,7 @@ function openPluginManager() {
     <div class="plugin-row" data-plugin="${p.id}">
       <div class="plug-ic">${icon('plug')}</div>
       <div class="plug-main">
-        <strong>${esc(p.name)}${p.version ? `<em>v${esc(p.version)}</em>` : ''}${p.kind === 'musicfree' ? '<span class="market-badge">MF</span>' : ''}</strong>
+        <strong>${esc(p.name)}${p.version ? `<em>v${esc(p.version)}</em>` : ''}${p.kind === 'musicfree' ? '<span class="market-badge">MF</span>' : ''}${p.risk?.high ? '<span class="risk-badge">高风险</span>' : ''}</strong>
         <span>${esc(p.error ? '加载失败：' + p.error : ([p.author, p.desc].filter(Boolean).join(' · ') || `${Math.round((p.code || '').length / 1024)} KB 代码`))}</span>
       </div>
       <button class="plug-toggle ${p.enabled === false ? '' : 'on'}" data-toggle>${p.enabled === false ? '已关闭' : '已开启'}</button>
@@ -9676,43 +9888,198 @@ function downloadTextFile(filename, text, mime = 'application/json') {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-function backupPayload() {
+const BACKUP_DEFAULTS = { tracks: true, playlists: true, lyrics: true, stats: true, settings: false };
+
+function backupSettingsSnapshot() {
+  // 不导出密码、Cookie、账号令牌；这些仍只留在本机。
   return {
-    app: 'liuli-music',
-    version: 1,
-    exportedAt: new Date().toISOString(),
-    tracks: state.tracks.map(t => ({
-      id: t.id, name: t.name, path: t.path, size: t.size, lastModified: t.lastModified,
-      title: t.title, artist: t.artist, album: t.album, year: t.year,
-      duration: t.duration, format: t.format, addedAt: t.addedAt,
-      fav: t.fav, plays: t.plays, lastPlayed: t.lastPlayed,
-      lrcOffset: t.lrcOffset, lrc: t.lrc, builtin: !!t.builtin,
-      rgTrack: t.rgTrack ?? null, rgAlbum: t.rgAlbum ?? null, rgPeak: t.rgPeak ?? null
-    })),
-    playlists: state.playlists.map(p => ({
-      id: p.id, name: p.name, trackIds: p.trackIds || [], entries: p.entries || null, createdAt: p.createdAt,
-      smart: !!p.smart, rules: p.rules || null
-    }))
+    theme: state.theme,
+    appearance: { ...(state.appearance || {}) , bgImage: '' },
+    customThemes: (state.customThemes || []).map(t => ({ id: t.id, name: t.name, desc: t.desc, vars: t.vars, createdAt: t.createdAt })),
+    lowMemory: !!state.lowMemory,
+    sort: state.sort,
+    mode: state.mode,
+    browseMode: state.browseMode,
+    volume: state.volume,
+    rate: state.rate,
+    eqGains: state.eqGains,
+    eqPreset: state.eqPreset,
+    eqEnabled: state.eqEnabled,
+    rgEnabled: state.rgEnabled,
+    crossfade: state.crossfade,
+    gapless: state.gapless,
+    aggregateOnline: state.aggregateOnline,
+    downloads: {
+      dir: state.downloads.dir, template: state.downloads.template, concurrency: state.downloads.concurrency,
+      quality: state.downloads.quality, embedCover: state.downloads.embedCover, embedLyrics: state.downloads.embedLyrics,
+      autoWebdav: state.downloads.autoWebdav, webdavDir: state.downloads.webdavDir
+    }
   };
 }
 
-function exportLibraryBackup() {
-  downloadTextFile(`liuli-library-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backupPayload(), null, 2));
-  toast('曲库索引已导出，音频文件不包含在内');
+function backupPayload(opts = {}) {
+  const o = { ...BACKUP_DEFAULTS, ...(opts || {}) };
+  const payload = {
+    app: 'liuli-music',
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    includes: { tracks: !!o.tracks, playlists: !!o.playlists, lyrics: !!o.lyrics, stats: !!o.stats, settings: !!o.settings },
+    tracks: o.tracks ? state.tracks.map(t => ({
+      id: t.id, name: t.name, path: t.path, size: t.size, lastModified: t.lastModified,
+      title: t.title, artist: t.artist, album: t.album, year: t.year,
+      duration: t.duration, format: t.format, addedAt: t.addedAt,
+      fav: t.fav,
+      plays: o.stats ? t.plays : 0,
+      lastPlayed: o.stats ? t.lastPlayed : 0,
+      lrcOffset: o.lyrics ? t.lrcOffset : 0,
+      lrc: o.lyrics ? t.lrc : null,
+      builtin: !!t.builtin,
+      rgTrack: t.rgTrack ?? null, rgAlbum: t.rgAlbum ?? null, rgPeak: t.rgPeak ?? null
+    })) : [],
+    playlists: o.playlists ? state.playlists.map(p => ({
+      id: p.id, name: p.name, trackIds: p.trackIds || [], entries: p.entries || null, createdAt: p.createdAt,
+      smart: !!p.smart, rules: p.rules || null
+    })) : []
+  };
+  if (o.settings) payload.settings = backupSettingsSnapshot();
+  return payload;
 }
 
-async function importLibraryBackup(file) {
-  let data = null;
-  try { data = JSON.parse(await file.text()); } catch (e) { toast('备份文件不是有效的 JSON', true); return; }
+function exportLibraryBackup(opts = {}) {
+  const payload = backupPayload(opts);
+  downloadTextFile(`liuli-library-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(payload, null, 2));
+  toast(`已导出 ${payload.tracks.length} 首索引与 ${payload.playlists.length} 个歌单；音频文件不包含在内`);
+}
+
+async function readBackupData(fileOrData) {
+  if (fileOrData && typeof fileOrData === 'object' && fileOrData.app === 'liuli-music') return fileOrData;
+  if (typeof fileOrData === 'string') {
+    try { return JSON.parse(fileOrData); } catch (e) { return null; }
+  }
+  try { return JSON.parse(await fileOrData.text()); } catch (e) { return null; }
+}
+
+function applyBackupSettings(settings) {
+  if (!settings || typeof settings !== 'object') return;
+  if (['dark', 'light', 'auto'].includes(settings.theme)) state.theme = settings.theme;
+  if (Array.isArray(settings.customThemes)) {
+    state.customThemes = settings.customThemes.filter(t => t && t.id && t.vars).slice(-12);
+    dbSetSetting('customThemes', state.customThemes).catch(() => {});
+  }
+  if (settings.appearance && typeof settings.appearance === 'object') {
+    const pack = (THEME_PACKS[settings.appearance.pack] || state.customThemes.some(t => t.id === settings.appearance.pack)) ? settings.appearance.pack : state.appearance.pack;
+    const rawBg = String(settings.appearance.bgImage || '').trim();
+    const bgImage = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(rawBg) ? rawBg : (rawBg ? state.appearance.bgImage : '');
+    state.appearance = {
+      pack,
+      followCover: settings.appearance.followCover !== false,
+      bgImage,
+      bgOpacity: clamp(Number(settings.appearance.bgOpacity) || .6, .15, .9),
+      bgBlur: clamp(Number(settings.appearance.bgBlur) || 46, 6, 120)
+    };
+    saveSetting('appearance', state.appearance);
+  }
+  if (typeof settings.lowMemory === 'boolean') { state.lowMemory = settings.lowMemory; applyPerformanceMode(); saveSetting('lowMemory', state.lowMemory); }
+  if (['recent', 'title', 'artist', 'album', 'duration', 'added'].includes(settings.sort)) {
+    state.sort = settings.sort;
+    const sortEl = $('sort');
+    if (sortEl) sortEl.value = settings.sort;
+    saveSetting('sort', state.sort);
+  }
+  if (['list', 'one', 'shuffle'].includes(settings.mode)) { state.mode = settings.mode; saveSetting('mode', state.mode); }
+  if (['album', 'artist', 'folder'].includes(settings.browseMode)) { state.browseMode = settings.browseMode; saveSetting('browseMode', state.browseMode); }
+  if (typeof settings.rate === 'number') { state.rate = settings.rate; saveSetting('rate', state.rate); }
+  if (Array.isArray(settings.eqGains) && settings.eqGains.length === EQ_BANDS.length) state.eqGains = settings.eqGains.slice();
+  if (typeof settings.eqPreset === 'string') state.eqPreset = settings.eqPreset;
+  if (typeof settings.eqEnabled === 'boolean') state.eqEnabled = settings.eqEnabled;
+  if (typeof settings.rgEnabled === 'boolean') state.rgEnabled = settings.rgEnabled;
+  if (typeof settings.crossfade === 'boolean') state.crossfade = settings.crossfade;
+  if (typeof settings.gapless === 'boolean') state.gapless = settings.gapless;
+  if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
+  if (typeof settings.volume === 'number') state.volume = clamp(settings.volume, 0, 1);
+  if (settings.downloads && typeof settings.downloads === 'object') {
+    state.downloads = { ...state.downloads, ...settings.downloads, dir: String(settings.downloads.dir || state.downloads.dir || '') };
+    saveSetting('downloads', state.downloads);
+  }
+  applyTheme();
+}
+
+function openBackupExportModal() {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card backup-card';
+  card.innerHTML = `
+    <h3>选择性导出</h3>
+    <p>勾选需要带走的内容。密码、Cookie、账号令牌不会写入备份文件。</p>
+    <div class="backup-select">
+      <label><input type="checkbox" data-exp="tracks" checked><span>曲目索引</span><em>${state.tracks.length} 首 · 名称、标签、路径</em></label>
+      <label><input type="checkbox" data-exp="playlists" checked><span>歌单</span><em>${state.playlists.length} 个 · 普通歌单与智能歌单</em></label>
+      <label><input type="checkbox" data-exp="lyrics" checked><span>歌词</span><em>${state.tracks.filter(t => t.lrc).length} 首带歌词与偏移</em></label>
+      <label><input type="checkbox" data-exp="stats" checked><span>播放统计</span><em>收藏、播放次数与最近播放</em></label>
+      <label><input type="checkbox" data-exp="settings"><span>设置与外观</span><em>主题、音质、均衡器、下载偏好（不含密码）</em></label>
+    </div>
+    <div class="modal-actions"><button class="btn" data-close>取消</button><button class="btn primary" data-do-export>导出</button></div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  card.querySelector('[data-do-export]').onclick = () => {
+    const opts = {};
+    card.querySelectorAll('[data-exp]').forEach(el => { opts[el.dataset.exp] = el.checked; });
+    close();
+    exportLibraryBackup(opts);
+  };
+}
+
+async function importLibraryBackup(fileOrData, opts = {}) {
+  const data = await readBackupData(fileOrData);
   if (!data || data.app !== 'liuli-music' || !Array.isArray(data.tracks)) {
     toast('这不是琉璃音乐的曲库备份', true);
     return;
   }
-  const ok = await confirmModal('恢复曲库索引？', `将合并 ${data.tracks.length} 首曲目与 ${(data.playlists || []).length} 个歌单；已存在的曲目不会重复添加。没有音频文件的条目需要重新导入同名文件后才会播放。`);
-  if (!ok) return;
+  if (opts.preview !== false) return openBackupImportPreview(data, opts);
+  return applyLibraryBackup(data, opts);
+}
+
+function openBackupImportPreview(data, baseOpts = {}) {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card backup-card';
+  const lyricCount = data.tracks.filter(t => t.lrc).length;
+  const playlistCount = (data.playlists || []).length;
+  const hasSettings = !!data.settings;
+  card.innerHTML = `
+    <h3>恢复前确认</h3>
+    <p>备份包含 ${data.tracks.length} 首曲目、${playlistCount} 个歌单${lyricCount ? `、${lyricCount} 首歌词` : ''}${hasSettings ? '，以及设置与外观' : ''}。选择要恢复的部分，已经在库里的曲目不会重复添加。</p>
+    <div class="backup-select">
+      <label><input type="checkbox" data-imp="tracks" checked><span>曲目索引</span><em>${data.tracks.length} 首</em></label>
+      <label><input type="checkbox" data-imp="playlists" checked><span>歌单</span><em>${playlistCount} 个</em></label>
+      <label><input type="checkbox" data-imp="lyrics" ${data.includes?.lyrics === false ? '' : 'checked'}><span>歌词与偏移</span><em>${lyricCount} 首</em></label>
+      <label><input type="checkbox" data-imp="stats" ${data.includes?.stats === false ? '' : 'checked'}><span>收藏与播放统计</span><em>已有的曲目会更新</em></label>
+      ${hasSettings ? `<label><input type="checkbox" data-imp="settings" ${data.includes?.settings ? 'checked' : ''}><span>设置与外观</span><em>不含密码 / 账号</em></label>` : ''}
+    </div>
+    <div class="backup-playlist-mode">
+      <span>同名歌单</span>
+      <label><input type="radio" name="plMode" value="append" checked><em>追加曲目</em></label>
+      <label><input type="radio" name="plMode" value="replace"><em>整体替换</em></label>
+    </div>
+    <div class="modal-actions"><button class="btn" data-close>取消</button><button class="btn primary" data-do-import>开始恢复</button></div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  card.querySelector('[data-do-import]').onclick = async () => {
+    const opts = { ...baseOpts };
+    card.querySelectorAll('[data-imp]').forEach(el => { opts[el.dataset.imp] = el.checked; });
+    opts.playlistMode = card.querySelector('input[name="plMode"]:checked')?.value || 'append';
+    close();
+    await applyLibraryBackup(data, opts);
+  };
+}
+
+async function applyLibraryBackup(data, opts = {}) {
+  const o = { ...BACKUP_DEFAULTS, ...(opts || {}) };
   const existing = new Map();
   for (const t of state.tracks) {
-    if (t.file) existing.set(`${t.name}|${t.size}`, t);
+    if (t.name && (t.size || t.path || t.file)) existing.set(`${t.name}|${Number(t.size) || 0}`, t);
     if (t.path) existing.set(`path:${normM3UKey(t.path)}`, t);
   }
   const idMap = new Map();
@@ -9720,15 +10087,44 @@ async function importLibraryBackup(file) {
   for (const old of data.tracks) {
     let hit = existing.get(`${old.name}|${old.size}`) || (old.path ? existing.get(`path:${normM3UKey(old.path)}`) : null);
     if (!hit && old.builtin) hit = state.tracks.find(t => t.builtin && t.name === old.name);
-    if (hit) { idMap.set(old.id, hit.id); continue; }
+    if (hit) {
+      idMap.set(old.id, hit.id);
+      let changed = false;
+      if (o.tracks) {
+        hit.title = old.title || hit.title;
+        hit.artist = old.artist || hit.artist;
+        hit.album = old.album || '';
+        hit.year = old.year || '';
+        hit.duration = Number(old.duration) || hit.duration || 0;
+        hit.format = old.format || hit.format;
+        hit.rgTrack = old.rgTrack ?? hit.rgTrack;
+        hit.rgAlbum = old.rgAlbum ?? hit.rgAlbum;
+        hit.rgPeak = old.rgPeak ?? hit.rgPeak;
+        changed = true;
+      }
+      if (o.lyrics) {
+        hit.lrc = old.lrc || null;
+        hit.lrcOffset = Number(old.lrcOffset) || 0;
+        changed = true;
+      }
+      if (o.stats) {
+        hit.fav = !!old.fav;
+        hit.plays = Number(old.plays) || 0;
+        hit.lastPlayed = Number(old.lastPlayed) || 0;
+        changed = true;
+      }
+      if (changed) await dbPut('tracks', hit);
+      continue;
+    }
+    if (!o.tracks) continue;
     const t = {
       id: uid(), name: old.name || old.title || '未命名音频', path: old.path || '',
       size: Number(old.size) || 0, lastModified: Number(old.lastModified) || 0,
       title: old.title || old.name || '未命名音频', artist: old.artist || '未知歌手',
       album: old.album || '', year: old.year || '', duration: Number(old.duration) || 0,
       format: old.format || (extOf(old.name || '').toUpperCase()), addedAt: Number(old.addedAt) || Date.now(),
-      fav: !!old.fav, plays: Number(old.plays) || 0, lastPlayed: Number(old.lastPlayed) || 0,
-      lrcOffset: Number(old.lrcOffset) || 0, lrc: old.lrc || null,
+      fav: o.stats ? !!old.fav : false, plays: o.stats ? Number(old.plays) || 0 : 0, lastPlayed: o.stats ? Number(old.lastPlayed) || 0 : 0,
+      lrcOffset: o.lyrics ? Number(old.lrcOffset) || 0 : 0, lrc: o.lyrics ? old.lrc || null : null,
       rgTrack: old.rgTrack ?? null, rgAlbum: old.rgAlbum ?? null, rgPeak: old.rgPeak ?? null,
       colors: hashPalette(old.title || old.name || ''),
       cover: null, file: null, builtin: false, needsFile: true
@@ -9739,17 +10135,20 @@ async function importLibraryBackup(file) {
   if (added.length) await dbBulkPut('tracks', added);
   state.tracks = state.tracks.concat(added);
 
-  for (const oldPl of data.playlists || []) {
+  if (o.playlists) for (const oldPl of data.playlists || []) {
     if (oldPl.smart) {
       const rules = oldPl.rules || {};
+      const name = (oldPl.name || '恢复的智能歌单').slice(0, 40);
+      const existingSmart = state.playlists.find(p => p.smart && p.name === name);
       const pl = {
-        id: uid(),
-        name: (oldPl.name || '恢复的智能歌单').slice(0, 40),
+        id: existingSmart?.id || uid(),
+        name,
         smart: true,
         rules: { ...rules, excludeIds: (rules.excludeIds || []).map(id => idMap.get(id)).filter(Boolean) },
         trackIds: [], entries: null, createdAt: oldPl.createdAt || Date.now()
       };
-      state.playlists.push(pl);
+      if (existingSmart) Object.assign(existingSmart, pl);
+      else state.playlists.push(pl);
       await dbPut('playlists', pl);
       continue;
     }
@@ -9759,16 +10158,24 @@ async function importLibraryBackup(file) {
       : null;
     let pl = state.playlists.find(p => p.name === oldPl.name);
     if (pl) {
-      for (const id of ids) if (!pl.trackIds.includes(id)) pl.trackIds.push(id);
+      if (o.playlistMode === 'replace') {
+        pl.trackIds = ids;
+        pl.entries = entries;
+        pl.createdAt = oldPl.createdAt || pl.createdAt;
+      } else {
+        for (const id of ids) if (!pl.trackIds.includes(id)) pl.trackIds.push(id);
+        if (!pl.entries && entries) pl.entries = entries;
+      }
     } else {
       pl = { id: uid(), name: (oldPl.name || '恢复的歌单').slice(0, 40), trackIds: ids, entries, createdAt: oldPl.createdAt || Date.now() };
       state.playlists.push(pl);
     }
     await persistPlaylist(pl);
   }
+  if (o.settings && data.settings) applyBackupSettings(data.settings);
   if (!state.currentId && state.tracks[0]) applyPalette(BRAND_PALETTE);
   renderAll();
-  toast(`已恢复 ${added.length} 首索引与 ${(data.playlists || []).length} 个歌单${added.length ? '；导入同名音频后会自动补全文件' : ''}`);
+  toast(`已恢复 ${o.tracks ? added.length + ' 首索引' : '设置'}${o.playlists ? `与 ${(data.playlists || []).length} 个歌单` : ''}${added.length ? '；导入同名音频后会自动补全文件' : ''}`);
 }
 
 function basicAuthHeader(user, pass) {
@@ -10334,7 +10741,7 @@ function openBackupModal() {
     </div>
     <input type="file" id="backupFileInput" accept=".json,application/json" hidden>`;
   const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
-  card.querySelector('[data-backup-export]').onclick = exportLibraryBackup;
+  card.querySelector('[data-backup-export]').onclick = openBackupExportModal;
   card.querySelector('[data-backup-import]').onclick = () => card.querySelector('#backupFileInput').click();
   card.querySelector('[data-wd-upload]').onclick = webdavUpload;
   card.querySelector('[data-wd-download]').onclick = webdavDownload;
@@ -11271,6 +11678,127 @@ function exitMini() {
   $('miniPlayer').hidden = true;
 }
 
+/* ---------------- 导入主题包 ----------------
+ * 支持两种文件：MusicFree 风格的 .mftheme JSON，以及只包含 CSS 变量的 .css。
+ * 只接受 -- 变量与 data:image 背景，不执行样式表里的任何脚本或外部请求。
+ */
+const CSS_VAR_LIMIT = 48;
+const THEME_VALUE_LIMIT = 4000;
+
+function themePack(id) {
+  return THEME_PACKS[id] || (state.customThemes || []).find(t => t.id === id) || null;
+}
+
+function allThemePacks() {
+  return [...Object.keys(THEME_PACKS).map(id => ({ id, ...THEME_PACKS[id] })), ...(state.customThemes || [])];
+}
+
+function safeThemeValue(value) {
+  const v = String(value || '').trim();
+  if (!v || v.length > THEME_VALUE_LIMIT) return '';
+  if (/expression\s*\(|javascript\s*:|@import|behavior\s*:|-moz-binding/i.test(v)) return '';
+  const urls = [...v.matchAll(/url\(\s*['"]?([^'")]+)/gi)].map(m => m[1]);
+  for (const u of urls) if (!/^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(u)) return '';
+  if (/[;{}]/.test(v) && !v.includes('data:image')) return '';
+  return v;
+}
+
+function parseThemeCss(css) {
+  const vars = {};
+  const text = String(css || '');
+  const re = /(--[a-z0-9-]{1,40})\s*:\s*([^;}]+)(?:;|})/gi;
+  let m;
+  while ((m = re.exec(text)) && Object.keys(vars).length < CSS_VAR_LIMIT) {
+    const key = m[1].toLowerCase();
+    const val = safeThemeValue(m[2]);
+    if (val) vars[key] = val;
+  }
+  let image = '';
+  const bg = /background(?:-image)?\s*:\s*([^;}]+)(?:;|})/i.exec(text);
+  if (bg) {
+    const u = /url\(\s*['"]?(data:image\/[^'")]+)/i.exec(bg[1]);
+    if (u) image = u[1];
+  }
+  return { vars, image };
+}
+
+function normalizeImportedTheme(raw, fallbackName = '导入主题') {
+  let obj = raw;
+  if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (!text) throw new Error('主题文件是空的');
+    if (text.startsWith('{')) {
+      try { obj = JSON.parse(text); } catch (e) { obj = { css: text }; }
+    } else {
+      obj = { css: text };
+    }
+  }
+  const vars = {};
+  const sourceVars = obj?.vars && typeof obj.vars === 'object' ? obj.vars : {};
+  for (const [k, v] of Object.entries(sourceVars)) {
+    const key = String(k || '').trim();
+    if (!key.startsWith('--') || key.length > 42) continue;
+    const val = safeThemeValue(v);
+    if (val) vars[key] = val;
+    if (Object.keys(vars).length >= CSS_VAR_LIMIT) break;
+  }
+  const fromCss = parseThemeCss(obj?.css || '');
+  Object.assign(vars, fromCss.vars);
+  if (Array.isArray(obj?.accent) && obj.accent.length === 3 && !vars['--accent']) {
+    const [h, s, l] = obj.accent.map(Number);
+    if ([h, s, l].every(Number.isFinite)) vars['--accent'] = `hsl(${h} ${s}% ${l}%)`;
+  }
+  if (Array.isArray(obj?.accent2) && obj.accent2.length === 3 && !vars['--accent-2']) {
+    const [h, s, l] = obj.accent2.map(Number);
+    if ([h, s, l].every(Number.isFinite)) vars['--accent-2'] = `hsl(${h} ${s}% ${l}%)`;
+  }
+  const imageRaw = String(obj?.background || obj?.bgImage || fromCss.image || '').trim();
+  const image = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(imageRaw) && imageRaw.length < 3 * 1024 * 1024 ? imageRaw : '';
+  if (!Object.keys(vars).length && !image) throw new Error('没有找到可用的主题变量（需要 --accent 等 CSS 变量）');
+  return {
+    id: 'ct-' + uid(),
+    name: String(obj?.name || fallbackName).slice(0, 32) || fallbackName,
+    desc: String(obj?.desc || obj?.description || '导入主题').slice(0, 60),
+    vars,
+    image,
+    createdAt: Date.now()
+  };
+}
+
+async function importThemeFile(file) {
+  if (!file) return;
+  if (file.size > 3 * 1024 * 1024) { toast('主题文件太大，背景图请控制在 3MB 内', true); return; }
+  const text = await file.text();
+  let theme;
+  try { theme = normalizeImportedTheme(text, baseName(file.name)); }
+  catch (e) { toast('主题导入失败：' + (e.message || '格式不对'), true); return; }
+  state.customThemes = [...(state.customThemes || []), theme].slice(-12);
+  await dbSetSetting('customThemes', state.customThemes);
+  state.appearance.pack = theme.id;
+  state.appearance.followCover = false;
+  applyAppearance();
+  renderAppearanceModal();
+  toast(`已导入主题「${theme.name}」`);
+}
+
+function applyCustomVars(pack) {
+  const root = document.documentElement.style;
+  if (applyCustomVars._keys) {
+    for (const key of applyCustomVars._keys) root.removeProperty(key);
+  }
+  const keys = [];
+  if (pack?.vars) {
+    for (const [k, v] of Object.entries(pack.vars)) {
+      const val = safeThemeValue(v);
+      if (!val) continue;
+      root.setProperty(k, val);
+      keys.push(k);
+    }
+  }
+  if (pack?.image) { root.setProperty('--custom-theme-image', `url("${pack.image}")`); keys.push('--custom-theme-image'); }
+  applyCustomVars._keys = keys;
+}
+
 function applyTheme() {
   let theme = state.theme;
   if (theme === 'auto') {
@@ -11291,15 +11819,17 @@ function applyAppearance() {
 }
 
 function appearancePackCard(id) {
-  const pack = THEME_PACKS[id];
+  const pack = themePack(id);
   if (!pack) return '';
   const active = state.appearance.pack === id;
+  const accent = pack.vars?.['--accent'] || (Array.isArray(pack.accent) ? `hsl(${pack.accent[0]} ${pack.accent[1]}% ${pack.accent[2]}%)` : '#8a5cff');
+  const accent2 = pack.vars?.['--accent-2'] || (Array.isArray(pack.accent2) ? `hsl(${pack.accent2[0]} ${pack.accent2[1]}% ${pack.accent2[2]}%)` : '#4fd1ff');
   const style = pack.image
     ? `background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.55)),url('${pack.image}')`
-    : 'background:linear-gradient(135deg,#8a5cff 0%,#5f6dff 46%,#4fd1ff 100%)';
+    : `background:linear-gradient(135deg,${accent} 0%,${accent2} 100%)`;
   return `<button class="pack-card ${active ? 'active' : ''}" data-pack="${id}">
     <span class="pack-thumb" style="${style}"></span>
-    <span class="pack-copy"><strong>${esc(pack.name)}</strong><em>${esc(pack.desc)}</em></span>
+    <span class="pack-copy"><strong>${esc(pack.name)}</strong><em>${esc(pack.desc)}</em>${pack.vars ? '<span class="pack-imported">导入</span>' : ''}</span>
     <span class="pack-tick">${active ? icon('check') : ''}</span>
   </button>`;
 }
@@ -11373,7 +11903,12 @@ function renderAppearanceModal(card = $('modalCard')) {
       <div><h3>外观主题</h3><p>主题包会固定主色与氛围背景；想跟着封面变色，随时打开「跟随封面取色」。</p></div>
       <span class="appearance-preview" style="--pv-a:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())};--pv-b:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim())}"></span>
     </div>
-    <div class="pack-grid">${Object.keys(THEME_PACKS).map(appearancePackCard).join('')}</div>
+    <div class="pack-grid">${allThemePacks().map(p => appearancePackCard(p.id)).join('')}</div>
+    <div class="theme-import-row">
+      <button class="mini-link" data-theme-import>${icon('import')}导入 .mftheme / .css</button>
+      ${(state.customThemes || []).length ? '<button class="mini-link danger" data-theme-clear>清除导入主题</button>' : ''}
+      <input type="file" id="apThemeFile" accept=".mftheme,.json,.css,text/css,application/json" hidden>
+    </div>
     <div class="appearance-switches">
       <label class="switch-line"><input type="checkbox" id="apFollowCover" ${ap.followCover ? 'checked' : ''}><span>播放时跟随封面取色</span><em>关闭后保持主题包主色</em></label>
     </div>
@@ -11413,6 +11948,23 @@ function renderAppearanceModal(card = $('modalCard')) {
     applyAppearance();
     renderAppearanceModal();
   });
+  const themeFile = card.querySelector('#apThemeFile');
+  const themeImport = card.querySelector('[data-theme-import]');
+  if (themeImport && themeFile) {
+    themeImport.onclick = () => themeFile.click();
+    themeFile.onchange = () => { const f = themeFile.files?.[0]; themeFile.value = ''; if (f) importThemeFile(f); };
+  }
+  const themeClear = card.querySelector('[data-theme-clear]');
+  if (themeClear) themeClear.onclick = async () => {
+    const ok = await confirmModal('清除导入主题？', '只会删除你自己导入的主题文件，内置主题和音乐库不受影响。');
+    if (!ok) return;
+    state.customThemes = [];
+    await dbSetSetting('customThemes', state.customThemes);
+    if (!THEME_PACKS[state.appearance.pack]) state.appearance.pack = 'liuli';
+    applyAppearance();
+    renderAppearanceModal();
+    toast('已清除导入主题');
+  };
   card.querySelector('#apFollowCover').onchange = e => {
     state.appearance.followCover = !!e.target.checked;
     applyAppearance();
@@ -11567,8 +12119,14 @@ async function boot() {
         webdavDir: String(settings.downloads.webdavDir || 'liuli-music')
       };
     }
+    if (Array.isArray(settings.customThemes)) {
+      state.customThemes = settings.customThemes.filter(t => t && t.id && (t.vars || t.image)).slice(-12).map(t => ({
+        id: String(t.id), name: String(t.name || '导入主题').slice(0, 32),
+        desc: String(t.desc || '导入主题').slice(0, 60), vars: t.vars || {}, image: String(t.image || ''), createdAt: Number(t.createdAt) || 0
+      }));
+    }
     if (settings.appearance && typeof settings.appearance === 'object') {
-      const pack = THEME_PACKS[settings.appearance.pack] ? settings.appearance.pack : 'liuli';
+      const pack = (THEME_PACKS[settings.appearance.pack] || state.customThemes.some(t => t.id === settings.appearance.pack)) ? settings.appearance.pack : 'liuli';
       state.appearance = {
         pack,
         followCover: settings.appearance.followCover !== false,
@@ -11733,7 +12291,7 @@ async function boot() {
 
   // 轻量调试 / 扩展入口：控制台里可直接用 liuli.* 操作播放器
   window.liuli = {
-    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll,
+    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, toggleSceneMode, applySceneState,
@@ -11744,10 +12302,12 @@ async function boot() {
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
     installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
     optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, mfRequire, readTags, ensurePluginDeps,
-    importPluginLine, installPluginSubscription,
+    importPluginLine, installPluginSubscription, pluginSecurityScan, jellyfinLogin, jellyfinRecentSongs, jellyfinSearchSongs,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,
     openListeningReport, statTick, statFlush, downloadReportCard,
+    applyLibraryBackup, openBackupExportModal, openBackupImportPreview, importLibraryBackup, openBackupModal, BACKUP_DEFAULTS,
+    importThemeFile, normalizeImportedTheme, applyCustomVars, themePack, allThemePacks,
     dailyMix, homeContinue, homeNewTracks, homeArtists, playHomeMix, playHomeContinue,
     streamAudio, audio, toast, openErrorLog,
     localDeck: () => audio, spareDeck: () => spareAudio,
