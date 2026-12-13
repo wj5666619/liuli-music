@@ -1739,6 +1739,19 @@ body.is-playing .play-btn{
 .online-card .pack-copy em{display:block;white-space:nowrap;text-overflow:ellipsis;min-height:0}
 .pack-copy .pack-imported{display:inline-block;margin-top:2px;padding:1px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:9.5px;line-height:1.45;width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .theme-import-row{display:flex;align-items:center;gap:8px;margin:10px 0 2px;flex-wrap:wrap}
+.theme-manage-box{margin-top:10px;padding:11px 13px;border-radius:12px;background:var(--track-bg);border:1px solid var(--stroke)}
+.theme-manage-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:6px}
+.theme-manage-head div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.theme-manage-head strong{font-size:12.5px}
+.theme-manage-head span{font-size:10.5px;color:var(--faint);line-height:1.45}
+.theme-manage-head em{font-style:normal;flex:none;font-size:10px;color:var(--faint);padding:2px 7px;border-radius:7px;background:var(--glass-2)}
+.theme-manage-list{display:flex;flex-direction:column;gap:1px}
+.theme-manage-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px dashed var(--stroke)}
+.theme-manage-row:first-child{border-top:0}
+.tm-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
+.tm-copy strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm-copy em{font-style:normal;font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm-actions{display:flex;align-items:center;gap:10px;flex:none}
 .pack-tick{position:absolute;right:8px;top:8px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#fff;font-size:11px;box-shadow:0 4px 12px -4px var(--accent-glow)}
 .pack-tick:empty{display:none}
 .appearance-switches{margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--track-bg);border:1px solid var(--stroke)}

@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.32.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.33.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.33.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.33.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.33.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,31 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.33.0 更新：主题资源入库、省电与音源首页修正
+
+这一版把动态主题从“设置里塞满 base64”改成按需加载，同时补上主题管理、省电策略、备份瘦身、沙箱 CSP 和搜索型音源的首页提示。
+
+- **主题资源独立存储**：动态视频/脚本不再写进 `settings.customThemes`，改存 IndexedDB 的 `themeAssets`；12 个视频主题约 66.9MB 资源，JS 堆从“全部读入”降到重载后约 41MB，设置里内联资源为 0。
+- **按需加载与自动迁移**：启动或切换主题时才读取当前主题资源；旧版已安装的大 iframe 会自动迁移，迁移后仍能正常播放。
+- **省电 / 轻量**：轻量模式、关闭“动态主题动画”、系统“减少动态效果”、窗口最小化时都会移除 iframe，退回静态预览，视频解码和 GPU 一起停；恢复窗口后自动重建。
+- **主题管理**：外观弹窗新增“已导入主题”列表，显示动态/静态与体积，支持单个删除、资源补全；清除全部时一并清理资源仓库。
+- **备份瘦身**：备份只带静态预览与元数据，不写动态视频；恢复后先显示静态预览，再按包名后台补全。
+- **沙箱 CSP**：主题 iframe 增加 `default-src 'none'`、`connect-src 'none'` 等限制，保留内联脚本、data/blob 媒体与样式，主题不能向外发请求。
+- **音源首页修正**：MusicFree 音源只有 `search()`、没有 `list()`，之前用空关键词查询会误报“音源返回 0 条内容”；现在直接显示“输入歌名或歌手搜索”，酷狗等首页不再出现 0 条报错。
+
+## 验证
+
+- 在线 20 个动态主题逐个导入：20/20 创建 iframe，CSP 存在，`@/` 引用清零；12 个视频主题资源入库，3 个独立 JS 主题正常，5 个 CSS/Canvas 主题正常。
+- “烟花”“爱的告白”前后帧像素变化约 34 万 / 15 万，CSP 下脚本动画仍在跑。
+- 12 个视频主题重载：资源 66.9MB 在 IndexedDB，`state.customThemes` 内联 0，JS 堆 41.4MB，活动 iframe 正常。
+- 旧版 5.7MB “椿” iframe 自动迁移成功。
+- 删除单主题后，`themeAssets` 对应记录清零；移动端 390×844 无横向溢出。
+
+## 体积
+
+- `app.min.js` 391.0KB，`core.min.js` 14.5KB；没有新增运行时依赖。
+- Service Worker 升级到 `liuli-shell-v61`。
 
 ## 0.32.4 更新：动态主题兼容补齐
 

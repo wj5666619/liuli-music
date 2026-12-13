@@ -630,7 +630,7 @@ export function hashPalette(str) {
 
 /* ---------------- IndexedDB ---------------- */
 const DB_NAME = 'liuli-music';
-const DB_VER = 3;
+const DB_VER = 4;
 let dbPromise = null;
 
 export function openDB() {
@@ -643,6 +643,7 @@ export function openDB() {
       if (!db.objectStoreNames.contains('playlists')) db.createObjectStore('playlists', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'k' });
       if (!db.objectStoreNames.contains('plugins')) db.createObjectStore('plugins', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('themeAssets')) db.createObjectStore('themeAssets', { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -652,6 +653,15 @@ export function openDB() {
 
 function tx(store, mode) {
   return openDB().then(db => db.transaction(store, mode).objectStore(store));
+}
+
+export async function dbGet(store, key) {
+  const s = await tx(store, 'readonly');
+  return new Promise((res, rej) => {
+    const r = s.get(key);
+    r.onsuccess = () => res(r.result || null);
+    r.onerror = () => rej(r.error);
+  });
 }
 
 export async function dbAll(store) {

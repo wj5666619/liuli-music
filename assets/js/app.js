@@ -11,7 +11,7 @@
 import {
   AUDIO_EXT, LRC_EXT, uid, fmtTime, esc, extOf, baseName, guessFromName, decodeKrc, decodeQrc, decodeTextBytes,
   readTags, parseLRC, extractPalette, hashPalette, clamp,
-  openDB, dbAll, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
+  openDB, dbAll, dbGet, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
 } from './core.js';
 import { HOT_CHART, buildHotTracks } from './hot.js';
 import { PLUGIN_CATALOG, PLUGIN_CATALOG_VERSION, pluginMirrors } from './plugin-catalog.js';
@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.32.4';
+const APP_VERSION = '0.33.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -71,6 +71,7 @@ const state = {
   theme: 'dark',
   appearance: { ...DEFAULT_APPEARANCE },
   customThemes: [],
+  themeMotion: true,
   currentId: null,
   queue: [],
   qIndex: -1,
@@ -988,12 +989,13 @@ function applyAppearanceBackdrop(t, a, a2) {
   let image = '';
   let opacity = .72;
   let filter = light ? 'blur(48px) saturate(150%) brightness(1.2)' : 'blur(40px) saturate(160%) brightness(.7)';
-  const importedArt = !!(pack.vars || pack.iframe);
+  const dynamic = themeIsDynamic(pack) && !themeMotionPaused();
+  const importedArt = !!(pack.vars || themeIsDynamic(pack));
   if (ap.bgImage) {
     image = `url("${ap.bgImage}")`;
     opacity = clamp(Number(ap.bgOpacity) || .6, .15, .9);
     filter = `blur(${clamp(Number(ap.bgBlur) || 46, 6, 120)}px) saturate(145%) brightness(${light ? 1.18 : .72})`;
-  } else if (pack.iframe) {
+  } else if (dynamic) {
     // 动态主题本身就是背景画面，不要再叠一张重度模糊的封面图；
     // 只保留极淡的底色，iframe 才能清楚、能动。
     image = '';
@@ -1016,7 +1018,7 @@ function applyAppearanceBackdrop(t, a, a2) {
     opacity = light ? .42 : .72;
     filter = light ? 'blur(84px) saturate(150%) brightness(1.35)' : 'blur(76px) saturate(180%) brightness(.62)';
   }
-  document.documentElement.classList.toggle('has-theme-art', !!image && importedArt && !pack.iframe);
+  document.documentElement.classList.toggle('has-theme-art', !!image && importedArt && !themeIsDynamic(pack));
   root.setProperty('--bg-cover-opacity', String(opacity));
   root.setProperty('--bg-cover-filter', filter);
   bg.style.backgroundImage = image;
@@ -2804,6 +2806,11 @@ function onlineRowsHTML() {
         <button class="icon-btn" data-act="oplay" title="播放">${icon('play')}</button>
       </div>
     </div>`).join('');
+  const active = sourceById(state.onlineSource);
+  if (!rows && active?.searchOnly) {
+    const q = String(state.search || '').trim();
+    return `<div class="empty"><div class="empty-orb">${icon('search')}</div><h3>${q ? `没有找到「${esc(q)}」` : '输入歌名或歌手搜索'}</h3><p>${q ? '换个关键词，或切换另一个音源试试。' : '这个音源首页不提供榜单，搜索后才会显示结果；也可以点“浏览专辑 / 榜单”查看分类。'}</p></div>`;
+  }
   return rows || `<div class="empty"><div class="empty-orb">${icon('globe')}</div><h3>这个音源没有内容</h3><p>换个音源，或点右上角刷新。</p></div>`;
 }
 
@@ -2842,7 +2849,7 @@ function onlineHTML() {
         <h2>${esc(active.name)}</h2>
         <div class="hero-stats">
           <span><b>${sources.length}</b> 个音源</span>
-          <span>${active.items ? active.items.length + ' 条内容' : (active.loading ? '加载中…' : '待加载')}</span>
+          <span>${active.items?.length ? active.items.length + ' 条内容' : (active.loading ? '加载中…' : (active.searchOnly ? '搜索后出结果' : '待加载'))}</span>
           <span>${esc(active.desc || '本地插件提供')}</span>
         </div>
       </div>
@@ -2896,6 +2903,9 @@ async function loadOnlineSource(sourceId, force = false) {
       state.onlineLoading = false;
       src.items = [];
       state.onlineList = [];
+      // MusicFree 音源通常只有 search() 没有 list()；拿空关键词去 search 会返回 0 条，
+      // 以前会误报成“音源没内容”。这里直接显示搜索引导，不再发无意义的空查询。
+      if (!src.searchOnly) src.error = '这个音源不支持首页内容，请直接搜索歌名';
       renderMain();
       return;
     }
@@ -4914,6 +4924,7 @@ function musicFreeSource(def, plugin) {
     desc: `${plugin.author || 'MusicFree 插件'}${plugin.version ? ` · v${plugin.version}` : ''} · 单文件兼容`,
     platform: String(plugin.platform || ''),
     mf: true,
+    searchOnly: true,
     _mfDef: def,
     _mfPlugin: plugin,
     mfTypes: supportedTypes,
@@ -10372,8 +10383,15 @@ function backupSettingsSnapshot() {
   return {
     theme: state.theme,
     appearance: { ...(state.appearance || {}) , bgImage: '' },
-    customThemes: (state.customThemes || []).map(t => ({ id: t.id, name: t.name, desc: t.desc, version: t.version || '', packageName: t.packageName || '', author: t.author || '', vars: t.vars, image: t.image || '', iframe: t.iframe || '', scheme: t.scheme || '', createdAt: t.createdAt })),
+    customThemes: (state.customThemes || []).map(t => {
+      // 动态主题的视频/脚本单独存在 IndexedDB，备份只带静态预览和元数据，
+      // 否则一个备份 JSON 会被几 MB 的 base64 撑到几十 MB。
+      const inline = String(t.iframe || '');
+      return { id: t.id, name: t.name, desc: t.desc, version: t.version || '', packageName: t.packageName || '', author: t.author || '', vars: t.vars, image: t.image || '', iframe: inline.length <= 600 * 1024 ? inline : '', iframeBytes: Number(t.iframeBytes) || inline.length, scheme: t.scheme || '', createdAt: t.createdAt };
+    }),
+    themeAssetsOmitted: true,
     lowMemory: !!state.lowMemory,
+    themeMotion: state.themeMotion !== false,
     sort: state.sort,
     mode: state.mode,
     browseMode: state.browseMode,
@@ -10440,18 +10458,21 @@ async function readBackupData(fileOrData) {
   try { return JSON.parse(await fileOrData.text()); } catch (e) { return null; }
 }
 
-function applyBackupSettings(settings) {
+async function applyBackupSettings(settings) {
   if (!settings || typeof settings !== 'object') return;
   if (['dark', 'light', 'auto'].includes(settings.theme)) state.theme = settings.theme;
   if (Array.isArray(settings.customThemes)) {
-    state.customThemes = settings.customThemes.filter(t => t && t.id && (t.vars || t.image || t.iframe)).slice(-12).map(t => ({
+    state.customThemes = settings.customThemes.filter(t => t && t.id && (t.vars || t.image || t.iframe || t.iframeKey || Number(t.iframeBytes))).slice(-12).map(t => ({
       id: String(t.id), name: String(t.name || '导入主题').slice(0, 32), desc: String(t.desc || '导入主题').slice(0, 60),
       version: String(t.version || '').slice(0, 24), packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
       vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
       image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
-      iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
+      iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), iframeBytes: Number(t.iframeBytes) || 0, iframeKey: String(t.iframeKey || '').slice(0, 80), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
     }));
-    dbSetSetting('customThemes', state.customThemes).catch(() => {});
+    await migrateThemeAssets();
+    await dbSetSetting('customThemes', state.customThemes).catch(() => {});
+    // 备份不带动态视频，恢复后按包名在后台补全；找不到就继续显示的静态预览。
+    setTimeout(() => (state.customThemes || []).forEach(t => { if (!t.iframe && Number(t.iframeBytes)) queueLegacyThemeRepair(t).catch(() => {}); }), 900);
   }
   if (settings.appearance && typeof settings.appearance === 'object') {
     const pack = (THEME_PACKS[settings.appearance.pack] || state.customThemes.some(t => t.id === settings.appearance.pack)) ? settings.appearance.pack : state.appearance.pack;
@@ -10467,6 +10488,7 @@ function applyBackupSettings(settings) {
     saveSetting('appearance', state.appearance);
   }
   if (typeof settings.lowMemory === 'boolean') { state.lowMemory = settings.lowMemory; applyPerformanceMode(); saveSetting('lowMemory', state.lowMemory); }
+  if (typeof settings.themeMotion === 'boolean') { state.themeMotion = settings.themeMotion; saveSetting('themeMotion', state.themeMotion); }
   if (['recent', 'title', 'artist', 'album', 'duration', 'added'].includes(settings.sort)) {
     state.sort = settings.sort;
     const sortEl = $('sort');
@@ -10504,7 +10526,7 @@ function openBackupExportModal() {
       <label><input type="checkbox" data-exp="playlists" checked><span>歌单</span><em>${state.playlists.length} 个 · 普通歌单与智能歌单</em></label>
       <label><input type="checkbox" data-exp="lyrics" checked><span>歌词</span><em>${state.tracks.filter(t => t.lrc).length} 首带歌词与偏移</em></label>
       <label><input type="checkbox" data-exp="stats" checked><span>播放统计</span><em>收藏、播放次数与最近播放</em></label>
-      <label><input type="checkbox" data-exp="settings"><span>设置与外观</span><em>主题、音质、均衡器、下载偏好（不含密码）</em></label>
+      <label><input type="checkbox" data-exp="settings"><span>设置与外观</span><em>主题、音质、均衡器、下载偏好（不含密码；动态视频不入备份）</em></label>
     </div>
     <div class="modal-actions"><button class="btn" data-close>取消</button><button class="btn primary" data-do-export>导出</button></div>`;
   const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
@@ -10666,7 +10688,7 @@ async function applyLibraryBackup(data, opts = {}) {
     }
     await persistPlaylist(pl);
   }
-  if (o.settings && data.settings) applyBackupSettings(data.settings);
+  if (o.settings && data.settings) await applyBackupSettings(data.settings);
   if (!state.currentId && state.tracks[0]) applyPalette(BRAND_PALETTE);
   renderAll();
   toast(`已恢复 ${o.tracks ? added.length + ' 首索引' : '设置'}${o.playlists ? `与 ${(data.playlists || []).length} 个歌单` : ''}${added.length ? '；导入同名音频后会自动补全文件' : ''}`);
@@ -12232,6 +12254,86 @@ const THEME_IFRAME_STORE_LIMIT = 16 * 1024 * 1024;
 const THEME_IMAGE_LIMIT = 2.5 * 1024 * 1024;
 const THEME_ASSET_LIMIT = 8 * 1024 * 1024;
 const THEME_ASSET_TOTAL_LIMIT = 14 * 1024 * 1024;
+const THEME_INLINE_KEEP = 600 * 1024;
+
+/* 动态主题的视频/脚本如果一直以 base64 存在 settings 里，12 个主题能占
+   60–70MB JS 堆。这里把大 iframe 挪到独立对象仓库，只在激活时读出来。 */
+const THEME_CSP = "default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline' data:; script-src 'unsafe-inline' data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
+function hardenThemeIframe(html) {
+  const src = String(html || '');
+  if (!src) return '';
+  if (/http-equiv\s*=\s*['"]?Content-Security-Policy/i.test(src)) return src;
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${THEME_CSP}">`;
+  if (/<head[^>]*>/i.test(src)) return src.replace(/<head[^>]*>/i, m => m + meta);
+  if (/<html[^>]*>/i.test(src)) return src.replace(/<html[^>]*>/i, m => m + `<head>${meta}</head>`);
+  return `<head>${meta}</head>${src}`;
+}
+
+function themeIframeBytes(t) {
+  return Number(t?.iframeBytes) || String(t?.iframe || '').length;
+}
+function themeIsDynamic(t) {
+  return !!(t && (t.iframe || t.iframeKey || Number(t.iframeBytes)));
+}
+function formatThemeBytes(n) {
+  const v = Number(n) || 0;
+  if (v >= 1048576) return (v / 1048576).toFixed(v >= 10 * 1048576 ? 0 : 1) + 'MB';
+  if (v >= 1024) return Math.round(v / 1024) + 'KB';
+  return v + 'B';
+}
+function themeSizeOf(t) {
+  const own = { ...t, iframe: '', image: '' };
+  return themeIframeBytes(t) + String(t?.image || '').length + JSON.stringify(own).length;
+}
+
+async function stashThemeIframe(theme) {
+  if (!theme) return theme;
+  const inline = String(theme.iframe || '');
+  if (!inline) return theme;
+  const html = hardenThemeIframe(inline);
+  theme.iframeBytes = html.length;
+  if (html.length <= THEME_INLINE_KEEP) { theme.iframe = html; return theme; }
+  theme.iframeKey = theme.id;
+  theme.iframe = '';
+  await dbPut('themeAssets', { id: theme.id, html, bytes: html.length, updatedAt: Date.now() });
+  return theme;
+}
+
+async function themeIframeHTML(pack) {
+  if (!pack) return '';
+  if (pack.iframe) return hardenThemeIframe(pack.iframe);
+  if (pack.iframeKey) {
+    const row = await dbGet('themeAssets', pack.iframeKey).catch(() => null);
+    if (row?.html) return hardenThemeIframe(row.html);
+  }
+  return '';
+}
+
+async function migrateThemeAssets() {
+  let changed = false;
+  for (const t of state.customThemes || []) {
+    if (t.iframe && String(t.iframe).length > THEME_INLINE_KEEP) {
+      await stashThemeIframe(t);
+      changed = true;
+    } else if (t.iframe) {
+      t.iframeBytes = String(t.iframe).length;
+    }
+  }
+  if (changed) await dbSetSetting('customThemes', state.customThemes).catch(() => {});
+}
+
+async function removeThemeAsset(id) {
+  if (!id) return;
+  await dbDelete('themeAssets', id).catch(() => {});
+}
+
+function themeMotionPaused() {
+  return state.lowMemory
+    || state.themeMotion === false
+    || (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    || document.hidden;
+}
 
 const MF_THEME_VAR_MAP = {
   '--color-bg-base': '--bg-base',
@@ -12606,13 +12708,14 @@ async function importThemeFile(file) {
     else theme = normalizeImportedTheme(await file.text(), baseName(file.name));
     theme.id = theme.id || 'ct-' + uid();
   } catch (e) { toast('主题导入失败：' + (e.message || '格式不对'), true); return; }
+  await stashThemeIframe(theme);
   state.customThemes = [...(state.customThemes || []), theme].slice(-12);
   await dbSetSetting('customThemes', state.customThemes);
   state.appearance.pack = theme.id;
   state.appearance.followCover = false;
   applyAppearance();
   renderAppearanceModal();
-  toast(`已导入主题「${theme.name}」${theme.iframe ? '（含沙箱 iframe 背景）' : ''}`);
+  toast(`已导入主题「${theme.name}」${themeIsDynamic(theme) ? '（动态背景已存入本机资源库）' : ''}`);
 }
 
 function applyCustomVars(pack) {
@@ -12645,8 +12748,11 @@ function iframeHasUnresolvedAssets(html) {
     || /url\(\s*['"]?(?:\.\/)?(?:imgs|assets|media)\//i.test(s);
 }
 
-function queueLegacyThemeRepair(pack) {
-  if (!pack?.iframe || !iframeHasUnresolvedAssets(pack.iframe) || themeAssetRepairs.has(pack.id)) return;
+async function queueLegacyThemeRepair(pack, html = '') {
+  if (!pack || !themeIsDynamic(pack) || themeAssetRepairs.has(pack.id)) return;
+  const src = html || await themeIframeHTML(pack).catch(() => '');
+  const needs = src ? iframeHasUnresolvedAssets(src) : !!Number(pack.iframeBytes);
+  if (!needs) return;
   themeAssetRepairs.add(pack.id);
   toast('正在补全动态主题资源…');
   repairLegacyThemeAssets(pack).catch(e => toast('动态主题资源补全失败：' + (e.message || '网络异常'), true)).finally(() => themeAssetRepairs.delete(pack.id));
@@ -12668,6 +12774,7 @@ async function repairLegacyThemeAssets(pack) {
   fresh.onlineId = item.id;
   fresh.author = item.author || fresh.author || '';
   fresh.version = item.version || fresh.version || '';
+  await stashThemeIframe(fresh);
   const idx = (state.customThemes || []).findIndex(t => t.id === pack.id);
   if (idx >= 0) state.customThemes[idx] = fresh;
   else state.customThemes = [...(state.customThemes || []), fresh].slice(-12);
@@ -12677,15 +12784,36 @@ async function repairLegacyThemeAssets(pack) {
   toast('动态主题资源已补全');
 }
 
-function applyThemeFrame(pack) {
+let themeFrameRun = 0;
+async function applyThemeFrame(pack) {
   const bg = document.querySelector('.bg');
   if (!bg) return;
+  const run = ++themeFrameRun;
   let frame = document.getElementById('themeFrame');
-  if (!pack?.iframe) {
+  if (!themeIsDynamic(pack) || themeMotionPaused()) {
     if (frame) frame.remove();
     document.documentElement.classList.remove('has-theme-frame');
     return;
   }
+
+let lastThemeMotionPaused = null;
+function syncThemeMotionPower() {
+  const paused = themeMotionPaused();
+  if (paused === lastThemeMotionPaused) return;
+  lastThemeMotionPaused = paused;
+  // 最小化 / 轻量模式 / 减少动态时直接移除 iframe，视频解码和 GPU 一起停。
+  // 恢复时重新按当前主题建帧，不需要用户手动切主题。
+  applyAppearance();
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', syncThemeMotionPower);
+  if (typeof window.matchMedia === 'function') {
+    const rm = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (rm.addEventListener) rm.addEventListener('change', syncThemeMotionPower);
+    else if (rm.addListener) rm.addListener(syncThemeMotionPower);
+  }
+}
   if (!frame) {
     frame = document.createElement('iframe');
     frame.id = 'themeFrame';
@@ -12695,9 +12823,18 @@ function applyThemeFrame(pack) {
     frame.setAttribute('tabindex', '-1');
     bg.insertBefore(frame, bg.firstChild);
   }
-  if (frame.getAttribute('srcdoc') !== pack.iframe) frame.setAttribute('srcdoc', pack.iframe);
   document.documentElement.classList.add('has-theme-frame');
-  queueLegacyThemeRepair(pack);
+  const html = await themeIframeHTML(pack);
+  if (run !== themeFrameRun) return;
+  if (!html) {
+    // 资源仓库里找不到（例如从旧备份恢复），先退回静态预览，再按包名补全。
+    frame.remove();
+    document.documentElement.classList.remove('has-theme-frame');
+    queueLegacyThemeRepair(pack).catch(() => {});
+    return;
+  }
+  if (frame.getAttribute('srcdoc') !== html) frame.setAttribute('srcdoc', html);
+  queueLegacyThemeRepair(pack, html).catch(() => {});
 }
 
 function applyTheme() {
@@ -12925,6 +13062,7 @@ async function installOnlineTheme(id) {
     theme.onlineId = item.id;
     theme.author = item.author || theme.author || '';
     theme.version = item.version || theme.version || '';
+    await stashThemeIframe(theme);
     const oldIndex = (state.customThemes || []).findIndex(t => t.id === theme.id || (item.packageName && t.packageName === item.packageName) || t.name === theme.name);
     const wasActive = state.appearance.pack === theme.id || (oldIndex >= 0 && state.appearance.pack === state.customThemes[oldIndex].id);
     if (oldIndex >= 0) state.customThemes[oldIndex] = theme;
@@ -13090,6 +13228,7 @@ function openOptionsModal() {
       <div class="options-section-head"><strong>性能与搜索</strong><em>${perf.heap}</em></div>
       <div class="options-switches">
         <label class="switch-line"><input type="checkbox" id="optLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>关闭毛玻璃、动态光晕，降低 GPU / 内存占用</em></label>
+        <label class="switch-line"><input type="checkbox" id="optThemeMotion" ${state.themeMotion !== false ? 'checked' : ''}><span>动态主题动画</span><em>关闭后用静态预览；最小化自动暂停</em></label>
         <label class="switch-line"><input type="checkbox" id="optAggregate" ${state.aggregateOnline ? 'checked' : ''}><span>聚合在线搜索</span><em>一次查询全部已安装音源</em></label>
       </div>
       <div class="options-stat" id="optPerf">${perf.cover}/${perf.coverLimit} 封面 · ${perf.online}/${perf.onlineLimit} 在线结果 · ${perf.heap}</div>
@@ -13153,8 +13292,16 @@ function openOptionsModal() {
     state.lowMemory = !!e.target.checked;
     applyPerformanceMode();
     saveSetting('lowMemory', state.lowMemory);
-    toast(state.lowMemory ? '轻量模式已开启' : '已恢复完整视觉效果');
+    applyAppearance();
+    toast(state.lowMemory ? '轻量模式已开启，动态主题已暂停' : '已恢复完整视觉效果');
     updateOptionsPerf();
+  };
+  const optThemeMotion = card.querySelector('#optThemeMotion');
+  if (optThemeMotion) optThemeMotion.onchange = e => {
+    state.themeMotion = !!e.target.checked;
+    saveSetting('themeMotion', state.themeMotion);
+    applyAppearance();
+    toast(state.themeMotion ? '动态主题动画已开启' : '已切到静态预览，视频解码已暂停');
   };
   card.querySelector('#optAggregate').onchange = e => {
     state.aggregateOnline = !!e.target.checked;
@@ -13247,6 +13394,23 @@ function perfSnapshot() {
   return { cover: coverURLs.size, online: onlineMap.size, heap, coverLimit, onlineLimit, deviceMemory: DEVICE_MEMORY_GB, lowMemory: state.lowMemory };
 }
 
+function importedThemeManageMarkup() {
+  const list = state.customThemes || [];
+  if (!list.length) return '';
+  const rows = list.map(t => {
+    const dynamic = themeIsDynamic(t);
+    const missing = dynamic && !t.iframe && !t.iframeKey;
+    return `<div class="theme-manage-row">
+      <span class="tm-copy"><strong>${esc(t.name)}</strong><em>${dynamic ? '动态' : '静态'} · ${formatThemeBytes(themeSizeOf(t))}${t.author ? ' · ' + esc(t.author) : ''}${missing ? ' · 需要补全' : ''}</em></span>
+      <span class="tm-actions">${missing ? `<button class="mini-link" data-theme-repair="${esc(t.id)}">补全</button>` : ''}<button class="mini-link danger" data-theme-del="${esc(t.id)}">删除</button></span>
+    </div>`;
+  }).join('');
+  return `<div class="theme-manage-box">
+    <div class="theme-manage-head"><div><strong>已导入主题</strong><span>动态视频/脚本单独存在本机，不写进备份；换机器后点“补全”重新下载。</span></div><em>${list.length} 个</em></div>
+    <div class="theme-manage-list">${rows}</div>
+  </div>`;
+}
+
 function renderAppearanceModal(card = $('modalCard')) {
   if (!card) return;
   const ap = state.appearance;
@@ -13270,8 +13434,10 @@ function renderAppearanceModal(card = $('modalCard')) {
       ${(state.customThemes || []).length ? '<button class="mini-link danger" data-theme-clear>清除导入主题</button>' : ''}
       <input type="file" id="apThemeFile" accept=".mftheme,.json,.css,text/css,application/json" hidden>
     </div>
+    ${importedThemeManageMarkup()}
     <div class="appearance-switches">
       <label class="switch-line"><input type="checkbox" id="apFollowCover" ${ap.followCover ? 'checked' : ''}><span>播放时跟随封面取色</span><em>关闭后保持主题包主色</em></label>
+      <label class="switch-line"><input type="checkbox" id="apThemeMotion" ${state.themeMotion !== false ? 'checked' : ''}><span>动态主题动画</span><em>关闭后用静态预览；窗口最小化时自动暂停视频解码</em></label>
     </div>
     <div class="custom-bg-box">
       <div class="custom-bg-head"><strong>自定义背景</strong><span>${ap.bgImage ? '已设置图片' : '可选 · 本地保存，不上传'}</span></div>
@@ -13328,6 +13494,7 @@ function renderAppearanceModal(card = $('modalCard')) {
   if (themeClear) themeClear.onclick = async () => {
     const ok = await confirmModal('清除导入主题？', '只会删除你自己导入的主题文件，内置主题和音乐库不受影响。');
     if (!ok) return;
+    await Promise.all((state.customThemes || []).map(t => removeThemeAsset(t.id)));
     state.customThemes = [];
     await dbSetSetting('customThemes', state.customThemes);
     if (!THEME_PACKS[state.appearance.pack]) state.appearance.pack = 'liuli';
@@ -13339,6 +13506,30 @@ function renderAppearanceModal(card = $('modalCard')) {
     state.appearance.followCover = !!e.target.checked;
     applyAppearance();
   };
+  const themeMotion = card.querySelector('#apThemeMotion');
+  if (themeMotion) themeMotion.onchange = e => {
+    state.themeMotion = !!e.target.checked;
+    saveSetting('themeMotion', state.themeMotion);
+    applyAppearance();
+    toast(state.themeMotion ? '动态主题动画已开启' : '已切到静态预览，视频解码已暂停');
+  };
+  card.querySelectorAll('[data-theme-del]').forEach(btn => btn.onclick = async () => {
+    const id = btn.dataset.themeDel;
+    const theme = (state.customThemes || []).find(t => t.id === id);
+    if (!theme || !(await confirmModal('删除这个主题？', `「${theme.name}」和它的动态资源会从本机删除，音乐库不受影响。`))) return;
+    state.customThemes = (state.customThemes || []).filter(t => t.id !== id);
+    await removeThemeAsset(id);
+    await dbSetSetting('customThemes', state.customThemes);
+    if (state.appearance.pack === id) state.appearance.pack = 'liuli';
+    applyAppearance();
+    renderAppearanceModal();
+    renderOnlineThemeSection();
+    toast(`已删除「${theme.name}」`);
+  });
+  card.querySelectorAll('[data-theme-repair]').forEach(btn => btn.onclick = () => {
+    const theme = (state.customThemes || []).find(t => t.id === btn.dataset.themeRepair);
+    if (theme) queueLegacyThemeRepair(theme);
+  });
   card.querySelector('[data-appearance-upload]').onclick = () => card.querySelector('#apBgFile')?.click();
   card.querySelector('#apBgFile').onchange = e => {
     const f = e.target.files?.[0];
@@ -13372,7 +13563,8 @@ function renderAppearanceModal(card = $('modalCard')) {
     state.lowMemory = !!low.checked;
     applyPerformanceMode();
     saveSetting('lowMemory', state.lowMemory);
-    toast(state.lowMemory ? '轻量模式已开启' : '已恢复完整视觉效果');
+    applyAppearance();
+    toast(state.lowMemory ? '轻量模式已开启，动态主题已暂停' : '已恢复完整视觉效果');
     renderAppearanceModal();
   };
   const shrinkCovers = card.querySelector('[data-shrink-covers]');
@@ -13491,15 +13683,17 @@ async function boot() {
       };
     }
     if (Array.isArray(settings.customThemes)) {
-      state.customThemes = settings.customThemes.filter(t => t && t.id && (t.vars || t.image || t.iframe)).slice(-12).map(t => ({
+      state.customThemes = settings.customThemes.filter(t => t && t.id && (t.vars || t.image || t.iframe || t.iframeKey || Number(t.iframeBytes))).slice(-12).map(t => ({
         id: String(t.id), name: String(t.name || '导入主题').slice(0, 32),
         desc: String(t.desc || '导入主题').slice(0, 60), version: String(t.version || '').slice(0, 24),
         packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
         vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
         image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
-        iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
+        iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), iframeBytes: Number(t.iframeBytes) || 0, iframeKey: String(t.iframeKey || '').slice(0, 80), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
       }));
+      await migrateThemeAssets();
     }
+    if (typeof settings.themeMotion === 'boolean') state.themeMotion = settings.themeMotion;
     if (settings.appearance && typeof settings.appearance === 'object') {
       const pack = (THEME_PACKS[settings.appearance.pack] || state.customThemes.some(t => t.id === settings.appearance.pack)) ? settings.appearance.pack : 'liuli';
       state.appearance = {
