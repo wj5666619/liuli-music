@@ -1639,6 +1639,20 @@ body.is-playing .play-btn{
   font-family:inherit;overflow:hidden;
 }
 .pack-card:hover{transform:translateY(-2px);border-color:var(--stroke-strong);box-shadow:0 12px 30px -18px rgba(0,0,0,.7)}
+.online-theme-box{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--track-bg);border:1px solid var(--stroke)}
+.online-theme-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:9px}
+.online-theme-head div{display:flex;flex-direction:column;gap:2px}
+.online-theme-head strong{font-size:13px}
+.online-theme-head span{font-size:10.5px;color:var(--faint);line-height:1.4}
+.online-theme-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.online-theme-empty{grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 2px 2px;font-size:11px;color:var(--faint);line-height:1.5}
+.online-theme-empty .mini-link{color:var(--accent)}
+.online-theme-more{grid-column:1/-1;justify-self:center;padding:4px 8px;color:var(--muted)}
+.online-card .pack-thumb{height:72px}
+.online-card .pack-copy em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.online-card.installed{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-soft)}
+.online-card .pack-imported{color:var(--accent)}
+.online-card .pack-imported:empty{display:none}
 .pack-card.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 14px 34px -16px var(--accent-glow)}
 .pack-thumb{display:block;width:100%;align-self:stretch;height:84px;border-radius:9px;background-size:cover;background-position:center;border:1px solid rgba(255,255,255,.12);position:relative}
 .pack-thumb::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,transparent 40%,rgba(0,0,0,.28))}
@@ -1668,7 +1682,7 @@ body.is-playing .play-btn{
 .appearance-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px;font-size:10.5px;color:var(--faint);line-height:1.5}
 .appearance-foot .mini-link{flex:none}
 @media (max-width:760px){
-  .pack-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pack-grid,.online-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pack-thumb{height:92px}
   .appearance-head{flex-direction:column}
   .appearance-preview{display:none}

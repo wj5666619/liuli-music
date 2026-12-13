@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.30.0';
+const APP_VERSION = '0.31.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -10328,7 +10328,7 @@ function backupSettingsSnapshot() {
   return {
     theme: state.theme,
     appearance: { ...(state.appearance || {}) , bgImage: '' },
-    customThemes: (state.customThemes || []).map(t => ({ id: t.id, name: t.name, desc: t.desc, vars: t.vars, image: t.image || '', iframe: t.iframe || '', createdAt: t.createdAt })),
+    customThemes: (state.customThemes || []).map(t => ({ id: t.id, name: t.name, desc: t.desc, vars: t.vars, image: t.image || '', iframe: t.iframe || '', scheme: t.scheme || '', createdAt: t.createdAt })),
     lowMemory: !!state.lowMemory,
     sort: state.sort,
     mode: state.mode,
@@ -10404,7 +10404,7 @@ function applyBackupSettings(settings) {
       id: String(t.id), name: String(t.name || '导入主题').slice(0, 32), desc: String(t.desc || '导入主题').slice(0, 60),
       vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
       image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
-      iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), createdAt: Number(t.createdAt) || 0
+      iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
     }));
     dbSetSetting('customThemes', state.customThemes).catch(() => {});
   }
@@ -12409,7 +12409,10 @@ async function parseMfThemeZip(file) {
   if (!Object.keys(mapped).length && !image && !iframe) throw new Error('主题包没有可用的颜色、背景或 iframe');
   const accent = cssColorToHsl(mapped['--accent']);
   const accent2 = cssColorToHsl(mapped['--accent-2']);
+  const bgHsl = cssColorToHsl(mapped['--bg-base']);
   return {
+    scheme: bgHsl ? (bgHsl[2] >= 66 ? 'light' : 'dark') : '',
+    id: 'ct-' + uid(),
     name: String(config.name || 'MusicFree 主题').slice(0, 32),
     desc: String(config.description || config.desc || 'MusicFree 主题包').slice(0, 60),
     vars: mapped,
@@ -12455,7 +12458,9 @@ function normalizeImportedTheme(raw, fallbackName = '导入主题') {
   const image = /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(imageRaw) && imageRaw.length < THEME_IMAGE_LIMIT ? imageRaw : '';
   const iframe = String(obj?.iframe || '').slice(0, THEME_IFRAME_LIMIT);
   if (!Object.keys(vars).length && !image && !iframe) throw new Error('没有找到可用的主题变量、背景或 iframe');
+  const bgHsl = vars['--bg-base'] ? cssColorToHsl(vars['--bg-base']) : null;
   return {
+    scheme: bgHsl ? (bgHsl[2] >= 66 ? 'light' : 'dark') : '',
     id: 'ct-' + uid(),
     name: String(obj?.name || fallbackName).slice(0, 32) || fallbackName,
     desc: String(obj?.desc || obj?.description || '导入主题').slice(0, 60),
@@ -12477,6 +12482,7 @@ async function importThemeFile(file) {
     const isZip = head[0] === 0x50 && head[1] === 0x4b;
     if (isZip) theme = await parseMfThemeZip(file);
     else theme = normalizeImportedTheme(await file.text(), baseName(file.name));
+    theme.id = theme.id || 'ct-' + uid();
   } catch (e) { toast('主题导入失败：' + (e.message || '格式不对'), true); return; }
   state.customThemes = [...(state.customThemes || []), theme].slice(-12);
   await dbSetSetting('customThemes', state.customThemes);
@@ -12535,6 +12541,12 @@ function applyTheme() {
   if (theme === 'auto') {
     theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
+  const pack = themePack(state.appearance && state.appearance.pack);
+  if (pack && (pack.scheme === 'light' || pack.scheme === 'dark')) theme = pack.scheme;
+  else if (pack?.vars?.['--bg-base']) {
+    const bgHsl = cssColorToHsl(pack.vars['--bg-base']);
+    if (bgHsl && bgHsl[2] >= 66) theme = 'light';
+  }
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.pack = (state.appearance && state.appearance.pack) || 'liuli';
   $('themeIcon').style.transform = theme === 'light' ? 'rotate(0deg)' : 'rotate(180deg)';
@@ -12547,6 +12559,135 @@ function applyTheme() {
 function applyAppearance() {
   applyTheme();
   saveSetting('appearance', state.appearance);
+}
+
+const THEME_STORE_BASES = [
+  'https://gh-proxy.org/https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
+  'https://hk.gh-proxy.org/https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
+  'https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
+  'https://cdn.jsdelivr.net/gh/maotoumao/MusicFreeThemePacks@v1/prod/'
+];
+let onlineThemes = [];
+let onlineThemesLoaded = false;
+let onlineThemesLoading = false;
+let onlineThemesError = '';
+let onlineThemeVisible = 12;
+let onlineInstallBusy = '';
+
+async function fetchOnlineThemeIndex() {
+  const jobs = THEME_STORE_BASES.map(async base => {
+    const res = await fetch(base + 'publish.json?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!Array.isArray(data.themes)) throw new Error('主题索引格式不对');
+    return { base, themes: data.themes };
+  });
+  return Promise.any(jobs);
+}
+
+function onlinePreviewUrl(item, base) {
+  const raw = String(item.preview || '');
+  if (!raw) return '';
+  if (raw.startsWith('#') || /^https?:\/\//i.test(raw)) return raw;
+  return base + raw;
+}
+
+async function loadOnlineThemes(force = false) {
+  if (onlineThemesLoading || (onlineThemesLoaded && !force)) return;
+  onlineThemesLoading = true;
+  onlineThemesError = '';
+  onlineThemeVisible = 12;
+  renderOnlineThemeSection();
+  try {
+    const { base, themes } = await fetchOnlineThemeIndex();
+    onlineThemes = themes.map(item => ({
+      ...item,
+      id: String(item.id || item.packageName || ''),
+      name: String(item.name || item.packageName || '未命名主题'),
+      author: String(item.author || 'MusicFree 主题作者'),
+      desc: String(item.description || item.name || ''),
+      srcUrl: /^https?:\/\//i.test(String(item.themeUrl || '')) ? String(item.themeUrl) : base + String(item.themeUrl || ''),
+      previewUrl: onlinePreviewUrl(item, base)
+    })).filter(item => item.id && item.srcUrl);
+    onlineThemesLoaded = true;
+  } catch (e) {
+    onlineThemesError = e?.message || '网络请求失败';
+  } finally {
+    onlineThemesLoading = false;
+    renderOnlineThemeSection();
+  }
+}
+
+function onlineThemeCards() {
+  if (onlineThemesLoading) return '<div class="online-theme-empty">正在读取在线主题列表…</div>';
+  if (onlineThemesError && !onlineThemes.length) return `<div class="online-theme-empty">加载失败：${esc(onlineThemesError)}<button class="mini-link" data-online-load>重试</button></div>`;
+  if (!onlineThemes.length) return '<div class="online-theme-empty">点右上角「加载在线主题」，从 MusicFreeThemePacks 读取列表；安装时才会下载主题包。</div>';
+  const list = onlineThemes.slice(0, onlineThemeVisible);
+  const cards = list.map(item => {
+    const installed = (state.customThemes || []).some(t => t.name === item.name);
+    const thumb = item.previewUrl
+      ? item.previewUrl.startsWith('#')
+        ? `background:${esc(item.previewUrl)}`
+        : `background-image:linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.5)),url('${esc(item.previewUrl)}')`
+      : 'background:linear-gradient(135deg,var(--accent),var(--accent-2))';
+    return `<button class="pack-card online-card ${installed ? 'installed' : ''}" data-online-install="${esc(item.id)}" title="${installed ? '已安装，点击切换' : '下载并应用'}">
+      <span class="pack-thumb" style="${thumb}"></span>
+      <span class="pack-copy"><strong>${esc(item.name)}</strong><em>${esc(item.author)}${item.version ? ' · v' + esc(item.version) : ''}</em><span class="pack-imported">${installed ? '已安装 · 点击切换' : '安装'}</span></span>
+    </button>`;
+  }).join('');
+  const more = onlineThemes.length > onlineThemeVisible
+    ? `<button class="online-theme-more mini-link" data-online-more>显示更多（还剩 ${onlineThemes.length - onlineThemeVisible} 个）</button>`
+    : '';
+  return cards + more;
+}
+
+function renderOnlineThemeSection() {
+  const grid = document.getElementById('onlineThemeGrid');
+  if (!grid) return;
+  grid.innerHTML = onlineThemeCards();
+  const btn = document.querySelector('[data-online-load]');
+  if (btn) btn.textContent = onlineThemesLoaded ? '刷新' : '加载在线主题';
+}
+
+async function installOnlineTheme(id) {
+  if (onlineInstallBusy) return;
+  const item = onlineThemes.find(t => t.id === id);
+  if (!item) return;
+  const existing = (state.customThemes || []).find(t => t.name === item.name);
+  if (existing) {
+    state.appearance.pack = existing.id;
+    state.appearance.followCover = false;
+    applyAppearance();
+    renderAppearanceModal();
+    toast(`已切换到「${existing.name}」`);
+    return;
+  }
+  onlineInstallBusy = id;
+  toast(`正在下载「${item.name}」…`);
+  try {
+    const res = await fetch(item.srcUrl, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+    if (!res.ok) throw new Error('下载失败 HTTP ' + res.status);
+    const blob = await res.blob();
+    if (blob.size > 8 * 1024 * 1024) throw new Error('主题包超过 8MB');
+    const theme = await parseMfThemeZip(new File([blob], `${item.packageName || 'online'}.mftheme`));
+    theme.id = theme.id || 'ct-' + uid();
+    theme.packageName = item.packageName || '';
+    theme.onlineId = item.id;
+    theme.author = item.author;
+    const old = (state.customThemes || []).findIndex(t => t.name === theme.name);
+    if (old >= 0) state.customThemes[old] = theme;
+    else state.customThemes = [...(state.customThemes || []), theme].slice(-12);
+    await dbSetSetting('customThemes', state.customThemes);
+    state.appearance.pack = theme.id;
+    state.appearance.followCover = false;
+    applyAppearance();
+    renderAppearanceModal();
+    toast(`已安装并应用「${theme.name}」`);
+  } catch (e) {
+    toast('在线主题安装失败：' + (e.message || '网络异常'), true);
+  } finally {
+    onlineInstallBusy = '';
+  }
 }
 
 function appearancePackCard(id) {
@@ -12604,6 +12745,7 @@ function openAppearanceModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
   renderAppearanceModal(card);
+  if (!onlineThemesLoaded && !onlineThemesLoading) loadOnlineThemes(true).catch(() => {});
 }
 
 function tuneMemoryCaches() {
@@ -12657,6 +12799,13 @@ function renderAppearanceModal(card = $('modalCard')) {
       <span class="appearance-preview" style="--pv-a:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())};--pv-b:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim())}"></span>
     </div>
     <div class="pack-grid">${allThemePacks().map(p => appearancePackCard(p.id)).join('')}</div>
+    <div class="online-theme-box">
+      <div class="online-theme-head">
+        <div><strong>在线主题广场</strong><span>MusicFreeThemePacks · GPL-3.0，安装时从原仓库下载</span></div>
+        <button class="mini-link" data-online-load>${onlineThemesLoaded ? '刷新' : '加载在线主题'}</button>
+      </div>
+      <div class="online-theme-grid" id="onlineThemeGrid">${onlineThemeCards()}</div>
+    </div>
     <div class="theme-import-row">
       <button class="mini-link" data-theme-import>${icon('import')}导入 .mftheme / .css</button>
       ${(state.customThemes || []).length ? '<button class="mini-link danger" data-theme-clear>清除导入主题</button>' : ''}
@@ -12701,6 +12850,15 @@ function renderAppearanceModal(card = $('modalCard')) {
     applyAppearance();
     renderAppearanceModal();
   });
+  const onlineLoad = card.querySelector('[data-online-load]');
+  if (onlineLoad) onlineLoad.onclick = () => loadOnlineThemes(true);
+  const onlineGrid = card.querySelector('#onlineThemeGrid');
+  if (onlineGrid) onlineGrid.onclick = e => {
+    const install = e.target.closest('[data-online-install]');
+    if (install) { installOnlineTheme(install.dataset.onlineInstall); return; }
+    if (e.target.closest('[data-online-more]')) { onlineThemeVisible += 12; renderOnlineThemeSection(); return; }
+    if (e.target.closest('[data-online-load]')) loadOnlineThemes(true);
+  };
   const themeFile = card.querySelector('#apThemeFile');
   const themeImport = card.querySelector('[data-theme-import]');
   if (themeImport && themeFile) {
@@ -12877,7 +13035,7 @@ async function boot() {
         id: String(t.id), name: String(t.name || '导入主题').slice(0, 32),
         desc: String(t.desc || '导入主题').slice(0, 60), vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
         image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
-        iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), createdAt: Number(t.createdAt) || 0
+        iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
       }));
     }
     if (settings.appearance && typeof settings.appearance === 'object') {

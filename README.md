@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.30.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.30.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.30.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.30.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.31.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.31.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.31.0 更新：在线主题广场
+
+这一版把 MusicFree 的在线主题生态接到外观弹窗里：打开就能浏览，点一下就能下载并应用。
+
+- **在线列表**：从 MusicFreeThemePacks 的 `publish.json` 读取主题，多个 GitHub 加速镜像并发竞速，12 秒超时；先列出 12 个，可继续“显示更多”。
+- **一键安装**：点击卡片才下载 `.mftheme`，单包上限 8MB；复用 0.30.0 的 ZIP 解析、语义变量映射和 iframe 沙箱，装完立即应用并写入本地设置。
+- **来源与许可**：列表与主题包都从原仓库运行时下载，不把 GPL-3.0 主题代码打包进 MIT 主仓库；界面标注 MusicFreeThemePacks 与 GPL-3.0。
+- **明暗自适应**：导入主题按 `--bg-base` 亮度自动切换浅色 / 深色模式，浅色主题不再出现白底白字。
+- **修复主题持久化**：补上 `.mftheme` 的本地主题 ID，修复本地 / 在线导入后重启回到默认主题的问题。
+- **版本与缓存**：`0.31.0`，Service Worker `liuli-shell-v54`；`app.min.js` 367.4KB，没有新增运行时依赖。
 
 ## 0.30.0 更新：MusicFree 主题包兼容 + 桌面歌词描边
 
