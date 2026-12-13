@@ -5,7 +5,7 @@
  * ============================================================ */
 
 export const AUDIO_EXT = ['mp3', 'flac', 'm4a', 'm4b', 'aac', 'ogg', 'oga', 'opus', 'wav', 'webm'];
-export const LRC_EXT = ['lrc', 'krc'];
+export const LRC_EXT = ['lrc', 'krc', 'qrc'];
 
 const TD = TextDecoder;
 
@@ -431,6 +431,8 @@ export function parseLRC(text) {
   return out;
 }
 
+
+export { decodeQrc } from './qrc.js';
 
 /* KRC 是酷狗加密歌词：krc1 头 + XOR + zlib，解出后把 <offset,dur,0> 逐字标记转成增强 LRC。 */
 const KRC_XOR_KEY = [0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47];

@@ -9,7 +9,7 @@
  * ============================================================ */
 
 import {
-  AUDIO_EXT, LRC_EXT, uid, fmtTime, esc, extOf, baseName, guessFromName, decodeKrc,
+  AUDIO_EXT, LRC_EXT, uid, fmtTime, esc, extOf, baseName, guessFromName, decodeKrc, decodeQrc,
   readTags, parseLRC, extractPalette, hashPalette, clamp,
   openDB, dbAll, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
 } from './core.js';
@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.24.0';
+const APP_VERSION = '0.25.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -1254,7 +1254,7 @@ function emptyLibraryHTML() {
   <div class="empty">
     <div class="empty-orb">${icon('music')}</div>
     <h3>把音乐放进来</h3>
-    <p>拖入音频文件或整个文件夹，自动读取 ID3 标签、内嵌封面与同名 <kbd>.lrc</kbd> / <kbd>.krc</kbd> 歌词。全部保存在本机，不上传、不联网。</p>
+    <p>拖入音频文件或整个文件夹，自动读取 ID3 标签、内嵌封面与同名 <kbd>.lrc</kbd> / <kbd>.krc</kbd> / <kbd>.qrc</kbd> 歌词。全部保存在本机，不上传、不联网。</p>
     <div class="empty-actions">
       <button class="pill-btn primary" data-empty="import">${icon('import')}导入音乐</button>
       <button class="pill-btn" data-empty="folder">${icon('import')}选择文件夹</button>
@@ -6712,7 +6712,7 @@ function renderLyrics() {
   if (!state.lyrics.length) {
     box.innerHTML = `<div class="lyr-empty">${icon('lyrics')}
       <span>${currentTrack() ? '这首歌还没有歌词' : '选一首歌开始播放'}</span>
-      <span>支持同名 .lrc / .krc 自动匹配，也可以手动导入</span></div>`;
+      <span>支持同名 .lrc / .krc / .qrc 自动匹配，也可以手动导入</span></div>`;
     state.lyricEls = [];
     state.lyricIndex = -1;
     return;
@@ -7971,6 +7971,11 @@ async function readLyricFile(file) {
   if (ext === 'krc') {
     const bytes = await file.arrayBuffer();
     return decodeKrc(bytes);
+  }
+  if (ext === 'qrc') {
+    const bytes = await file.arrayBuffer();
+    const text = new TextDecoder('utf-8').decode(bytes).trim();
+    return decodeQrc(text);
   }
   return file.text();
 }

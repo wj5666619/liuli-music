@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.24.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.24.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.24.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.24.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.25.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.25.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.25.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.25.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -76,7 +76,7 @@
 | 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗列出 15 个国内平台音源，显示安装进度与失败原因，可单个安装、批量补装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
 | MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
-| 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
+| 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC / QRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
 | 网易云账号 | YesPlayMusic / MusicFree | 支持扫码登录与 Cookie 登录，读取账号资料与「我的歌单」；Cookie 只写本机 IndexedDB，不内置版权音源，歌单交给平台插件解析 |
 | QQ / 酷狗账号面板 | MusicFree | 账号中心可在网易云 / QQ / 酷狗间切换；QQ、酷狗用 Cookie 登录，尝试读取昵称、ID 与「我的歌单」，接口风控时给出明确提示；同平台 MusicFree 插件会自动读取本机 Cookie |
 | 评论与 MV 入口 | MusicFree | 在线曲目详情页可拉取插件提供的评论，显示头像、IP 属地、点赞与时间；有作品页的曲目可一键打开 MV / 原视频 |
@@ -237,6 +237,16 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.25.0 更新：本地 QRC 逐字歌词
+
+这一版把 QQ 音乐的 QRC 也读进本地歌词管线，仍然不引入第三方解密库。
+
+- **QRC 本地解析**：`LRC_EXT` 增加 `.qrc`，拖入、文件夹导入、手动导入都能识别。流程是十六进制密文 → QQ 私有变体 3DES/ECB → 去除 PKCS#7 填充 → zlib 解压 → XML。
+- **纯 JS 解密**：QQ 的 3DES 与标准 DES 有三处差异（IP 前字节反序、PC2 偏移 27、S3/S4 改表），实现放在 `assets/js/qrc.js`，浏览器和桌面版走同一套代码，不依赖 Node crypto。
+- **逐字转换**：QRC 的 `[行开始,时长]文本(字开始,时长)` 转成增强 LRC 的 `<mm:ss.xx>`，逐字高亮、歌词偏移、桌面歌词直接复用。
+- **兼容旧格式**：普通 `.lrc`、KRC、双语行、译文 / 音译、备份恢复都不变；QRC 失败会提示具体阶段，不会静默吞掉。
+- **体积**：`app.min.js` 约 353KB，新增的 `qrc.js` 约 11KB，没有 vendor；Service Worker 升到 `liuli-shell-v46`。
 
 ## 0.24.0 更新：Plex 账号授权与本地 KRC 歌词
 
@@ -830,7 +840,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 
 - `m4a` / `aac` 的内嵌标签未解析，用文件名兜底（`歌手 - 歌名` 会自动拆分）。
 - 不支持 WMA；FLAC 与 MP3 的播放能力取决于浏览器。
-- 本地歌词已支持标准 LRC 和 KRC 逐字；本地 `.qrc` 仍未直接解析。插件返回的 `lines` / `getWordByWordLyric` 会转成增强 LRC，伴唱 / 和声标记暂未显示。
+- 本地歌词已支持标准 LRC、KRC 和 QRC 逐字。插件返回的 `lines` / `getWordByWordLyric` 会转成增强 LRC，伴唱 / 和声标记暂未显示。
 - 批量导入以 3 路并发解析（读标签 + 解码时长 + 取色），约每首 0.2~0.6 秒；几千首仍需要等待。批量标签弹窗一次最多列出全部曲目，超大曲库建议先用筛选缩小范围。
 - 远程音源不参与均衡器与频谱；封面、歌词取不到时显示占位。
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
@@ -873,11 +883,12 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.22.0：主题包导入、选择性备份 / 恢复预览、插件权限收紧、Jellyfin / Emby 接入
 - [x] 0.23.0：Plex 接入、音译 / 罗马音歌词与桌面歌词同步
 - [x] 0.24.0：Plex 账号授权、本地 KRC 逐字歌词
+- [x] 0.25.0：本地 QRC 逐字歌词
 - [x] 音译歌词显示（罗马音）
 - [ ] 伴唱 / 和声对齐
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口
-- [ ] KRC / QRC 歌词格式解析
+- [x] KRC / QRC 本地逐字歌词解码
 - [ ] QQ / 酷狗扫码登录（当前为 Cookie 登录）
 - [ ] macOS Now Playing / Linux MPRIS、插件 iframe / Worker 级沙箱
 - [x] GitHub Actions 打包三平台安装包
