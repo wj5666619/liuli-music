@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.29.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.29.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.29.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.2)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.29.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -239,12 +239,21 @@
 
 ![逐字歌词](docs/preview-karaoke.png)
 
+## 0.29.2 更新：安装包回胀修复
+
+0.29.1 发布后发现 Windows / macOS 安装包反而变大：平台级 `win.files` / `mac.files` 数组覆盖了通用文件白名单，打包器退回“包含全部文件再排除”，把 `docs/` 下约 20MB 预览图打进了 `app.asar`。这一版只修打包配置，功能不变。
+
+- **恢复通用白名单**：移除平台级 `files` 覆盖，`app.asar` 只保留 `index.html`、`lyrics-win.html`、`assets/`、`electron/` 与运行依赖，`docs/`、`scripts/`、`native/` 源码、原始 JS 不再进包。
+- **D-Bus 依赖回退随包**：Windows / macOS 不再单独排除 `dbus-native` / `xml2js` 链；这部分未压缩约 1MB，压缩后更小，换回 20MB 的预览图空间更划算。Linux 继续保留 MPRIS。
+- **版本与缓存**：`0.29.2`，Service Worker `liuli-shell-v52`。
+- **验证口径**：以 Release 资产大小为准，目标让 macOS dmg / Windows 便携版回到 0.29.0 水平附近。
+
 ## 0.29.1 更新：体积与内存回收
 
 这一版不改功能，只把包体和运行内存再压一轮。
 
 - **全量 JS 压缩**：除主程序外，`core.js` / `qrc.js` / `hot.js` / `plugin-catalog.js` / 桌面歌词窗现在也走 Terser；安装包里只带 `.min.js`，不再带开发源码。`app.min.js` 约 355KB，全部运行 JS 约 391KB。
-- **依赖裁剪**：去掉 `xml2js` 里 3.3MB 的预编译字节码、`dbus-native` 的 CLI / codegen / 类型声明与文档；Windows / macOS 包不再带 Linux 专用的 D-Bus 依赖链。
+- **依赖裁剪**：去掉 `xml2js` 里 3.3MB 的预编译字节码、`dbus-native` 的 CLI / codegen / 类型声明与文档。
 - **更紧的封面预算**：普通模式封面缓存 48→36 张、在线结果 300→260 条；轻量模式 28→22 张、180→160 条。只回收离屏对象，正在显示的内容不受影响。
 - **主动回收**：视图切换 320ms 后清理离屏封面与旧歌词；每 15 秒检查一次 JS 堆，超过 160MB（轻量模式 96MB）自动回收。
 - **Service Worker** 升到 `liuli-shell-v51`，离线缓存改为只缓存压缩后的模块。

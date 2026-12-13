@@ -6,7 +6,7 @@
 - 除主程序外，`core.js` / `qrc.js` / `hot.js` / `plugin-catalog.js` / 桌面歌词窗也走 Terser 压缩；安装包里只带 `.min.js`，不再带开发源码。
 - `app.min.js` 约 355KB；全部运行 JS 约 391KB。
 - 去掉 `xml2js` 里 3.3MB 的预编译字节码、`dbus-native` 的 CLI / codegen / 类型声明和文档。
-- Windows / macOS 包不再带 Linux 专用的 D-Bus 依赖链；Linux 包保留 MPRIS 运行时。
+- 注：Windows / macOS 的平台级排除在 0.29.1 中误覆盖了通用白名单，导致 docs 预览图入包；0.29.2 已回退并修复，详见 `release-0.29.2.md`。
 
 ### 内存
 - 普通模式封面缓存 48→36 张、在线结果 300→260 条、下载封面数据 16→10 份。
