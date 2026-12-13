@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.29.0",
+  "version": "0.29.1",
   "private": true,
   "type": "module",
   "description": "琉璃音乐 · 本地优先的全平台音乐播放器",
@@ -39,14 +39,31 @@
       "package.json",
       "assets/**/*",
       "!assets/js/app.js",
+      "!assets/js/core.js",
+      "!assets/js/qrc.js",
+      "!assets/js/hot.js",
+      "!assets/js/plugin-catalog.js",
+      "!assets/js/lyrics-win.js",
       "!assets/vendor/README.md",
-      "electron/**/*"
+      "electron/**/*",
+      "!node_modules/**/*.bc.js",
+      "!node_modules/**/{test,tests,__tests__,spec,specs,example,examples,benchmark,benchmarks,coverage}/**",
+      "!node_modules/**/{README.md,CHANGELOG.md,CHANGELOG,LICENSE.md,*.d.ts,*.map}",
+      "!node_modules/dbus-native/{bin,index.d.ts,README.md}/**",
+      "!node_modules/dbus-native/lib/{cli,codegen,codemods,lint}/**"
     ],
     "win": {
       "icon": "assets/icon.ico",
       "target": [
         "nsis",
         "portable"
+      ],
+      "files": [
+        "!node_modules/dbus-native/**",
+        "!node_modules/xml2js/**",
+        "!node_modules/xmlbuilder/**",
+        "!node_modules/sax/**",
+        "!node_modules/long/**"
       ]
     },
     "nsis": {
@@ -71,6 +88,13 @@
       ],
       "binaries": [
         "Contents/Resources/native/nowplaying"
+      ],
+      "files": [
+        "!node_modules/dbus-native/**",
+        "!node_modules/xml2js/**",
+        "!node_modules/xmlbuilder/**",
+        "!node_modules/sax/**",
+        "!node_modules/long/**"
       ]
     },
     "linux": {

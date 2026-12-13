@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.29.0';
+const APP_VERSION = '0.29.1';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -187,9 +187,9 @@ const EQ_PRESETS = {
 };
 
 const coverURLs = new Map();
-let coverLimit = LOW_MEMORY_DEVICE ? 28 : 48;
-let onlineLimit = LOW_MEMORY_DEVICE ? 180 : 300;
-let coverDataLimit = LOW_MEMORY_DEVICE ? 10 : 16;
+let coverLimit = LOW_MEMORY_DEVICE ? 22 : 36;
+let onlineLimit = LOW_MEMORY_DEVICE ? 160 : 260;
+let coverDataLimit = LOW_MEMORY_DEVICE ? 6 : 10;
 let audioSrcUrl = null;
 let actx = null, analyser = null, gainNode = null, freqData = null, graphReady = false;
 const mediaSources = new WeakMap();
@@ -11340,6 +11340,7 @@ function setView(type, id = null) {
     clearTimeout(viewShiftTimer);
     viewShiftTimer = setTimeout(() => main.classList.remove('view-shift'), 280);
   }
+  setTimeout(() => trimMemory(true), 320);
   requestAnimationFrame(() => {
     if (!main) return;
     const smooth = main.style.scrollBehavior;
@@ -12365,11 +12366,33 @@ function openAppearanceModal() {
 }
 
 function tuneMemoryCaches() {
-  coverLimit = state.lowMemory ? 28 : 48;
-  onlineLimit = state.lowMemory ? 180 : 300;
-  coverDataLimit = state.lowMemory ? 10 : 16;
+  coverLimit = state.lowMemory ? 22 : 36;
+  onlineLimit = state.lowMemory ? 160 : 260;
+  coverDataLimit = state.lowMemory ? 6 : 10;
   if (coverURLs.size > coverLimit) scheduleCoverTrim();
   if (onlineMap.size > onlineLimit) pruneOnlineMap();
+}
+
+let lastMemoryTrim = 0;
+/* 主动回收：视图切换、长时间播放后把离屏封面、在线结果和旧歌词从内存里放掉。
+   只回收「当前页面没有引用」的对象，不会让正在显示的内容变空。 */
+function trimMemory(force = false) {
+  const now = Date.now();
+  if (!force && now - lastMemoryTrim < 8000) return;
+  lastMemoryTrim = now;
+  trimCoverCache();
+  if (onlineMap.size > onlineLimit) pruneOnlineMap();
+  if (!state.playing && remoteLyricsCache.size > 10) {
+    const keep = [...remoteLyricsCache.keys()].slice(-8);
+    for (const key of [...remoteLyricsCache.keys()]) if (!keep.includes(key)) remoteLyricsCache.delete(key);
+  }
+}
+
+function memoryPressureTick() {
+  const mem = performance.memory;
+  if (!mem || document.hidden) return;
+  const budget = (state.lowMemory ? 96 : 160) * 1048576;
+  if (mem.usedJSHeapSize > budget) trimMemory(true);
 }
 
 function applyPerformanceMode() {
@@ -12675,6 +12698,7 @@ async function boot() {
   updateConnectionBadge();
   applyPresenceConfig();
   setInterval(() => { if (state.playing) schedulePresence(0); }, 30000);
+  setInterval(memoryPressureTick, 15000);
 
   // 桌面端文件夹监听：启动时恢复上次目录，文件有变化就自动入库
   if (window.liuliDesktop?.onLibraryChanged) {
@@ -12790,7 +12814,7 @@ async function boot() {
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
     installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
-    optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, mfRequire, readTags, ensurePluginDeps,
+    optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, trimMemory, mfRequire, readTags, ensurePluginDeps,
     importPluginLine, installPluginSubscription, pluginSecurityScan, jellyfinLogin, jellyfinRecentSongs, jellyfinSearchSongs, plexLogin: plexPing, plexRecentSongs, plexSearchSongs, plexTrack,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,

@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.29.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.29.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.29.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.29.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,16 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.29.1 更新：体积与内存回收
+
+这一版不改功能，只把包体和运行内存再压一轮。
+
+- **全量 JS 压缩**：除主程序外，`core.js` / `qrc.js` / `hot.js` / `plugin-catalog.js` / 桌面歌词窗现在也走 Terser；安装包里只带 `.min.js`，不再带开发源码。`app.min.js` 约 355KB，全部运行 JS 约 391KB。
+- **依赖裁剪**：去掉 `xml2js` 里 3.3MB 的预编译字节码、`dbus-native` 的 CLI / codegen / 类型声明与文档；Windows / macOS 包不再带 Linux 专用的 D-Bus 依赖链。
+- **更紧的封面预算**：普通模式封面缓存 48→36 张、在线结果 300→260 条；轻量模式 28→22 张、180→160 条。只回收离屏对象，正在显示的内容不受影响。
+- **主动回收**：视图切换 320ms 后清理离屏封面与旧歌词；每 15 秒检查一次 JS 堆，超过 160MB（轻量模式 96MB）自动回收。
+- **Service Worker** 升到 `liuli-shell-v51`，离线缓存改为只缓存压缩后的模块。
 
 ## 0.29.0 更新：macOS Now Playing / Linux MPRIS
 
