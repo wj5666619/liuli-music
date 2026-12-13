@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.31.1';
+const APP_VERSION = '0.32.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -77,6 +77,7 @@ const state = {
   playing: false,
   mode: 'list',
   rate: 1,
+  mfQuality: 'auto',
   volume: 0.8,
   muted: false,
   lastVolume: 0.8,
@@ -1071,8 +1072,10 @@ function visibleTracks() {
     list.sort((a, b) => {
       if (s === 'title') return String(a.title).localeCompare(String(b.title), 'zh');
       if (s === 'artist') return String(a.artist).localeCompare(String(b.artist), 'zh');
+      if (s === 'album') return String(a.album || '未分专辑').localeCompare(String(b.album || '未分专辑'), 'zh');
       if (s === 'duration') return (b.duration || 0) - (a.duration || 0);
       if (s === 'played') return (b.plays || 0) - (a.plays || 0);
+      if (s === 'recent') return (b.lastPlayed || 0) - (a.lastPlayed || 0);
       return (b.addedAt || 0) - (a.addedAt || 0);
     });
   }
@@ -1995,8 +1998,9 @@ function renderNow() {
   if ($('ovQuality')) {
     $('ovQuality').hidden = !(t && t.mfItem);
     if (t && t.mfItem) {
-      $('ovQuality').textContent = mfQualityText(t.mfQuality || 'auto');
-      $('ovQuality').classList.toggle('active', !!t.mfQuality && t.mfQuality !== 'auto');
+      const effectiveQuality = t.mfQuality && t.mfQuality !== 'auto' ? t.mfQuality : state.mfQuality;
+      $('ovQuality').textContent = mfQualityText(effectiveQuality);
+      $('ovQuality').classList.toggle('active', !!effectiveQuality && effectiveQuality !== 'auto');
     }
   }
   renderLrcOffset();
@@ -4986,8 +4990,8 @@ function musicFreeSource(def, plugin) {
       if (!t?.mfItem) throw new Error('MusicFree 曲目信息已失效');
       if (typeof plugin.getMediaSource !== 'function') throw new Error('这个 MusicFree 插件没有 getMediaSource');
       const qmap = { lossless: 'super', high: 'high', medium: 'standard', low: 'low' };
-      const pref = t.mfQuality && t.mfQuality !== 'auto' ? t.mfQuality : state.downloads.quality;
-      const wanted = qmap[pref] || 'high';
+      const pref = t.mfQuality && t.mfQuality !== 'auto' ? t.mfQuality : state.mfQuality;
+      const wanted = pref === 'auto' ? 'high' : (qmap[pref] || 'high');
       let media = null;
       try { media = await plugin.getMediaSource.call(plugin, t.mfItem, wanted); } catch (e) { media = null; }
       if (!media?.url && wanted !== 'high') media = await plugin.getMediaSource.call(plugin, t.mfItem, 'high');
@@ -7432,23 +7436,50 @@ function step(dir, fromEnded = false) {
   loadTrack(trackById(state.queue[i]), true);
 }
 
-function cycleMode() {
-  state.mode = state.mode === 'list' ? 'one' : state.mode === 'one' ? 'shuffle' : 'list';
+function setPlayMode(mode, announce = true) {
+  if (!['list', 'one', 'shuffle'].includes(mode)) return;
+  state.mode = mode;
   saveSetting('mode', state.mode);
   if (state.mode === 'shuffle') resetShufflePool();
   renderNow();
-  toast(`播放模式：${state.mode === 'list' ? '列表循环' : state.mode === 'one' ? '单曲循环' : '随机播放'}`);
+  if (announce) toast(`播放模式：${state.mode === 'list' ? '列表循环' : state.mode === 'one' ? '单曲循环' : '随机播放'}`);
+}
+
+function cycleMode() {
+  setPlayMode(state.mode === 'list' ? 'one' : state.mode === 'one' ? 'shuffle' : 'list');
+}
+
+function setPlayRate(rate, announce = true, persist = true) {
+  const next = Math.round(clamp(Number(rate) || 1, 0.5, 2) * 100) / 100;
+  state.rate = next;
+  player().playbackRate = next;
+  if (graphReady) audio.playbackRate = next;
+  if (spareAudio) spareAudio.playbackRate = next;
+  if (persist) saveSetting('rate', next);
+  $('nbRate').textContent = `${next}×`;
+  $('ovRate').textContent = `${next}×`;
+  if (announce) toast(`播放速度：${next}×`);
 }
 
 function cycleRate() {
   const seq = [1, 1.25, 1.5, 2, 0.75];
-  state.rate = seq[(seq.indexOf(state.rate) + 1) % seq.length] || 1;
-  player().playbackRate = state.rate;
-  if (graphReady) audio.playbackRate = state.rate;
-  if (spareAudio) spareAudio.playbackRate = state.rate;
-  saveSetting('rate', state.rate);
-  $('nbRate').textContent = `${state.rate}×`;
-  $('ovRate').textContent = `${state.rate}×`;
+  setPlayRate(seq[(seq.indexOf(state.rate) + 1) % seq.length] || 1);
+}
+
+function setCrossfade(on, announce = true) {
+  state.crossfade = !!on;
+  saveSetting('crossfade', state.crossfade);
+  applyCrossfadeButton();
+  if (announce) toast(state.crossfade ? '切歌淡入淡出已开启' : '切歌淡入淡出已关闭');
+}
+
+function setGapless(on, announce = true) {
+  state.gapless = !!on;
+  saveSetting('gapless', state.gapless);
+  if (!state.gapless) clearGaplessPreload();
+  else scheduleGaplessPreload(500);
+  paintEqUi();
+  if (announce) toast(state.gapless ? '无缝播放已开启：本地下一首预加载' : '无缝播放已关闭');
 }
 
 /* ---------------- A-B 循环 ---------------- */
@@ -10344,7 +10375,7 @@ function backupSettingsSnapshot() {
     aggregateOnline: state.aggregateOnline,
     downloads: {
       dir: state.downloads.dir, template: state.downloads.template, concurrency: state.downloads.concurrency,
-      quality: state.downloads.quality, embedCover: state.downloads.embedCover, embedLyrics: state.downloads.embedLyrics,
+      quality: state.downloads.quality, mfQuality: state.mfQuality, embedCover: state.downloads.embedCover, embedLyrics: state.downloads.embedLyrics,
       autoWebdav: state.downloads.autoWebdav, webdavDir: state.downloads.webdavDir
     }
   };
@@ -10440,6 +10471,7 @@ function applyBackupSettings(settings) {
   if (typeof settings.gapless === 'boolean') state.gapless = settings.gapless;
   if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
   if (typeof settings.volume === 'number') state.volume = clamp(settings.volume, 0, 1);
+  if (['auto', 'lossless', 'high', 'medium', 'low'].includes(settings.mfQuality)) { state.mfQuality = settings.mfQuality; saveSetting('mfQuality', state.mfQuality); }
   if (settings.downloads && typeof settings.downloads === 'object') {
     state.downloads = { ...state.downloads, ...settings.downloads, dir: String(settings.downloads.dir || state.downloads.dir || '') };
     saveSetting('downloads', state.downloads);
@@ -11548,14 +11580,7 @@ function bindEvents() {
     };
   }
   if ($('gaplessToggle')) {
-    $('gaplessToggle').onchange = e => {
-      state.gapless = e.target.checked;
-      saveSetting('gapless', state.gapless);
-      if (!state.gapless) clearGaplessPreload();
-      else scheduleGaplessPreload(500);
-      paintEqUi();
-      toast(state.gapless ? '无缝播放已开启：本地下一首预加载' : '无缝播放已关闭');
-    };
+    $('gaplessToggle').onchange = e => setGapless(e.target.checked);
   }
   bindEqOutside();
 
@@ -11581,6 +11606,7 @@ function bindEvents() {
   $('btnLan').onclick = openLanModal;
   if ($('btnAiApi')) $('btnAiApi').onclick = openAiApiModal;
   if ($('btnConnect')) $('btnConnect').onclick = openConnectionsModal;
+  if ($('btnOptions')) $('btnOptions').onclick = openOptionsModal;
   $('relinkInput').onchange = async e => {
     const files = [...e.target.files];
     e.target.value = '';
@@ -11883,12 +11909,7 @@ function bindEvents() {
   $('btnTrackComments').onclick = () => openTrackComments();
   $('btnTrackPage').onclick = () => { const u = trackPageURL(currentTrack()); if (u) window.open(u, '_blank', 'noopener,noreferrer'); else toast('这首曲目没有作品页', true); };
   $('nbSleep').onclick = cycleSleep;
-  $('nbFade').onclick = () => {
-    state.crossfade = !state.crossfade;
-    saveSetting('crossfade', state.crossfade);
-    applyCrossfadeButton();
-    toast(state.crossfade ? '切歌淡入淡出已开启' : '切歌淡入淡出已关闭');
-  };
+  $('nbFade').onclick = () => setCrossfade(!state.crossfade);
   $('ovClose').onclick = closeOverlay;
   $('overlay').addEventListener('keydown', e => {
     if (e.key === 'Escape') {
@@ -12791,6 +12812,168 @@ async function shrinkLibraryCovers() {
   return { changed, saved, total: targets.length };
 }
 
+function openOptionsModal() {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card options-card';
+  const pack = themePack(state.appearance.pack);
+  const perf = perfSnapshot();
+  const qLabels = { auto: '自动 · 推荐', lossless: '无损优先', high: '高音质', medium: '标准', low: '省流' };
+  const dlLabels = { lossless: '无损优先', high: '高音质 320K', medium: '标准 128K', low: '省空间' };
+  card.innerHTML = `
+    <div class="options-head">
+      <div><span class="options-kicker">QUICK OPTIONS</span><h3>选项中心</h3><p>播放、音质、歌词和性能集中管理；改动立即生效。</p></div>
+      <span class="ai-pill">${esc(pack?.name || '琉璃紫')}</span>
+    </div>
+
+    <section class="options-section">
+      <div class="options-section-head"><strong>播放</strong><em>${modeLabel()} · ${state.rate}×</em></div>
+      <div class="options-seg" role="group" aria-label="播放模式">
+        <button class="${state.mode === 'list' ? 'active' : ''}" data-opt-mode="list">列表循环</button>
+        <button class="${state.mode === 'one' ? 'active' : ''}" data-opt-mode="one">单曲循环</button>
+        <button class="${state.mode === 'shuffle' ? 'active' : ''}" data-opt-mode="shuffle">随机播放</button>
+      </div>
+      <label class="options-range"><span>播放速度</span><input id="optRate" type="range" min="0.5" max="2" step="0.05" value="${state.rate}" aria-label="播放速度"><b id="optRateVal">${state.rate}×</b></label>
+      <label class="options-range"><span>音量</span><input id="optVolume" type="range" min="0" max="1" step="0.01" value="${state.muted ? 0 : state.volume}" aria-label="音量"><b id="optVolumeVal">${Math.round((state.muted ? 0 : state.volume) * 100)}%</b></label>
+      <div class="options-switches">
+        <label class="switch-line"><input type="checkbox" id="optCrossfade" ${state.crossfade ? 'checked' : ''}><span>切歌淡入淡出</span><em>换歌时交叉过渡，减少突兀</em></label>
+        <label class="switch-line"><input type="checkbox" id="optGapless" ${state.gapless ? 'checked' : ''}><span>本地无缝播放</span><em>提前解码下一首，接缝更小</em></label>
+      </div>
+      <div class="options-actions"><button class="mini-link" data-opt-reset>恢复播放默认</button></div>
+    </section>
+
+    <section class="options-section">
+      <div class="options-section-head"><strong>音质</strong><em>下一首生效</em></div>
+      <label class="options-field"><span>在线播放音质</span>
+        <select id="optQuality">${Object.entries(qLabels).map(([v, label]) => `<option value="${v}" ${state.mfQuality === v ? 'selected' : ''}>${label}</option>`).join('')}</select>
+      </label>
+      <div class="options-hint">自动会优先请求高音质；选“无损优先”会增加带宽和缓冲时间。下载音质仍单独使用下面的默认值。</div>
+    </section>
+
+    <section class="options-section">
+      <div class="options-section-head"><strong>歌词</strong><em>${lyricRomaOn ? '音译已开' : '音译关闭'}</em></div>
+      <div class="options-switches">
+        <label class="switch-line"><input type="checkbox" id="optRoma" ${lyricRomaOn ? 'checked' : ''}><span>音译 / 罗马音</span><em>有音译歌词时自动显示</em></label>
+      </div>
+      <div class="options-shortcuts">
+        <button data-opt-open="desktop">${icon('desktop')}<span>桌面歌词</span></button>
+        <button data-opt-open="lyrics">${icon('lyrics')}<span>歌词外观</span></button>
+      </div>
+    </section>
+
+    <section class="options-section">
+      <div class="options-section-head"><strong>性能与搜索</strong><em>${perf.heap}</em></div>
+      <div class="options-switches">
+        <label class="switch-line"><input type="checkbox" id="optLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>关闭毛玻璃、动态光晕，降低 GPU / 内存占用</em></label>
+        <label class="switch-line"><input type="checkbox" id="optAggregate" ${state.aggregateOnline ? 'checked' : ''}><span>聚合在线搜索</span><em>一次查询全部已安装音源</em></label>
+      </div>
+      <div class="options-stat" id="optPerf">${perf.cover}/${perf.coverLimit} 封面 · ${perf.online}/${perf.onlineLimit} 在线结果 · ${perf.heap}</div>
+      <div class="options-actions"><button class="mini-link" data-opt-trim>立即回收内存</button><button class="mini-link" data-opt-open="scene">${icon('game')}游戏 / 听歌模式</button></div>
+    </section>
+
+    <section class="options-section">
+      <div class="options-section-head"><strong>下载默认</strong><em>${state.downloads.concurrency} 路并发</em></div>
+      <div class="options-grid2">
+        <label class="options-field"><span>下载音质</span><select id="optDlQuality">${Object.entries(dlLabels).map(([v, label]) => `<option value="${v}" ${state.downloads.quality === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+        <label class="options-field"><span>并发任务</span><select id="optDlConcurrency">${[1, 2, 3].map(n => `<option value="${n}" ${Number(state.downloads.concurrency) === n ? 'selected' : ''}>${n} 路</option>`).join('')}</select></label>
+      </div>
+      <label class="switch-line"><input type="checkbox" id="optAutoWebdav" ${state.downloads.autoWebdav ? 'checked' : ''}><span>完成后同步 WebDAV</span><em>使用备份里配置的服务器</em></label>
+    </section>
+
+    <section class="options-section">
+      <div class="options-section-head"><strong>更多设置</strong><em>快捷入口</em></div>
+      <div class="options-shortcuts">
+        <button data-opt-open="appearance">${icon('palette')}<span>外观主题</span></button>
+        <button data-opt-open="connections">${icon('link')}<span>连接与记录</span></button>
+        <button data-opt-open="downloads">${icon('import')}<span>下载队列</span></button>
+      </div>
+    </section>
+
+    <div class="modal-actions options-foot">
+      <button class="btn" data-close>关闭</button>
+      <span>设置保存在本机，不上传</span>
+    </div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+
+  card.querySelectorAll('[data-opt-mode]').forEach(btn => {
+    btn.onclick = () => { setPlayMode(btn.dataset.optMode); openOptionsModal(); };
+  });
+  const rate = card.querySelector('#optRate');
+  if (rate) {
+    rate.oninput = () => {
+      const v = Number(rate.value) || 1;
+      setPlayRate(v, false, false);
+      card.querySelector('#optRateVal').textContent = `${v}×`;
+    };
+    rate.onchange = () => saveSetting('rate', state.rate);
+  }
+  const vol = card.querySelector('#optVolume');
+  if (vol) vol.oninput = () => {
+    const v = Number(vol.value);
+    setVolume(v);
+    card.querySelector('#optVolumeVal').textContent = `${Math.round(v * 100)}%`;
+  };
+  card.querySelector('#optCrossfade').onchange = e => setCrossfade(e.target.checked);
+  card.querySelector('#optGapless').onchange = e => setGapless(e.target.checked);
+  card.querySelector('#optQuality').onchange = e => {
+    state.mfQuality = ['auto', 'lossless', 'high', 'medium', 'low'].includes(e.target.value) ? e.target.value : 'auto';
+    saveSetting('mfQuality', state.mfQuality);
+    renderNow();
+    toast(`在线播放音质：${qLabels[state.mfQuality]}，下一首生效`);
+  };
+  card.querySelector('#optRoma').onchange = e => setLyricRoma(e.target.checked);
+  card.querySelector('#optLowMemory').onchange = e => {
+    state.lowMemory = !!e.target.checked;
+    applyPerformanceMode();
+    saveSetting('lowMemory', state.lowMemory);
+    toast(state.lowMemory ? '轻量模式已开启' : '已恢复完整视觉效果');
+    updateOptionsPerf();
+  };
+  card.querySelector('#optAggregate').onchange = e => {
+    state.aggregateOnline = !!e.target.checked;
+    saveSetting('aggregateOnline', state.aggregateOnline);
+    toast(state.aggregateOnline ? '聚合搜索已开启' : '已切回单音源搜索');
+  };
+  const saveDownloads = () => {
+    state.downloads = {
+      ...state.downloads,
+      quality: ['lossless', 'high', 'medium', 'low'].includes(card.querySelector('#optDlQuality').value) ? card.querySelector('#optDlQuality').value : 'lossless',
+      concurrency: clamp(Number(card.querySelector('#optDlConcurrency').value) || 2, 1, 3),
+      autoWebdav: !!card.querySelector('#optAutoWebdav').checked
+    };
+    saveSetting('downloads', state.downloads);
+  };
+  ['#optDlQuality', '#optDlConcurrency', '#optAutoWebdav'].forEach(id => { card.querySelector(id).onchange = saveDownloads; });
+  card.querySelector('[data-opt-trim]').onclick = () => { trimMemory(true); updateOptionsPerf(); toast('已回收离屏封面、在线结果与旧歌词'); };
+  card.querySelector('[data-opt-reset]').onclick = () => {
+    setPlayMode('list', false);
+    setPlayRate(1, false);
+    setCrossfade(true, false);
+    setGapless(true, false);
+    openOptionsModal();
+    toast('播放选项已恢复默认：列表循环 · 1× · 淡入淡出 · 无缝');
+  };
+  const go = { appearance: openAppearanceModal, lyrics: openLyricsStyleModal, desktop: openDesktopLyrics, scene: openSceneModal, connections: openConnectionsModal, downloads: openDownloadsModal };
+  card.querySelectorAll('[data-opt-open]').forEach(btn => {
+    btn.onclick = () => {
+      const fn = go[btn.dataset.optOpen];
+      if (!fn) return;
+      $('modal').hidden = true;
+      card.className = 'modal-card';
+      fn();
+    };
+  });
+
+  function updateOptionsPerf() {
+    const el = card.querySelector('#optPerf');
+    if (!el) return;
+    const snap = perfSnapshot();
+    el.textContent = `${snap.cover}/${snap.coverLimit} 封面 · ${snap.online}/${snap.onlineLimit} 在线结果 · ${snap.heap}`;
+  }
+}
+
 function openAppearanceModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -13105,6 +13288,7 @@ async function boot() {
     if (settings.connections && typeof settings.connections === 'object') {
       state.connections = normalizeConnections(settings.connections);
     }
+    if (['auto', 'lossless', 'high', 'medium', 'low'].includes(settings.mfQuality)) state.mfQuality = settings.mfQuality;
     if (typeof settings.lowMemory === 'boolean') state.lowMemory = settings.lowMemory;
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
@@ -13264,7 +13448,7 @@ async function boot() {
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     lrclibBestLyrics, queueRemoteLyricsFallback, openLyricsEditor, cycleTrackQuality, toggleLyricRoma, setLyricRoma, buildLyricRows,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
-    queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
+    queueDownload, pickDownloadVariant, qualityLabel, openOptionsModal, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
     installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
     optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, trimMemory, mfRequire, readTags, ensurePluginDeps,

@@ -43,6 +43,7 @@
   <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 7h12M4 12h9M4 17h12"/><path d="M19.5 4v8.5"/><circle cx="17.6" cy="13.2" r="2.4"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.3 3.6 8.5s-1.2 6.1-3.6 8.5M12 3.5C9.6 5.9 8.4 8.8 8.4 12s1.2 6.1 3.6 8.5"/></symbol>
   <symbol id="i-eq" viewBox="0 0 24 24"><path d="M5 5v9M5 18v1M12 5v3M12 12v7M19 5v6M19 15v4"/><circle cx="5" cy="16" r="1.6"/><circle cx="12" cy="10" r="1.6"/><circle cx="19" cy="13" r="1.6"/></symbol>
+  <symbol id="i-options" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="8" cy="17" r="2.2"/></symbol>
   <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="17" r="1"/><path d="M12 7h5M12 17h5"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7"/></symbol>
@@ -140,6 +141,9 @@
       <button class="side-link" id="btnConnect" title="Last.fm / Discord / 记录">
         <svg class="ic"><use href="#i-link"/></svg><span>连接与记录</span><em id="connBadge">未连接</em>
       </button>
+      <button class="side-link" id="btnOptions" title="选项中心">
+        <svg class="ic"><use href="#i-options"/></svg><span>选项</span><em>播放与性能</em>
+      </button>
       <button class="import-btn" id="btnImport">
         <svg class="ic"><use href="#i-import"/></svg><span>导入音乐</span>
       </button>
@@ -163,8 +167,10 @@
         <label class="sort-wrap">
           <select id="sort" aria-label="排序">
             <option value="added">最近添加</option>
+            <option value="recent">最近播放</option>
             <option value="title">按标题</option>
             <option value="artist">按歌手</option>
+            <option value="album">按专辑</option>
             <option value="duration">按时长</option>
             <option value="played">按播放次数</option>
           </select>

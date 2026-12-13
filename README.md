@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.31.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.31.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.32.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,16 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.32.0 更新：选项中心与音质解耦
+
+这一版把散落在各个弹窗里的选项收进一个「选项中心」，并修正在线播放音质被下载音质绑定的问题。
+
+- **选项中心**：侧栏新增入口，集中播放模式、速度、音量、淡入淡出、无缝播放、在线音质、音译歌词、轻量模式、聚合搜索、下载默认与快捷入口。
+- **音质解耦**：在线播放音质新增独立偏好（自动 / 无损 / 高 / 标准 / 省流），不再继承下载音质；默认“自动”优先请求高音质，避免把下载设为无损后每次播放都拉超大文件。
+- **播放默认**：可一键恢复列表循环、1×、淡入淡出、无缝播放；选项改动立即生效并保存在本机。
+- **排序补齐**：歌曲列表新增“最近播放”“按专辑”，与已有的标题、歌手、时长、播放次数并列。
+- **版本与缓存**：`0.32.0`，Service Worker `liuli-shell-v56`；`app.min.js` 378.2KB，没有新增运行时依赖。
 
 ## 0.31.1 更新：在线主题版本检测
 
