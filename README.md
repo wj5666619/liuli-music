@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.23.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.23.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.23.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.23.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.24.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.24.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.24.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.24.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -52,7 +52,7 @@
 | MP3 / FLAC 标签写回 | MusicPlayer2 / foobar2000 | 桌面端可选「同时写回文件」：MP3 重写 ID3v2.3、FLAC 重写 Vorbis Comment，保留封面与文本帧，写前自动生成 `.liuli-bak` |
 | 文件夹监听自动入库 | MusicPlayer2 / museeks | 桌面端选一个音乐文件夹后持续监听，新拷入的 MP3 / FLAC 等自动解析标签并加入曲库，重名或已存在的文件不重复导入 |
 | 多源聚合搜索 | MusicFree | 已安装多个音源时可一键聚合：并行查询所有音源、按 URL 去重、合并成一份结果列表，单个音源失败不影响其他源 |
-| 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome / Subsonic、Jellyfin、Emby、Plex：测试连接、最近添加、在线搜索、封面与流播放；Plex 用 X-Plex-Token，配置只存本机 |
+| 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome / Subsonic、Jellyfin、Emby、Plex：测试连接、最近添加、在线搜索、封面与流播放；Plex 支持账号授权或手动 Token，配置只存本机 |
 | 系统托盘 / 全局媒体键 | YesPlayMusic | Electron 托盘常驻，关闭主窗口自动收进托盘；右键可显示主窗口、播放暂停、上一首、下一首、退出；注册系统媒体键并同步当前曲目到托盘提示 |
 | 在线音频离线缓存 | MusicFree | 在线列表每行可下载到本地曲库，保留作者、许可证和来源页；下载后断网也能播，上限 512MB |
 | 下载队列 | Musicdl / MusicFree | 侧边栏「下载队列」支持 1–3 路并发、`{artist} - {title}` 命名模板、音质偏好、进度 / 暂停 / 继续 / 重试 / 移除；桌面版保存到磁盘并内嵌封面 / 歌词，可自动同步 WebDAV |
@@ -76,7 +76,7 @@
 | 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗列出 15 个国内平台音源，显示安装进度与失败原因，可单个安装、批量补装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
 | MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
-| 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC（同时间戳第二行视为译文），可按「歌名 + 歌手」从网易云拉取中文翻译与罗马音；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
+| 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
 | 网易云账号 | YesPlayMusic / MusicFree | 支持扫码登录与 Cookie 登录，读取账号资料与「我的歌单」；Cookie 只写本机 IndexedDB，不内置版权音源，歌单交给平台插件解析 |
 | QQ / 酷狗账号面板 | MusicFree | 账号中心可在网易云 / QQ / 酷狗间切换；QQ、酷狗用 Cookie 登录，尝试读取昵称、ID 与「我的歌单」，接口风控时给出明确提示；同平台 MusicFree 插件会自动读取本机 Cookie |
 | 评论与 MV 入口 | MusicFree | 在线曲目详情页可拉取插件提供的评论，显示头像、IP 属地、点赞与时间；有作品页的曲目可一键打开 MV / 原视频 |
@@ -237,6 +237,15 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.24.0 更新：Plex 账号授权与本地 KRC 歌词
+
+这一版把 Plex 少填一个 Token，把酷狗 KRC 歌词真正读进来。
+
+- **Plex 账号授权**：服务器弹窗新增「用 Plex 账号授权」。点开后浏览器完成登录，应用每 2 秒轮询一次 pin，拿到 Token 后自动回填，并读取 `plex.tv/api/resources` 查找你的服务器，优先本地连接、其次 HTTPS 和中继。手动粘贴 Token 仍然保留。
+- **KRC 本地歌词**：`LRC_EXT` 增加 `.krc`，拖入或手动导入 KRC 会先解 `krc1` 头、XOR 和 zlib，再把 `<offset,dur,0>` 逐字标记转成增强 LRC；逐字高亮直接复用现有歌词渲染，不额外加载解码库。
+- **兼容旧路径**：普通 `.lrc`、双语行、译文 / 音译、歌词偏移都不变；KRC 失败时会提示具体原因，不会静默吞掉。
+- **体积**：`app.min.js` 约 353KB，没有引入 vendor；Service Worker 升到 `liuli-shell-v45`。
 
 ## 0.23.0 更新：Plex 接入与音译歌词
 
@@ -423,7 +432,7 @@ Last.fm 和 Discord 都需要用户自己的应用凭据（Last.fm API account�
 - **10 段均衡器**：从 62Hz–8kHz 的 8 段扩到 31.5Hz–16kHz 的 10 段，补齐超低与极高频；旧版 8 段设置会自动迁移，7 组预设全部重调。
 - **体积**：Electron 语言包从 `zh-CN / zh-TW / en-US` 收到 `zh-CN`，配合最大压缩继续减小安装包；主要体积仍是 Chromium 内核，这一轮不迁移框架。
 
-对比后仍未做、留到后续的：macOS Now Playing 与 Linux MPRIS、CUE / APE 分轨、WebDAV 双向音乐文件同步、Jellyfin / Emby / Plex 原生接入、MusicBrainz 元数据。它们不影响当前版本使用，不在这一版里假装完成。
+对比后仍未做、留到后续的：macOS Now Playing 与 Linux MPRIS、CUE / APE 分轨、WebDAV 双向音乐文件同步、MusicBrainz 元数据。它们不影响当前版本使用，不在这一版里假装完成。
 
 ![3D 封面流](docs/preview-coverflow.png)
 
@@ -821,7 +830,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 
 - `m4a` / `aac` 的内嵌标签未解析，用文件名兜底（`歌手 - 歌名` 会自动拆分）。
 - 不支持 WMA；FLAC 与 MP3 的播放能力取决于浏览器。
-- 本地歌词文件只解析标准 LRC；插件返回的 `lines` / `getWordByWordLyric`（KRC / QRC 逐字）会转成增强 LRC，但本地 `.krc` / `.qrc` 文件仍不直接解析；伴唱 / 和声标记暂未显示。
+- 本地歌词已支持标准 LRC 和 KRC 逐字；本地 `.qrc` 仍未直接解析。插件返回的 `lines` / `getWordByWordLyric` 会转成增强 LRC，伴唱 / 和声标记暂未显示。
 - 批量导入以 3 路并发解析（读标签 + 解码时长 + 取色），约每首 0.2~0.6 秒；几千首仍需要等待。批量标签弹窗一次最多列出全部曲目，超大曲库建议先用筛选缩小范围。
 - 远程音源不参与均衡器与频谱；封面、歌词取不到时显示占位。
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
@@ -863,6 +872,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.21.0：MusicFree 补 big-integer / qs / WebDAV 与插件变量、M4B 标签、歌词搜索编辑、逐曲音质
 - [x] 0.22.0：主题包导入、选择性备份 / 恢复预览、插件权限收紧、Jellyfin / Emby 接入
 - [x] 0.23.0：Plex 接入、音译 / 罗马音歌词与桌面歌词同步
+- [x] 0.24.0：Plex 账号授权、本地 KRC 逐字歌词
 - [x] 音译歌词显示（罗马音）
 - [ ] 伴唱 / 和声对齐
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式

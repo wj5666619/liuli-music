@@ -9,7 +9,7 @@
  * ============================================================ */
 
 import {
-  AUDIO_EXT, LRC_EXT, uid, fmtTime, esc, extOf, baseName, guessFromName,
+  AUDIO_EXT, LRC_EXT, uid, fmtTime, esc, extOf, baseName, guessFromName, decodeKrc,
   readTags, parseLRC, extractPalette, hashPalette, clamp,
   openDB, dbAll, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
 } from './core.js';
@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.23.0';
+const APP_VERSION = '0.24.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -1254,7 +1254,7 @@ function emptyLibraryHTML() {
   <div class="empty">
     <div class="empty-orb">${icon('music')}</div>
     <h3>把音乐放进来</h3>
-    <p>拖入音频文件或整个文件夹，自动读取 ID3 标签、内嵌封面与同名 <kbd>.lrc</kbd> 歌词。全部保存在本机，不上传、不联网。</p>
+    <p>拖入音频文件或整个文件夹，自动读取 ID3 标签、内嵌封面与同名 <kbd>.lrc</kbd> / <kbd>.krc</kbd> 歌词。全部保存在本机，不上传、不联网。</p>
     <div class="empty-actions">
       <button class="pill-btn primary" data-empty="import">${icon('import')}导入音乐</button>
       <button class="pill-btn" data-empty="folder">${icon('import')}选择文件夹</button>
@@ -2155,6 +2155,119 @@ function plexToken(cfg) {
   return String(cfg?.token || cfg?.pass || '');
 }
 
+const PLEX_CLIENT_KEY = 'liuli-plex-client-id';
+
+function plexClientId() {
+  let id = '';
+  try { id = localStorage.getItem(PLEX_CLIENT_KEY) || ''; } catch (e) { id = ''; }
+  if (!/^[a-z0-9-]{12,64}$/i.test(id)) {
+    id = (crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^a-z0-9-]/gi, '').slice(0, 64);
+    try { localStorage.setItem(PLEX_CLIENT_KEY, id); } catch (e) { /* ignore */ }
+  }
+  return id;
+}
+
+function plexAuthHeaders(token = '') {
+  const h = {
+    'Accept': 'application/json',
+    'X-Plex-Product': 'LiuliMusic',
+    'X-Plex-Version': APP_VERSION,
+    'X-Plex-Client-Identifier': plexClientId(),
+    'X-Plex-Platform': window.liuliDesktop ? 'Windows' : 'Web',
+    'X-Plex-Device': 'PC',
+    'X-Plex-Device-Name': 'LiuliMusic'
+  };
+  if (token) h['X-Plex-Token'] = token;
+  return h;
+}
+
+async function plexCloudJSON(path, options = {}) {
+  const r = await netText(`https://plex.tv${path}`, {
+    method: options.method || 'GET',
+    headers: { ...plexAuthHeaders(options.token || ''), ...(options.headers || {}) },
+    timeout: options.timeout || 20000
+  });
+  if (!r?.ok) throw new Error(r?.error || '连不上 plex.tv');
+  if (r.status >= 400) throw new Error(r.status === 401 ? 'Plex 授权已失效' : `plex.tv 返回 HTTP ${r.status}`);
+  try { return JSON.parse(r.text); } catch (e) { throw new Error('plex.tv 返回了无法解析的数据'); }
+}
+
+async function plexCloudXML(path, token) {
+  const r = await netText(`https://plex.tv${path}`, {
+    method: 'GET',
+    headers: { ...plexAuthHeaders(token), 'Accept': 'application/xml' },
+    timeout: 20000
+  });
+  if (!r?.ok) throw new Error(r?.error || '连不上 plex.tv');
+  if (r.status >= 400) throw new Error(`plex.tv 返回 HTTP ${r.status}`);
+  return plexParse(r.text);
+}
+
+async function plexServerFromToken(token) {
+  const doc = await plexCloudXML('/api/resources?includeHttps=1&includeRelay=1', token);
+  const devices = [...doc.querySelectorAll('Device')].filter(d => {
+    const provides = String(d.getAttribute('provides') || '').toLowerCase();
+    return provides.includes('server') && !provides.includes('player');
+  });
+  for (const d of devices) {
+    const conns = [...d.querySelectorAll('Connection')]
+      .map(c => ({ uri: String(c.getAttribute('uri') || ''), local: c.getAttribute('local') === '1', relay: c.getAttribute('relay') === '1', protocol: String(c.getAttribute('protocol') || '') }))
+      .filter(c => /^https?:/i.test(c.uri))
+      .sort((a, b) => (Number(b.local) - Number(a.local)) || (Number(a.relay) - Number(b.relay)));
+    for (const c of conns) {
+      const base = normalizeServerUrl(c.uri).replace(/\/web(\/index\.html)?$/i, '').replace(/\/+$/, '');
+      try {
+        const ping = await plexPing({ url: base, token });
+        return { url: base, name: d.getAttribute('name') || d.getAttribute('product') || '', version: ping.serverVersion || '' };
+      } catch (e) { /* 换下一条连接 */ }
+    }
+  }
+  return null;
+}
+
+async function startPlexAuth(card, setStatus) {
+  const btn = card.querySelector('[data-plex-auth]');
+  if (btn) btn.disabled = true;
+  try {
+    setStatus('正在创建 Plex 授权…');
+    const pin = await plexCloudJSON('/api/v2/pins?strong=true', { method: 'POST' });
+    if (!pin?.id || !pin?.code) throw new Error('plex.tv 没有返回授权码');
+    const url = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(plexClientId())}&code=${encodeURIComponent(pin.code)}&context%5Bdevice%5D%5Bproduct%5D=${encodeURIComponent('琉璃音乐')}`;
+    window.open(url, '_blank');
+    setStatus('已打开浏览器，请在 Plex 页面完成登录…');
+    const deadline = Date.now() + 180000;
+    let token = '';
+    while (Date.now() < deadline && card.isConnected) {
+      await new Promise(r => setTimeout(r, 2000));
+      if (!card.isConnected) throw new Error('窗口已关闭，授权已取消');
+      let info = null;
+      try { info = await plexCloudJSON(`/api/v2/pins/${encodeURIComponent(pin.id)}`); } catch (e) { continue; }
+      if (info?.authToken) { token = String(info.authToken); break; }
+    }
+    if (!token) throw new Error('授权超时，请重新点一次并在浏览器里完成登录');
+    const pass = card.querySelector('#srvPass');
+    if (pass) pass.value = token;
+    setStatus('授权成功，正在查找你的 Plex 服务器…');
+    let server = null;
+    try { server = await plexServerFromToken(token); } catch (e) { server = null; }
+    if (server) {
+      const urlInput = card.querySelector('#srvUrl');
+      if (urlInput) urlInput.value = server.url;
+      if (server.name) {
+        const nameInput = card.querySelector('#srvName');
+        if (nameInput && !nameInput.value.trim()) nameInput.value = server.name;
+      }
+      setStatus(`授权成功 · 已填入 ${server.name || server.url}${server.version ? ' · ' + server.version : ''}`);
+    } else {
+      setStatus('授权成功，Token 已填入；请再填 Plex 服务器地址后测试连接');
+    }
+  } catch (e) {
+    setStatus(e.message || 'Plex 授权失败', true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function plexUrl(cfg, path, params = {}) {
   const token = plexToken(cfg);
   const q = Object.entries({ ...params, 'X-Plex-Token': token }).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
@@ -2491,9 +2604,13 @@ function openServerModal(editId = '') {
       <label class="wide">服务器地址<input type="url" id="srvUrl" placeholder="https://music.example.com 或 http://192.168.1.8:4533" value="${esc(editing?.url || '')}"></label>
       <label>显示名称<input type="text" id="srvName" placeholder="我的 NAS（可留空）" value="${esc(editing?.name || '')}"></label>
       <label>用户名<input type="text" id="srvUser" placeholder="服务器账号" value="${esc(editing?.user || '')}"></label>
-      <label>密码<input type="password" id="srvPass" placeholder="只保存在本机" value="${esc(editing?.pass || '')}"></label>
+      <label>密码 / Token<input type="password" id="srvPass" placeholder="只保存在本机" value="${esc(editing?.pass || '')}"></label>
+      <div class="server-plex-auth wide" id="srvPlexAuth" style="display:none">
+        <button class="btn primary plex-auth-btn" type="button" data-plex-auth>用 Plex 账号授权</button>
+        <span>在浏览器登录后自动回填 Token，并尝试找到你的 Plex 服务器。</span>
+      </div>
     </div>
-    <p class="server-note">网页 / PWA 版需要服务器允许跨域；桌面版通过主进程请求，不受浏览器跨域限制。Plex 请在密码框填写 X-Plex-Token，Jellyfin / Emby 填账号密码。</p>
+    <p class="server-note">网页 / PWA 版需要服务器允许跨域；桌面版通过主进程请求，不受浏览器跨域限制。Plex 可用账号授权，也可以直接在 Token 框粘贴 X-Plex-Token；Jellyfin / Emby 填账号密码。</p>
     <p class="server-status" id="srvStatus">${editing ? '正在编辑已有服务器' : '支持 Subsonic API 1.16.1'}</p>
     <div class="modal-actions">
       <button class="btn" data-close>关闭</button>
@@ -2514,6 +2631,18 @@ function openServerModal(editId = '') {
     el.textContent = msg;
     el.classList.toggle('bad', !!bad);
   };
+  const syncServerType = () => {
+    const plex = card.querySelector('#srvType')?.value === 'plex';
+    const wrap = card.querySelector('#srvPlexAuth');
+    const pass = card.querySelector('#srvPass');
+    const user = card.querySelector('#srvUser');
+    if (wrap) wrap.style.display = plex ? 'flex' : 'none';
+    if (pass) pass.placeholder = plex ? 'X-Plex-Token，可点上方授权' : '只保存在本机';
+    if (user) user.placeholder = plex ? 'Plex 不需要用户名' : '服务器账号';
+  };
+  card.querySelector('#srvType')?.addEventListener('change', syncServerType);
+  syncServerType();
+  card.querySelector('[data-plex-auth]')?.addEventListener('click', () => startPlexAuth(card, setStatus));
   card.querySelector('[data-close]').onclick = close;
   card.querySelectorAll('[data-server-open]').forEach(b => b.onclick = () => {
     const id = b.dataset.serverOpen;
@@ -6583,7 +6712,7 @@ function renderLyrics() {
   if (!state.lyrics.length) {
     box.innerHTML = `<div class="lyr-empty">${icon('lyrics')}
       <span>${currentTrack() ? '这首歌还没有歌词' : '选一首歌开始播放'}</span>
-      <span>支持同名 .lrc 自动匹配，也可以手动导入</span></div>`;
+      <span>支持同名 .lrc / .krc 自动匹配，也可以手动导入</span></div>`;
     state.lyricEls = [];
     state.lyricIndex = -1;
     return;
@@ -7837,6 +7966,15 @@ async function walkEntry(entry, out) {
   }
 }
 
+async function readLyricFile(file) {
+  const ext = extOf(file.name);
+  if (ext === 'krc') {
+    const bytes = await file.arrayBuffer();
+    return decodeKrc(bytes);
+  }
+  return file.text();
+}
+
 async function importFiles(files) {
   const m3u = [...files].filter(f => ['m3u', 'm3u8'].includes(extOf(f.name)));
   if (m3u.length) {
@@ -7880,7 +8018,7 @@ async function importFiles(files) {
     const entry = lrcMap.find(l => !l.used && (l.key === key));
     if (entry) {
       entry.used = true;
-      try { lrc = await entry.file.text(); } catch (e) { lrc = null; }
+      try { lrc = await readLyricFile(entry.file); } catch (e) { lrc = null; console.warn('歌词解析失败', entry.file.name, e); }
     }
 
     return {
@@ -11365,7 +11503,7 @@ function bindEvents() {
     e.target.value = '';
     const t = currentTrack();
     if (!f || !t) return;
-    t.lrc = await f.text();
+    try { t.lrc = await readLyricFile(f); } catch (e) { toast(`歌词解析失败：${e.message || e}`, true, 4200); return; }
     t.transLrc = null;
     t.transSource = '';
     t.romaLrc = null;

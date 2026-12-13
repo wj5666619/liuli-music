@@ -5,7 +5,7 @@
  * ============================================================ */
 
 export const AUDIO_EXT = ['mp3', 'flac', 'm4a', 'm4b', 'aac', 'ogg', 'oga', 'opus', 'wav', 'webm'];
-export const LRC_EXT = ['lrc'];
+export const LRC_EXT = ['lrc', 'krc'];
 
 const TD = TextDecoder;
 
@@ -429,6 +429,85 @@ export function parseLRC(text) {
   }
   out.sort((a, b) => a.t - b.t);
   return out;
+}
+
+
+/* KRC 是酷狗加密歌词：krc1 头 + XOR + zlib，解出后把 <offset,dur,0> 逐字标记转成增强 LRC。 */
+const KRC_XOR_KEY = [0x40, 0x47, 0x61, 0x77, 0x5e, 0x32, 0x74, 0x47];
+
+function krcClock(sec) {
+  const total = Math.max(0, Math.round(Number(sec) * 100));
+  const cs = total % 100;
+  const s = Math.floor(total / 100) % 60;
+  const m = Math.floor(total / 6000);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function krcXmlText(raw) {
+  let text = String(raw || '').replace(/^\uFEFF/, '');
+  const cdata = [...text.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)].map(m => m[1]).join('\n');
+  if (cdata.trim()) text = cdata;
+  return text
+    .replace(/<language>[\s\S]*?<\/language>/gi, '')
+    .replace(/<offset>[\s\S]*?<\/offset>/gi, '')
+    .replace(/<\/?krc[^>]*>/gi, '')
+    .replace(/<\/?lyric[^>]*>/gi, '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+
+function krcToLrc(raw) {
+  const text = krcXmlText(raw);
+  const out = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const head = /^\[(\d{1,3}):(\d{1,2})(?:[.,](\d{1,3}))?\]/.exec(line);
+    if (!head) continue;
+    const start = Number(head[1]) * 60 + Number(head[2]) + Number((head[3] || '0').padEnd(3, '0').slice(0, 3)) / 1000;
+    const body = line.slice(head[0].length);
+    const marks = [...body.matchAll(/<(\d+),(\d+),(\d+)>/g)];
+    let rendered = `[${krcClock(start)}]`;
+    if (marks.length) {
+      let last = 0;
+      for (const m of marks) {
+        rendered += body.slice(last, m.index);
+        rendered += `<${krcClock(start + Number(m[1]) / 1000)}>`;
+        last = m.index + m[0].length;
+      }
+      rendered += body.slice(last);
+    } else {
+      rendered += body;
+    }
+    if (rendered.replace(/^\[[^\]]*\]/, '').trim()) out.push(rendered);
+  }
+  return out.join('\n');
+}
+
+async function krcInflate(u8) {
+  if (typeof DecompressionStream !== 'function') throw new Error('当前环境不支持 KRC 解压');
+  const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export async function decodeKrc(input) {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (!bytes.length) throw new Error('KRC 文件是空的');
+  const head = String.fromCharCode(...bytes.slice(0, 4));
+  const payloads = head === 'krc1' ? [bytes.slice(4)] : [bytes.slice(4), bytes];
+  let lastError = null;
+  for (const payload of payloads) {
+    if (!payload.length) continue;
+    const plain = new Uint8Array(payload.length);
+    for (let i = 0; i < payload.length; i++) plain[i] = payload[i] ^ KRC_XOR_KEY[i % KRC_XOR_KEY.length];
+    try {
+      const xml = new TextDecoder('utf-8').decode(await krcInflate(plain));
+      const lrc = krcToLrc(xml);
+      if (lrc.trim()) return lrc;
+      lastError = new Error('KRC 解出来没有时间轴歌词');
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw new Error(`KRC 解码失败：${lastError?.message || '文件格式不匹配'}`);
 }
 
 /* ---------------- 取色 ---------------- */
