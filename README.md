@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.32.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.32.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,28 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.32.3 更新：动态壁纸真正跑起来
+
+这一版修的是“动态主题装好了，主界面却还是一块深色底、完全不动”。原因不是动画没开，而是主题包里的视频/图片引用没有被带进沙箱背景。
+
+- **主题资源内联**：导入 `.mftheme` 时把 iframe 引用的 `@/imgs/*.mp4`、图片、音频、字体和 CSS 一起打包成沙箱可读的数据地址，视频背景不再因为找不到 `@/imgs/batch.mp4` 而只剩底色。
+- **旧主题自动修复**：已经安装过、但资源未内联的动态主题，在应用时会自动从在线主题仓库按名称或包名重新下载并补全，不需要手动删除再导入。
+- **在线安装走镜像**：主题包下载增加 gh-proxy / hk 镜像回退，raw.githubusercontent 被断开时仍能装上。
+- **动态壁纸可读性**：动态背景遮罩降到 0.2，侧栏、搜索框、歌曲行和播放器加一层深色玻璃底，亮色画面下也不会白底白字。
+- **多主题支持**：`@/` 绝对引用、`./imgs/*` 相对引用、`url(...)` 中的资源都会处理，图片、视频、音频、字体和 CSS 均支持。
+
+## 验证
+
+- 实测“椿【动态】”：内联后 iframe 从 749 字节扩展到 5.7MB，`data:video/mp4` 成功播放；前后两帧约 27.6 万像素发生变化，确认视频在动。
+- “仙逆-李慕婉【动态】”“赛博朋克【动态】”同样成功内联，视频背景正常。
+- 模拟旧版已安装的“椿【动态】”原始 iframe，应用后自动下载补全，最终从 749 字节变为 5.7MB 并显示画面。
+- 内置主题、导入图片主题、移动端布局与主题切换回归通过。
+
+## 体积
+
+- `app.min.js` 384.3KB（0.32.2 为 381.5KB），增加主题资源内联与旧主题修复逻辑，没有新增依赖。
+- Service Worker 升级到 `liuli-shell-v59`。
 
 ## 0.32.2 更新：主题背景清晰化
 

@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.32.2';
+const APP_VERSION = '0.32.3';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -10449,7 +10449,7 @@ function applyBackupSettings(settings) {
       version: String(t.version || '').slice(0, 24), packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
       vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
       image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
-      iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
+      iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
     }));
     dbSetSetting('customThemes', state.customThemes).catch(() => {});
   }
@@ -12228,7 +12228,10 @@ function exitMini() {
 const CSS_VAR_LIMIT = 48;
 const THEME_VALUE_LIMIT = 4000;
 const THEME_IFRAME_LIMIT = 600 * 1024;
+const THEME_IFRAME_STORE_LIMIT = 16 * 1024 * 1024;
 const THEME_IMAGE_LIMIT = 2.5 * 1024 * 1024;
+const THEME_ASSET_LIMIT = 8 * 1024 * 1024;
+const THEME_ASSET_TOTAL_LIMIT = 14 * 1024 * 1024;
 
 const MF_THEME_VAR_MAP = {
   '--color-bg-base': '--bg-base',
@@ -12413,6 +12416,58 @@ function themeMime(name) {
   return { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml' }[ext] || '';
 }
 
+function themeAssetMime(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  return {
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml',
+    mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac',
+    css: 'text/css', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf'
+  }[ext] || '';
+}
+
+function themeRelativePath(ref, baseKey) {
+  const clean = String(ref || '').replace(/^@\//, '').replace(/^['"]|['"]$/g, '').replace(/^\.\//, '');
+  if (!clean || /^(?:data:|https?:|blob:|javascript:|#|mailto:)/i.test(clean)) return '';
+  if (clean.startsWith('/')) return '';
+  const dir = String(baseKey || '').split('/').slice(0, -1).join('/');
+  if (!clean.includes('/')) return (dir ? dir + '/' : '') + clean;
+  const parts = (dir ? dir + '/' : '').split('/').concat(clean.split('/'));
+  const out = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return out.join('/');
+}
+
+/* 主题 iframe 里常见的 @/imgs/x.mp4 / ./imgs/x.png 在 srcdoc 中没有可访问的目录，
+   必须把引用的图片、视频、音频、字体和 CSS 内联成 data: 地址，否则只会显示底色。 */
+async function inlineThemeIframeAssets(files, buf, html, baseKey) {
+  let out = String(html || '');
+  const refs = new Set();
+  for (const m of out.matchAll(/@\/[^"'`\s()<>]+/g)) refs.add(m[0]);
+  for (const m of out.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gi)) refs.add(m[1].trim());
+  for (const m of out.matchAll(/(?:src|href|poster)\s*=\s*['"]([^'"]+)['"]/gi)) refs.add(m[1].trim());
+  let count = 0, total = 0;
+  for (const ref of [...refs].sort((a, b) => b.length - a.length)) {
+    if (/^(?:data:|https?:|blob:|javascript:|#|mailto:)/i.test(ref)) continue;
+    const path = ref.startsWith('@/') ? ref.slice(2) : themeRelativePath(ref, baseKey);
+    const key = zipEntryName(files, path);
+    if (!key) continue;
+    const entry = files.get(key);
+    const mime = themeAssetMime(key);
+    if (!entry || !mime || entry.uncomp > THEME_ASSET_LIMIT || total + entry.uncomp > THEME_ASSET_TOTAL_LIMIT) continue;
+    const data = await blobToDataUrl(new Blob([await readZipFile(buf, entry)], { type: mime }));
+    if (!data) continue;
+    out = out.split(ref).join(data);
+    count++;
+    total += entry.uncomp;
+  }
+  return { html: out, count, total };
+}
+
 function blobToDataUrl(blob) {
   return new Promise(resolve => {
     const fr = new FileReader();
@@ -12461,7 +12516,11 @@ async function parseMfThemeZip(file) {
   let iframe = '';
   if (iframeRef) {
     const key = zipEntryName(files, String(iframeRef).replace(/^@\//, ''));
-    if (key && files.get(key).uncomp <= THEME_IFRAME_LIMIT) iframe = new TextDecoder().decode(await readZipFile(buf, files.get(key)));
+    if (key && files.get(key).uncomp <= THEME_IFRAME_LIMIT) {
+      iframe = new TextDecoder().decode(await readZipFile(buf, files.get(key)));
+      const packed = await inlineThemeIframeAssets(files, buf, iframe, key);
+      iframe = packed.html;
+    }
   }
   if (!Object.keys(mapped).length && !image && !iframe) throw new Error('主题包没有可用的颜色、背景或 iframe');
   const accent = cssColorToHsl(mapped['--accent']);
@@ -12577,6 +12636,47 @@ function applyCustomVars(pack) {
 
 /* iframe 背景只作为纯视觉层：sandbox 不给 same-origin / top-navigation / popup，
    不能读主窗口数据，也不能把用户带离应用。 */
+const themeAssetRepairs = new Set();
+function iframeHasUnresolvedAssets(html) {
+  const s = String(html || '');
+  if (!s) return false;
+  return /@\/[^"'`\s()<>]+/.test(s)
+    || /(?:src|href|poster)\s*=\s*['"](?:\.\/)?(?:imgs|assets|media|video|audio)\//i.test(s)
+    || /url\(\s*['"]?(?:\.\/)?(?:imgs|assets|media)\//i.test(s);
+}
+
+function queueLegacyThemeRepair(pack) {
+  if (!pack?.iframe || !iframeHasUnresolvedAssets(pack.iframe) || themeAssetRepairs.has(pack.id)) return;
+  themeAssetRepairs.add(pack.id);
+  toast('正在补全动态主题资源…');
+  repairLegacyThemeAssets(pack).catch(e => toast('动态主题资源补全失败：' + (e.message || '网络异常'), true)).finally(() => themeAssetRepairs.delete(pack.id));
+}
+
+async function repairLegacyThemeAssets(pack) {
+  let item = onlineThemes.find(t => (pack.packageName && t.packageName === pack.packageName) || t.name === pack.name);
+  if (!item) {
+    const { base, themes } = await fetchOnlineThemeIndex();
+    const raw = themes.find(t => (pack.packageName && t.packageName === pack.packageName) || t.name === pack.name);
+    if (raw) item = { ...raw, srcUrl: /^https?:\/\//i.test(String(raw.themeUrl || '')) ? String(raw.themeUrl) : base + String(raw.themeUrl || '') };
+  }
+  if (!item?.srcUrl) throw new Error('未找到在线主题');
+  const blob = await fetchThemeBlob(item.srcUrl);
+  const fresh = await parseMfThemeZip(new File([blob], `${item.packageName || 'online'}.mftheme`));
+  if (!fresh.iframe || iframeHasUnresolvedAssets(fresh.iframe)) throw new Error('主题资源未能内联');
+  fresh.id = pack.id;
+  fresh.packageName = item.packageName || pack.packageName || '';
+  fresh.onlineId = item.id;
+  fresh.author = item.author || fresh.author || '';
+  fresh.version = item.version || fresh.version || '';
+  const idx = (state.customThemes || []).findIndex(t => t.id === pack.id);
+  if (idx >= 0) state.customThemes[idx] = fresh;
+  else state.customThemes = [...(state.customThemes || []), fresh].slice(-12);
+  await dbSetSetting('customThemes', state.customThemes);
+  if (state.appearance.pack === fresh.id) applyAppearance();
+  renderOnlineThemeSection();
+  toast('动态主题资源已补全');
+}
+
 function applyThemeFrame(pack) {
   const bg = document.querySelector('.bg');
   if (!bg) return;
@@ -12597,6 +12697,7 @@ function applyThemeFrame(pack) {
   }
   if (frame.getAttribute('srcdoc') !== pack.iframe) frame.setAttribute('srcdoc', pack.iframe);
   document.documentElement.classList.add('has-theme-frame');
+  queueLegacyThemeRepair(pack);
 }
 
 function applyTheme() {
@@ -12649,6 +12750,29 @@ async function fetchOnlineThemeIndex() {
 }
 
 const THEME_RAW_BASE = 'https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/';
+function onlineThemeSources(srcUrl) {
+  const src = String(srcUrl || '').trim();
+  if (!src) return [];
+  const raw = /(https:\/\/raw\.githubusercontent\.com\/.+)$/i.exec(src)?.[1]
+    || (/^https:\/\/raw\.githubusercontent\.com\//i.test(src) ? src : '');
+  if (!raw) return [src];
+  return [`https://gh-proxy.org/${raw}`, `https://hk.gh-proxy.org/${raw}`, raw];
+}
+
+async function fetchThemeBlob(srcUrl) {
+  const sources = onlineThemeSources(srcUrl);
+  let lastErr = null;
+  for (const url of sources) {
+    try {
+      const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const blob = await res.blob();
+      if (blob.size > 8 * 1024 * 1024) throw new Error('主题包超过 8MB');
+      return blob;
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('主题包下载失败');
+}
 function onlinePreviewSources(item) {
   const raw = String(item?.preview || '').trim();
   if (!raw) return [];
@@ -12794,10 +12918,7 @@ async function installOnlineTheme(id) {
   onlineInstallBusy = id;
   toast(hasUpdate ? `正在更新「${item.name}」v${item.version}…` : `正在下载「${item.name}」…`);
   try {
-    const res = await fetch(item.srcUrl, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
-    if (!res.ok) throw new Error('下载失败 HTTP ' + res.status);
-    const blob = await res.blob();
-    if (blob.size > 8 * 1024 * 1024) throw new Error('主题包超过 8MB');
+    const blob = await fetchThemeBlob(item.srcUrl);
     const theme = await parseMfThemeZip(new File([blob], `${item.packageName || 'online'}.mftheme`));
     theme.id = existing?.id || theme.id || 'ct-' + uid();
     theme.packageName = item.packageName || theme.packageName || '';
@@ -13376,7 +13497,7 @@ async function boot() {
         packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
         vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
         image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
-        iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
+        iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
       }));
     }
     if (settings.appearance && typeof settings.appearance === 'object') {

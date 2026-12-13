@@ -59,10 +59,31 @@ svg.ic path[d^="M7 4.5"],#i-play path{fill:currentColor;stroke:none}
 
 /* ---------- 动态背景 ---------- */
 .bg{position:fixed;inset:0;z-index:-1;background:var(--bg-base);overflow:hidden}
-#themeFrame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;z-index:0;opacity:.92;background:transparent}
-html.has-theme-frame .bg-cover{opacity:.06}
-html.has-theme-frame .bg-tint{opacity:.34}
-html.has-theme-frame .bg-noise{opacity:.16}
+#themeFrame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;z-index:0;opacity:1;background:transparent}
+html.has-theme-frame .bg-cover{opacity:.02}
+html.has-theme-frame .bg-tint{opacity:.2}
+html.has-theme-frame .bg-noise{opacity:.08}
+/* 动态壁纸通常是大面积亮色画面，列表和面板需要更深一层的玻璃底，避免白底白字。 */
+html.has-theme-frame{
+  --glass:rgba(8,10,18,.42);
+  --glass-2:rgba(10,12,22,.64);
+  --glass-3:rgba(12,14,24,.78);
+  --track-bg:rgba(8,10,18,.34);
+  --track-hover:rgba(8,10,18,.52);
+  --stroke:rgba(255,255,255,.16);
+}
+html.has-theme-frame .sidebar{background:linear-gradient(180deg,rgba(5,7,14,.72),rgba(5,7,14,.5))}
+html.has-theme-frame .search,
+html.has-theme-frame .icon-btn,
+html.has-theme-frame .pill-btn,
+html.has-theme-frame .chip{background:rgba(6,8,16,.46);border-color:rgba(255,255,255,.16)}
+html.has-theme-frame .nowbar{background:linear-gradient(135deg,rgba(6,8,16,.82),rgba(6,8,16,.66));border-color:rgba(255,255,255,.14)}
+html.has-theme-frame .row{background:linear-gradient(105deg,rgba(5,7,14,.62),rgba(5,7,14,.48));border-color:rgba(255,255,255,.07)}
+html.has-theme-frame .row:hover{background:linear-gradient(105deg,rgba(8,10,20,.78),rgba(8,10,20,.62))}
+html.has-theme-frame .row.playing{background:linear-gradient(100deg,var(--accent-soft),rgba(5,7,14,.64));border-color:rgba(255,255,255,.18)}
+html.has-theme-frame .list-head{background:linear-gradient(180deg,rgba(5,7,14,.78),rgba(5,7,14,.36) 72%,transparent)}
+html.has-theme-frame .nav-item.active,
+html.has-theme-frame .pl-item.active{background:rgba(8,10,20,.66)}
 html.has-theme-art .bg-tint{opacity:.55}
 html.has-theme-art .bg-noise{opacity:.22}
 .bg-cover{
