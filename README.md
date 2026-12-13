@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.32.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.32.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,15 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.32.2 更新：主题背景清晰化
+
+这一版修的是“主题选好了，但主界面背景还是一团模糊、看不出用了什么主题”。
+
+- **导入主题不再被压暗**：导入主题的背景图从 24px 模糊、0.62 透明度，改为 5–8px 轻模糊、0.9 透明度；主界面能直接看出主题画面，又不会抢文字。
+- **动态主题真正可动**：带 iframe 的动态主题不再额外叠一张重度模糊的封面图，并降低遮罩浓度；沙箱动画层直接作为背景，实测前后两帧光球位置明显移动。
+- **内置主题保持氛围感**：星夜、樱花、海岸、极光仍然使用原来的重度模糊，避免内置背景影响阅读。
+- **切换自动还原**：切回内置主题会移除清晰化标记，不会把旧主题的遮罩状态留在界面上。
 
 ## 0.32.1 更新：主题预览修复与动态化
 

@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.32.1';
+const APP_VERSION = '0.32.2';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -988,14 +988,26 @@ function applyAppearanceBackdrop(t, a, a2) {
   let image = '';
   let opacity = .72;
   let filter = light ? 'blur(48px) saturate(150%) brightness(1.2)' : 'blur(40px) saturate(160%) brightness(.7)';
+  const importedArt = !!(pack.vars || pack.iframe);
   if (ap.bgImage) {
     image = `url("${ap.bgImage}")`;
     opacity = clamp(Number(ap.bgOpacity) || .6, .15, .9);
     filter = `blur(${clamp(Number(ap.bgBlur) || 46, 6, 120)}px) saturate(145%) brightness(${light ? 1.18 : .72})`;
+  } else if (pack.iframe) {
+    // 动态主题本身就是背景画面，不要再叠一张重度模糊的封面图；
+    // 只保留极淡的底色，iframe 才能清楚、能动。
+    image = '';
+    opacity = 0;
+    filter = 'none';
   } else if (pack.image && !(ap.followCover && t)) {
     image = `url("${pack.image}")`;
-    opacity = light ? clamp((pack.opacity || .62) * .72, .25, .7) : (pack.opacity || .62);
-    filter = `blur(${pack.blur || 24}px) saturate(150%) brightness(${light ? 1.25 : .68})`;
+    if (importedArt) {
+      opacity = light ? .82 : .9;
+      filter = `blur(${light ? 8 : 5}px) saturate(138%) brightness(${light ? 1.1 : .92})`;
+    } else {
+      opacity = light ? clamp((pack.opacity || .62) * .72, .25, .7) : (pack.opacity || .62);
+      filter = `blur(${pack.blur || 24}px) saturate(150%) brightness(${light ? 1.25 : .68})`;
+    }
   } else {
     const url = t ? coverURL(t) : '';
     image = url
@@ -1004,6 +1016,7 @@ function applyAppearanceBackdrop(t, a, a2) {
     opacity = light ? .42 : .72;
     filter = light ? 'blur(84px) saturate(150%) brightness(1.35)' : 'blur(76px) saturate(180%) brightness(.62)';
   }
+  document.documentElement.classList.toggle('has-theme-art', !!image && importedArt && !pack.iframe);
   root.setProperty('--bg-cover-opacity', String(opacity));
   root.setProperty('--bg-cover-filter', filter);
   bg.style.backgroundImage = image;

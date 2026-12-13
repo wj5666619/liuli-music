@@ -60,9 +60,11 @@ svg.ic path[d^="M7 4.5"],#i-play path{fill:currentColor;stroke:none}
 /* ---------- 动态背景 ---------- */
 .bg{position:fixed;inset:0;z-index:-1;background:var(--bg-base);overflow:hidden}
 #themeFrame{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;z-index:0;opacity:.92;background:transparent}
-html.has-theme-frame .bg-cover{opacity:.22}
-html.has-theme-frame .bg-tint{opacity:.52}
-html.has-theme-frame .bg-noise{opacity:.3}
+html.has-theme-frame .bg-cover{opacity:.06}
+html.has-theme-frame .bg-tint{opacity:.34}
+html.has-theme-frame .bg-noise{opacity:.16}
+html.has-theme-art .bg-tint{opacity:.55}
+html.has-theme-art .bg-noise{opacity:.22}
 .bg-cover{
   position:absolute;inset:-12%;
   background-size:cover;background-position:center;
