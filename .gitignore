@@ -5,3 +5,6 @@ build.log
 .DS_Store
 Thumbs.db
 release-assets/
+
+# macOS Now Playing helper（CI 编译，不提交二进制）
+native/macos/nowplaying

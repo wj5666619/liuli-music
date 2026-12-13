@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "private": true,
   "type": "module",
   "description": "琉璃音乐 · 本地优先的全平台音乐播放器",
@@ -62,7 +62,16 @@
         "dmg",
         "zip"
       ],
-      "artifactName": "liuli-music-${version}-${arch}.${ext}"
+      "artifactName": "liuli-music-${version}-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "native/macos/nowplaying",
+          "to": "native/nowplaying"
+        }
+      ],
+      "binaries": [
+        "Contents/Resources/native/nowplaying"
+      ]
     },
     "linux": {
       "target": [
@@ -72,5 +81,8 @@
       "category": "AudioVideo",
       "artifactName": "liuli-music-${version}.${ext}"
     }
+  },
+  "dependencies": {
+    "dbus-native": "^0.13.0"
   }
 }

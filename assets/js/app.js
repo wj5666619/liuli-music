@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.28.0';
+const APP_VERSION = '0.29.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -6977,6 +6977,7 @@ function updateProgress() {
   }
   if (progRowEl) progRowEl.style.width = (p * 100).toFixed(1) + '%';
   updateLyric(t);
+  publishDesktopMedia();
 }
 
 /* ---------------- 播放引擎 ---------------- */
@@ -7189,9 +7190,10 @@ function swapGapless() {
     applyPalette(next);
     renderNow();
     renderLyrics();
+    state.playing = true;
     updateProgress();
     updateMediaSession(next);
-    state.playing = true;
+    publishDesktopMedia(true);
     setPlayIcons();
     markPlaying();
     pushLyricsState(true);
@@ -7284,6 +7286,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     scrobbleStart(t);
   }
   updateMediaSession(t);
+  publishDesktopMedia(true);
   schedulePresence(0);
   if (autoplay && !isRemote) scheduleGaplessPreload(2200);
 }
@@ -7732,6 +7735,45 @@ function publishApiState() {
 }
 
 
+let desktopMediaAt = 0;
+function publishDesktopMedia(force = false) {
+  if (!window.liuliDesktop?.setMediaState) return;
+  const now = Date.now();
+  if (!force && now - desktopMediaAt < 1000) return;
+  desktopMediaAt = now;
+  const t = currentTrack();
+  const el = player();
+  const d = trackDuration();
+  const pos = Number(el.currentTime) || 0;
+  const art = t ? (coverURL(t) || '') : '';
+  try {
+    window.liuliDesktop.setMediaState({
+      trackId: t?.id || '',
+      title: t?.title || '',
+      artist: t?.artist || '',
+      album: t?.album || '',
+      artwork: /^(https?:|file:)/i.test(art) ? art : '',
+      pageUrl: t ? (t.pageUrl || trackPageURL(t) || '') : '',
+      duration: d,
+      position: pos,
+      playing: !!state.playing && !el.paused,
+      volume: state.volume,
+      muted: !!state.muted,
+      rate: Number(state.rate) || 1,
+      mode: state.mode
+    });
+  } catch (e) { /* 桌面桥不可用时静默 */ }
+  if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && d > 0) {
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: d,
+        playbackRate: Number(state.rate) || 1,
+        position: clamp(pos, 0, d)
+      });
+    } catch (e) { /* 某些浏览器不支持完整位置状态 */ }
+  }
+}
+
 function updateMediaSession(t) {
   if (!('mediaSession' in navigator) || !t) return;  try {
     const url = coverURL(t);
@@ -7742,6 +7784,7 @@ function updateMediaSession(t) {
       artwork: url ? [{ src: url, sizes: '512x512', type: 'image/png' }] : []
     });
   } catch (e) { /* ignore */ }
+  try { navigator.mediaSession.playbackState = state.playing ? 'playing' : 'paused'; } catch (e) { /* ignore */ }
   try {
     navigator.mediaSession.setActionHandler('play', () => togglePlay());
     navigator.mediaSession.setActionHandler('pause', () => togglePlay());
@@ -11885,6 +11928,7 @@ function bindEvents() {
     if (!remoteMode) startGaplessWatch();
     statOnPlay();
     kickLoop();
+    publishDesktopMedia(true);
   };
   const onPause = el => {
     if (el !== player()) return;
@@ -11897,6 +11941,7 @@ function bindEvents() {
     pushTrayState();
     rememberPosition();
     schedulePresence(0);
+    publishDesktopMedia(true);
   };
   const onEnded = el => {
     if (el !== player()) return;
@@ -12010,15 +12055,68 @@ function bindEvents() {
 
   // 系统托盘 / 全局媒体键
   if (window.liuliDesktop?.onMediaCommand) {
-    window.liuliDesktop.onMediaCommand(cmd => {
-      if (cmd === 'toggle') togglePlay();
-      else if (cmd === 'next') step(1);
-      else if (cmd === 'prev') step(-1);
-    });
+    window.liuliDesktop.onMediaCommand(handleDesktopMediaCommand);
   }
 
   // 窗口尺寸
   window.addEventListener('resize', () => { if (state.overlay) { if (state.stage) drawStage(); else drawSpectrum(); } });
+}
+
+function handleDesktopMediaCommand(cmd) {
+  const action = typeof cmd === 'string' ? cmd : String(cmd?.action || '');
+  const p = (cmd && typeof cmd === 'object') ? cmd : {};
+  if (action === 'toggle') { togglePlay(); return; }
+  if (action === 'next') { step(1); return; }
+  if (action === 'prev') { step(-1); return; }
+  if (action === 'play') {
+    if (state.playing) return;
+    const el = player();
+    if (el.src && el.paused) el.play().catch(e => toast('播放失败：' + e.message, true));
+    else togglePlay();
+    return;
+  }
+  if (action === 'pause') { if (!player().paused) player().pause(); return; }
+  if (action === 'stop') {
+    if (!player().paused) player().pause();
+    try { player().currentTime = 0; } catch (e) { /* ignore */ }
+    updateProgress();
+    publishDesktopMedia(true);
+    return;
+  }
+  if (action === 'seek') {
+    const el = player();
+    const d = trackDuration();
+    const target = clamp(Number(p.position) || 0, 0, d || 0);
+    try { el.currentTime = target; } catch (e) { /* ignore */ }
+    updateProgress();
+    publishDesktopMedia(true);
+    return;
+  }
+  if (action === 'volume') {
+    state.muted = false;
+    state.volume = clamp(Number(p.volume) || 0, 0, 1);
+    applyVolume();
+    saveSetting('volume', state.volume);
+    pushTrayState();
+    publishDesktopMedia(true);
+    return;
+  }
+  if (action === 'loop') {
+    state.mode = p.mode === 'one' ? 'one' : 'list';
+    saveSetting('mode', state.mode);
+    renderNow();
+    publishDesktopMedia(true);
+    return;
+  }
+  if (action === 'shuffle') {
+    state.mode = p.on ? 'shuffle' : 'list';
+    if (state.mode === 'shuffle') resetShufflePool();
+    saveSetting('mode', state.mode);
+    renderNow();
+    publishDesktopMedia(true);
+    return;
+  }
+  if (action === 'open-uri' && p.uri) openLinkModal(String(p.uri));
 }
 
 function bindSeek(bar) {

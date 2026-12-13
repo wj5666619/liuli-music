@@ -470,6 +470,106 @@ function showMainWindow() {
   win.focus();
 }
 
+let desktopMediaState = {};
+let macNowPlaying = null;
+let mprisService = null;
+
+function publishDesktopMedia(state) {
+  desktopMediaState = Object.assign({}, state || {}, { receivedAt: Date.now() });
+  if (mprisService) {
+    try { mprisService.publish(desktopMediaState); } catch (e) { /* 总线断开时不影响播放 */ }
+  }
+  if (macNowPlaying) macNowPlaying.update(desktopMediaState);
+}
+
+function macNowPlayingBinary() {
+  const candidates = [
+    path.join(process.resourcesPath || '', 'native', 'nowplaying'),
+    path.join(__dirname, '..', 'native', 'macos', 'nowplaying')
+  ];
+  return candidates.find(p => {
+    try { return fs.statSync(p).isFile(); } catch (e) { return false; }
+  }) || '';
+}
+
+function startMacNowPlaying() {
+  if (process.platform !== 'darwin') return null;
+  const bin = macNowPlayingBinary();
+  if (!bin) {
+    console.warn('NOWPLAYING_HELPER_MISSING');
+    return null;
+  }
+  let child = null;
+  let stopped = false;
+  let outBuf = '';
+  const launch = () => {
+    try {
+      child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (err) {
+      console.warn('NOWPLAYING_SPAWN_FAIL', err.message || err);
+      return null;
+    }
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdin.on('error', () => { /* helper 退出后继续播放，不把 EPIPE 抛到主进程 */ });
+    child.stdout.on('data', chunk => {
+      outBuf += chunk;
+      const lines = outBuf.split('\n');
+      outBuf = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg && msg.action && msg.action !== 'ready' && msg.action !== 'error') {
+            sendMediaCommand(msg);
+          }
+        } catch (e) { /* helper 调试输出或坏行 */ }
+      }
+    });
+    child.stderr.on('data', line => {
+      if (String(line).trim()) console.warn('NOWPLAYING_HELPER', String(line).trim());
+    });
+    child.on('exit', code => {
+      if (!stopped) console.warn('NOWPLAYING_EXIT', code);
+      child = null;
+    });
+    return child;
+  };
+  launch();
+  return {
+    update(state) {
+      if (stopped) return;
+      if (!child) launch();
+      if (!child || !child.stdin.writable) return;
+      try { child.stdin.write(JSON.stringify(state || {}) + '\n'); } catch (e) { /* ignore */ }
+    },
+    stop() {
+      stopped = true;
+      if (child) { try { child.kill(); } catch (e) { /* ignore */ } child = null; }
+    }
+  };
+}
+
+function startMprisService() {
+  if (process.platform !== 'linux') return;
+  try {
+    const { createMpris } = require('./mpris.cjs');
+    mprisService = createMpris({
+      getState: () => desktopMediaState,
+      onCommand: cmd => sendMediaCommand(cmd),
+      onRaise: showMainWindow,
+      onQuit: () => app.quit()
+    });
+    mprisService.start().catch(err => {
+      console.warn('MPRIS_START_FAIL', err.message || err);
+      try { mprisService.stop(); } catch (e) { /* ignore */ }
+      mprisService = null;
+    });
+  } catch (err) {
+    console.warn('MPRIS_LOAD_FAIL', err.message || err);
+  }
+}
+
 function sendMediaCommand(cmd) {
   if (!win || win.isDestroyed()) return;
   if (!win.webContents.isDestroyed()) win.webContents.send('media:command', cmd);
@@ -1374,10 +1474,17 @@ ipcMain.handle('library:unwatch', () => {
   return { ok: true };
 });
 
+ipcMain.on('media:state', (e, state) => {
+  if (!win || e.sender !== win.webContents) return;
+  publishDesktopMedia(state);
+});
+
 app.whenReady().then(async () => {
   await createWindow();
   registerSceneKeys();
   setupAiApi();
+  startMprisService();
+  macNowPlaying = startMacNowPlaying();
 });
 
 app.on('activate', () => {
@@ -1399,5 +1506,7 @@ app.on('quit', () => {
   stopLibraryWatch();
   if (aiApi) { try { aiApi.stop(); } catch (e) { /* ignore */ } aiApi = null; }
   if (discordPresence) { try { discordPresence.destroy(); } catch (e) { /* ignore */ } discordPresence = null; }
+  if (mprisService) { try { mprisService.stop(); } catch (e) { /* ignore */ } mprisService = null; }
+  if (macNowPlaying) { try { macNowPlaying.stop(); } catch (e) { /* ignore */ } macNowPlaying = null; }
   if (server) server.close();
 });

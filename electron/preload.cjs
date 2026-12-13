@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
     ipcRenderer.removeAllListeners('media:command');
     ipcRenderer.on('media:command', (_e, cmd) => cb(cmd));
   },
+  setMediaState: state => ipcRenderer.send('media:state', state || {}),
   setTrayState: st => ipcRenderer.send('tray:state', st || {}),
   trayStatus: () => ipcRenderer.invoke('desktop:tray-status'),
   apiInfo: () => ipcRenderer.invoke('api:info'),

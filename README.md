@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.28.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.28.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.28.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.28.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.29.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.29.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.29.0 更新：macOS Now Playing / Linux MPRIS
+
+这一版把播放状态接进系统媒体中心，系统播放键、锁屏 / 控制中心、桌面媒体面板都能看到当前歌曲并直接控制播放。
+
+- **macOS Now Playing**：原生 Objective-C helper 写入 `MPNowPlayingInfoCenter`，标题、歌手、专辑、时长、进度、速率、封面都同步；`MPRemoteCommandCenter` 接收系统播放 / 暂停 / 切歌 / 定位命令。CI 在 macOS runner 编译 arm64 + x86_64 universal 二进制，随包放进 `Contents/Resources/native/nowplaying`。
+- **Linux MPRIS 2.2**：新增 `org.mpris.MediaPlayer2.liuli`，实现播放状态、循环、随机、音量、速率、Metadata、Position 与 Next / Previous / Play / Pause / PlayPause / Stop / Seek / SetPosition / OpenUri；支持 `PropertiesChanged` 与 `Seeked`。`playerctl`、KDE / GNOME 媒体面板可直接控制。
+- **更准的进度**：渲染层同步 `navigator.mediaSession.playbackState` 与 `setPositionState`；切歌、播放 / 暂停立即推送，播放中每秒最多一次。
+- **零原生依赖**：Linux 用纯 JS 的 `dbus-native`，不需要编译；macOS helper 只在 macOS 构建时生成，其它平台不会带上。
+- **体积**：`app.min.js` 约 365KB；`dbus-native` 约 536KB（未压缩、纯 JS，仅 Linux 运行时加载）；Service Worker 升到 `liuli-shell-v50`。
+- **边界**：macOS helper 需由 CI 在 macOS 上编译验证；Linux MPRIS 依赖会话 D-Bus，abstract 总线环境可能需在真实桌面再确认。
 
 ## 0.28.0 更新：QQ / 酷狗桌面扫码登录
 

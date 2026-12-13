@@ -42,6 +42,10 @@ jobs:
       - name: Build UI bundle
         run: npm run build:ui
 
+      - name: Build macOS Now Playing helper
+        if: matrix.name == 'macos'
+        run: bash native/macos/build.sh
+
       - name: Build (${{ matrix.name }})
         shell: bash
         run: |
@@ -87,7 +91,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: 琉璃音乐 ${{ github.ref_name }}
-          body_path: docs/release-0.28.0.md
+          body_path: docs/release-0.29.0.md
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage
