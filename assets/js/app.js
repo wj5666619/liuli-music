@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.27.0';
+const APP_VERSION = '0.28.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -9002,14 +9002,14 @@ const ACCOUNT_PLATFORMS = {
     loginUrl: 'https://y.qq.com',
     cookieHint: '至少包含 uin 与 qqmusic_key（或 qm_keyst）。',
     cookieExample: 'uin=o0123456789; qqmusic_key=...',
-    note: 'QQ 音乐网页登录有风控，使用 Cookie 登录；只保存在本机。'
+    note: '桌面版可打开官方登录窗口扫码；网页版仍使用 Cookie，只保存在本机。'
   },
   kugou: {
     name: '酷狗音乐', short: '酷狗', key: 'kugou',
     loginUrl: 'https://www.kugou.com',
     cookieHint: '至少包含 userid 与 token（网页或 App 抓包均可）。',
     cookieExample: 'userid=123456; token=...',
-    note: '酷狗网页登录有风控，使用 Cookie 登录；只保存在本机。'
+    note: '桌面版可打开官方登录窗口扫码；网页版仍使用 Cookie，只保存在本机。'
   }
 };
 
@@ -9160,6 +9160,28 @@ async function startNeteaseQr(box, status) {
   }
 }
 
+async function startPlatformQr(platform, box, status) {
+  if (!window.liuliDesktop?.loginPlatform) {
+    status.textContent = '网页版不支持读取登录窗口 Cookie，请手动粘贴 Cookie';
+    return;
+  }
+  stopQrPoll();
+  box.hidden = false;
+  const polar = box.querySelector('.qr-polar');
+  if (polar) polar.innerHTML = '<span>正在打开官方登录窗口…</span>';
+  status.textContent = '请在弹出的登录窗口里用手机扫码，登录成功后会自动读取 Cookie';
+  try {
+    const r = await window.liuliDesktop.loginPlatform(platform);
+    if (!r?.ok || !r.cookie) throw new Error(r?.error || '没有拿到登录 Cookie');
+    status.textContent = '扫码成功，正在读取账号与歌单…';
+    const p = await importAccountCookie(platform, r.cookie);
+    toast(`已登录${ACCOUNT_PLATFORMS[platform].name}${p.nickname ? '：' + p.nickname : ''}`);
+    setTimeout(() => openAccountModal(), 500);
+  } catch (e) {
+    status.textContent = e.message || '扫码登录失败';
+  }
+}
+
 let accountTab = 'netease';
 
 function openAccountModal(platform) {
@@ -9170,6 +9192,7 @@ function openAccountModal(platform) {
   card.className = 'modal-card account-card';
   const meta = ACCOUNT_PLATFORMS[accountTab];
   const acc = accountFor(accountTab);
+  const canPlatformQr = !!window.liuliDesktop?.loginPlatform;
   const platformTabs = Object.entries(ACCOUNT_PLATFORMS).map(([key, m]) => `
     <button class="account-tab${key === accountTab ? ' active' : ''}" data-account-tab="${key}" role="tab" aria-selected="${key === accountTab}">${m.short}</button>`).join('');
   const profile = acc ? `
@@ -9178,18 +9201,18 @@ function openAccountModal(platform) {
       <div><strong>${esc(acc.nickname || meta.name + '用户')}</strong><small>${acc.userId ? `ID ${esc(acc.userId)} · ` : ''}登录状态保存在本机</small></div>
       <button class="mini-link" data-account-logout>退出</button>
     </div>` : `
-    <div class="account-empty">${icon('user')}<span>还没有登录${meta.name}。${accountTab === 'netease' ? '扫码或粘贴 Cookie 后，可以读取你的歌单。' : '粘贴 Cookie 后，可以保存登录状态，对应平台插件会自动读取。'}</span></div>`;
+    <div class="account-empty">${icon('user')}<span>还没有登录${meta.name}。${accountTab === 'netease' ? '扫码或粘贴 Cookie 后，可以读取你的歌单。' : (canPlatformQr ? '点「扫码登录」打开官方登录窗口；也可以手动粘贴 Cookie。' : '粘贴 Cookie 后，可以保存登录状态，对应平台插件会自动读取。')}</span></div>`;
   card.innerHTML = `
     <h3>账号中心</h3>
     <p>账号 Cookie 只写入本机 IndexedDB，不上传服务器。琉璃不内置版权音源，个人歌单通过已安装的平台插件解析与播放；登录后对应平台插件会自动带上本机 Cookie。</p>
     <div class="account-tabs" role="tablist">${platformTabs}</div>
     <div class="account-box">${profile}
       <div class="account-actions">
-        ${acc ? '<button class="btn primary" data-account-refresh>刷新资料与歌单</button>' : (accountTab === 'netease' ? '<button class="btn primary" data-account-qr>扫码登录网易云</button>' : `<button class="btn primary" data-open-login>打开 ${meta.short} 登录页</button>`)}
+        ${acc ? '<button class="btn primary" data-account-refresh>刷新资料与歌单</button>' : (accountTab === 'netease' ? '<button class="btn primary" data-account-qr>扫码登录网易云</button>' : (canPlatformQr ? `<button class="btn primary" data-account-platform-qr>扫码登录 ${meta.short}</button><button class="btn" data-open-login>打开登录页</button>` : `<button class="btn primary" data-open-login>打开 ${meta.short} 登录页</button>`))}
         ${acc && accountTab !== 'netease' ? `<button class="btn" data-open-login>打开平台网页</button>` : ''}
       </div>
     </div>
-    ${accountTab === 'netease' ? '<div class="qr-box" id="qrBox" hidden><div class="qr-polar"></div><div class="qr-status" id="qrStatus"></div><button class="mini-link" data-account-qr>重新生成</button></div>' : ''}
+    ${accountTab === 'netease' ? '<div class="qr-box" id="qrBox" hidden><div class="qr-polar"></div><div class="qr-status" id="qrStatus"></div><button class="mini-link" data-account-qr>重新生成</button></div>' : (canPlatformQr ? '<div class="qr-box" id="qrBox" hidden><div class="qr-polar"><span>点上方「扫码登录」打开官方登录窗口</span></div><div class="qr-status" id="qrStatus"></div><button class="mini-link" data-account-platform-qr>重新打开登录窗口</button></div>' : '')}
     <details class="account-cookie" ${acc ? '' : 'open'}>
       <summary>${accountTab === 'netease' ? '改用 Cookie 登录 / 手动粘贴' : '使用 Cookie 登录 / 手动粘贴'}</summary>
       <p>${meta.cookieHint} 在浏览器登录 ${meta.loginUrl.replace(/^https?:\/\//, '')}，打开开发者工具复制请求头里的 Cookie。只保存在本机。</p>
@@ -9200,7 +9223,7 @@ function openAccountModal(platform) {
       </div>
     </details>
     <div class="account-playlists" id="accountPlaylists"></div>
-    <p class="account-note">${meta.note}${accountTab === 'netease' ? ' QQ 音乐 / 酷狗可在上方切换平台。' : ' 网易云支持扫码登录。'}</p>
+    <p class="account-note">${meta.note}${accountTab === 'netease' ? ' QQ 音乐 / 酷狗可在上方切换平台。' : (canPlatformQr ? ' 扫码成功后 Cookie 只写入本机。' : ' 网易云支持扫码登录。')}</p>
     <div class="modal-actions"><button class="btn" data-close>关闭</button><button class="btn" data-account-plugins>音源插件</button></div>`;
   const close = () => { stopQrPoll(); $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
   card.querySelector('[data-close]').onclick = close;
@@ -9217,6 +9240,11 @@ function openAccountModal(platform) {
     $('qrBox').hidden = false;
     $('qrBox').querySelector('.qr-polar').innerHTML = '<span>正在生成二维码…</span>';
     startNeteaseQr($('qrBox').querySelector('.qr-polar'), $('qrStatus'));
+  };
+  const platformQrBtn = card.querySelector('[data-account-platform-qr]');
+  if (platformQrBtn) platformQrBtn.onclick = () => {
+    const box = $('qrBox'), status = $('qrStatus');
+    if (box && status) startPlatformQr(accountTab, box, status);
   };
   const logout = card.querySelector('[data-account-logout]');
   if (logout) logout.onclick = async () => {
@@ -9269,6 +9297,8 @@ async function importAccountCookie(platform, cookie) {
   if (platform === 'qq') {
     const uin = qqUinFromCookie(cookie);
     if (!uin && !/qqmusic_key=|qm_keyst=/i.test(cookie)) throw new Error('Cookie 里需要有 uin 或 qqmusic_key');
+    // 先落 Cookie，再补资料：接口风控或超时也不会把已完成的扫码丢掉。
+    await saveAccount({ platform, cookie, userId: uin, nickname: uin ? `QQ 音乐 ${uin}` : 'QQ 音乐用户' });
     const p = await qqProfile(cookie);
     await saveAccount({ platform, cookie, ...p, userId: p.userId || uin });
     return p;
@@ -9277,6 +9307,7 @@ async function importAccountCookie(platform, cookie) {
     const userid = cookieValue(cookie, 'userid', 'KugouID', 'kugouid');
     const token = cookieValue(cookie, 'token', 'KgAuthToken', 'kugou_token');
     if (!userid || !token) throw new Error('Cookie 里需要有 userid 和 token');
+    await saveAccount({ platform, cookie, userId: userid, nickname: cookieValue(cookie, 'UserName', 'nickname') || `酷狗 ${userid}` });
     const p = await kugouProfile(cookie);
     await saveAccount({ platform, cookie, ...p, userId: userid });
     return p;

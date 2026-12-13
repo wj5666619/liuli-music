@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.27.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.27.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.27.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.27.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.28.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.28.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.28.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.28.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -79,7 +79,7 @@
 | 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC / QRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
 | 伴唱 / 和声对齐 | MusicFree / 自建 | 支持本地 LRC 的 `//`、`【和声】`、`[和声]`、`（和声）`、`和声：`、`伴唱：`、`合唱：` 等显式标记；同时间戳和声吸附到主行，主歌词页显示为下一层，桌面 / 游戏歌词以 `和声·...` 追加到副行 |
 | 网易云账号 | YesPlayMusic / MusicFree | 支持扫码登录与 Cookie 登录，读取账号资料与「我的歌单」；Cookie 只写本机 IndexedDB，不内置版权音源，歌单交给平台插件解析 |
-| QQ / 酷狗账号面板 | MusicFree | 账号中心可在网易云 / QQ / 酷狗间切换；QQ、酷狗用 Cookie 登录，尝试读取昵称、ID 与「我的歌单」，接口风控时给出明确提示；同平台 MusicFree 插件会自动读取本机 Cookie |
+| QQ / 酷狗账号面板 | MusicFree | 账号中心可在网易云 / QQ / 酷狗间切换；桌面版用平台官方登录窗口扫码，成功后自动读取 Cookie，网页版仍保留 Cookie 登录；尝试读取昵称、ID 与「我的歌单」，接口风控时给出明确提示；同平台 MusicFree 插件会自动读取本机 Cookie |
 | 评论与 MV 入口 | MusicFree | 在线曲目详情页可拉取插件提供的评论，显示头像、IP 属地、点赞与时间；有作品页的曲目可一键打开 MV / 原视频 |
 | 播客 / 视频音源扩展 | MusicFree | MusicFree 的 B 站等插件把视频音轨当音乐播放，配合本机媒体代理解决防盗链；不下载、不转存视频 |
 | 有声 / 播客音源 | MusicFree | 喜马拉雅、蜻蜓、荔枝、番茄、猫耳与 B 站音频插件按同一套协议加载；可搜索、取播放地址，DRM / 付费内容仍受平台限制 |
@@ -238,6 +238,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.28.0 更新：QQ / 酷狗桌面扫码登录
+
+这一版把 QQ 音乐 / 酷狗音乐的桌面登录补成扫码：不用再去浏览器里翻 Cookie，打开平台官方登录窗口，扫码完成后自动接进账号面板。网页版仍保留 Cookie 登录。
+
+- **官方登录窗口**：账号中心切到 QQ 音乐或酷狗音乐，未登录时显示「扫码登录」；点开后弹出平台的官方登录页，窗口使用独立临时 session，不与主窗口共享 Cookie，也不会持久化到磁盘。
+- **自动读取登录态**：扫码成功后每 1.2 秒检查一次 Cookie，命中 QQ 的 `uin / qqmusic_uin / wxuin` + `qqmusic_key / qm_keyst`，或酷狗的 `userid / KugouID` + `token / KgAuthToken` 后自动关闭窗口并写入本机账号。
+- **失败不卡住**：关闭窗口、页面加载失败或 5 分钟未完成，面板会提示原因；只允许 qq.com / kugou.com 的同站弹窗，其它链接交给系统浏览器。
+- **不碰账号密码**：只读取平台登录成功后写下的 Cookie，不逆向私有扫码接口；登录窗口设置 `nodeIntegration:false`、`contextIsolation:true`、`sandbox:true`。
+- **网页版兜底**：没有 `window.liuliDesktop.loginPlatform` 时，自动回到原来的 Cookie 粘贴方式；扫码 / 手动登录都会先落 Cookie 再补资料，接口风控时不会把已完成的登录丢掉。
+- **体积**：`app.min.js` 约 355KB；没有新增依赖，Service Worker 升到 `liuli-shell-v49`。
 
 ## 0.27.0 更新：伴唱 / 和声对齐
 
@@ -864,7 +875,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - 批量导入以 3 路并发解析（读标签 + 解码时长 + 取色），约每首 0.2~0.6 秒；几千首仍需要等待。批量标签弹窗一次最多列出全部曲目，超大曲库建议先用筛选缩小范围。
 - 远程音源不参与均衡器与频谱；封面、歌词取不到时显示占位。
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
-- 平台账号已接网易云扫码 / Cookie，以及 QQ 音乐、酷狗的 Cookie 面板与资料 / 歌单读取；QQ / 酷狗歌单接口有风控，失败时会提示而不是报错。Cookie 以明文存本机 IndexedDB，公共电脑用完请「退出账号」。
+- 平台账号已接网易云扫码 / Cookie，以及 QQ 音乐、酷狗的桌面扫码或 Cookie 面板与资料 / 歌单读取；官方登录窗口使用独立临时会话，不持久化、不读取账号密码，只取平台写下的登录 Cookie。QQ / 酷狗歌单接口有风控，失败时会提示而不是报错。Cookie 以明文存本机 IndexedDB，公共电脑用完请「退出账号」。
 - 歌词翻译固定拉取网易云中文翻译；本地歌词与平台时间轴完全对不上时按行序兜底对齐，逐字（KRC / QRC）译文仍不支持。
 - 评论 / MV 只对提供 `getMusicComments` / 作品页的插件生效；评论按插件返回的 `isEnd` 分页，MV 是外部打开原视频，不是站内视频播放器。
 - Electron 安装包已接入 `.github/workflows/build.yml` 三平台构建；0.19.1 本机已用 `electron-builder` 生成 Linux AppImage（77,045,886 B）并核对 asar 清单，Windows NSIS / 便携版与 macOS 产物由 CI 生成；全部未签名。

@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   presenceConfigure: payload => ipcRenderer.invoke('presence:configure', payload || {}),
   presenceActivity: activity => ipcRenderer.invoke('presence:activity', activity || null),
   presenceStatus: () => ipcRenderer.invoke('presence:status'),
+  loginPlatform: platform => ipcRenderer.invoke('account:login', String(platform || '')),
   openLyrics: () => ipcRenderer.invoke('lyrics:open'),
   closeLyrics: () => ipcRenderer.invoke('lyrics:close'),
   setLyricsLock: v => ipcRenderer.invoke('lyrics:lock', !!v),

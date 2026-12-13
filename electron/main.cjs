@@ -3,7 +3,7 @@
  * 这样 ES 模块 / IndexedDB / MediaSession 都有稳定的 http 源。
  * 运行：npm install electron --save-dev && npm run desktop
  */
-const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog, Tray, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, shell, Menu, ipcMain, globalShortcut, dialog, Tray, nativeImage, screen, session } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
@@ -753,6 +753,103 @@ async function createWindow() {
     if (input.control && input.shift && input.key.toLowerCase() === 'i') win.webContents.toggleDevTools();
   });
 }
+
+/* 账号登录：打开平台官方登录页，扫码后从独立 session 读取 Cookie。
+   不逆向私有扫码接口，也不把账号密码带进应用；只拿平台自己写下的登录 Cookie。 */
+const LOGIN_SITES = {
+  qq: {
+    name: 'QQ 音乐',
+    // QQ 音乐网页「QQ 登录」实际走 graph.qq.com 的授权扫码页；直接打开它比 xlogin 更稳定。
+    url: 'https://graph.qq.com/connect/?appid=100497308&redirect_uri=https%253A%252F%252Fy.qq.com%252Fportal%252Fwx_redirect.html%253Flogin_type%253D1%2526surl%253Dhttps%25253A%25252F%25252Fy.qq.com%25252F&scope=get_user_info%2Cget_app_friends&response_type=code&state=state&redirect_type=parent',
+    makeCookie: cookies => cookieMap(cookies, /(^|\.)qq\.com$/i),
+    complete: map => !!(map.uin || map.qqmusic_uin || map.wxuin) && !!(map.qqmusic_key || map.qm_keyst)
+  },
+  kugou: {
+    name: '酷狗音乐',
+    url: 'https://login-user.kugou.com/login/',
+    makeCookie: cookies => cookieMap(cookies, /(^|\.)kugou\.com$/i),
+    complete: map => !!(map.userid || map.KugouID || map.kugouid) && !!(map.token || map.KgAuthToken || map.kugou_token)
+  }
+};
+
+function cookieMap(cookies, domainRe) {
+  const map = {};
+  for (const c of cookies || []) {
+    if (!domainRe.test(String(c.domain || ''))) continue;
+    if (!c.name || c.value == null) continue;
+    map[c.name] = String(c.value);
+  }
+  return map;
+}
+
+function cookieText(map) {
+  return Object.entries(map).map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+function openPlatformLogin(platform) {
+  const conf = LOGIN_SITES[platform];
+  if (!conf) return Promise.reject(new Error('未知登录平台'));
+  return new Promise(resolve => {
+    const partition = `liuli-login-${platform}-${Date.now()}`;
+    const sess = session.fromPartition(partition);
+    const loginWin = new BrowserWindow({
+      width: 440,
+      height: 660,
+      minWidth: 360,
+      minHeight: 520,
+      parent: win || undefined,
+      modal: false,
+      show: true,
+      autoHideMenuBar: true,
+      title: `${conf.name} · 扫码登录`,
+      backgroundColor: '#15151b',
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        partition
+      }
+    });
+    let done = false;
+    let timer = null;
+    const finish = result => {
+      if (done) return;
+      done = true;
+      if (timer) clearInterval(timer);
+      if (!loginWin.isDestroyed()) loginWin.close();
+      resolve(result);
+    };
+    try { loginWin.webContents.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'); } catch (e) { /* ignore */ }
+    const loginHostRe = platform === 'qq' ? /(^|\.)qq\.com$/i : /(^|\.)kugou\.com$/i;
+    loginWin.webContents.setWindowOpenHandler(({ url }) => {
+      try {
+        const u = new URL(url);
+        if (u.protocol === 'https:' && loginHostRe.test(u.hostname)) return { action: 'allow' };
+      } catch (e) { /* fall through */ }
+      if (/^https?:/i.test(url)) shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    loginWin.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+      if (isMainFrame && code !== -3) finish({ ok: false, error: `登录页加载失败：${desc || code}` });
+    });
+    loginWin.on('closed', () => finish({ ok: false, error: '登录窗口已关闭' }));
+    timer = setInterval(async () => {
+      if (done) return;
+      try {
+        const cookies = await sess.cookies.get({});
+        const map = conf.makeCookie(cookies);
+        if (conf.complete(map)) {
+          const text = cookieText(map);
+          if (text) finish({ ok: true, platform, cookie: text });
+        }
+      } catch (e) { /* 窗口还没准备好时继续轮询 */ }
+    }, 1200);
+    setTimeout(() => finish({ ok: false, error: '登录超时，请重试' }), 5 * 60 * 1000);
+    loginWin.loadURL(conf.url).catch(err => finish({ ok: false, error: err.message || '登录页加载失败' }));
+  });
+}
+
+ipcMain.handle('account:login', (_e, platform) => openPlatformLogin(String(platform || '')));
 
 ipcMain.handle('lyrics:open', () => {
   if (!baseURL) return false;
