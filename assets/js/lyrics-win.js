@@ -45,6 +45,10 @@ function applyLyricsStyle(p) {
   root.setProperty('--lyr-font', `${size}px`);
   root.setProperty('--lyr-opacity', opacity);
   root.setProperty('--lyr-accent', s.color && s.color !== 'accent' ? (LYRICS_COLORS[s.color] || '#f4f6fb') : 'var(--accent)');
+  const strokeColor = /^#[0-9a-f]{6}$/i.test(String(s.strokeColor || '')) ? String(s.strokeColor) : '#0b0d12';
+  root.setProperty('--lyr-stroke-width', s.stroke === true ? '0.65px' : '0px');
+  root.setProperty('--lyr-stroke-color', strokeColor);
+  document.body.dataset.lyrStroke = s.stroke === true ? '1' : '0';
   $('dl').dataset.lines = ['triple', 'double', 'single'].includes(s.lines) ? s.lines : 'triple';
   $('dl').dataset.mode = s.mode === 'text' ? 'text' : 'panel';
 }

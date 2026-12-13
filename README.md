@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.29.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.29.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.29.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.30.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.30.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.30.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.30.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.30.0 更新：MusicFree 主题包兼容 + 桌面歌词描边
+
+这一版把主题包从“只认 CSS 变量”补到能直接吃 MusicFree 的 `.mftheme`，并把桌面歌词的描边开关补齐。
+
+- **`.mftheme` ZIP 解包**：本地解析 ZIP 中央目录，读取 `config.json`、`index.css`、`preview.png` 与 `imgs/`、`iframes/` 资源；不依赖新库，解压上限 9MB，主题文件上限 8MB。
+- **语义变量映射**：把 MusicFree 的 `--color-bg-*`、`--color-fill-*`、`--color-text-*`、`--color-border-*`、`--shadow-*` 映射到琉璃的 `--bg-base`、`--accent`、`--text`、`--muted`、`--stroke` 等变量，主色会自动换算成 HSL 供封面辉光使用。
+- **动态背景**：支持 `config.iframe.app` 指向的 HTML，放进 `sandbox="allow-scripts"` 的 iframe 纯视觉层；不能访问主窗口、不能弹窗、不能导航离开，鼠标穿透。
+- **持久化**：主题的 `image` 与 `iframe` 随设置保存和恢复，导入主题仍限制 12 个；旧 JSON / CSS 主题不受影响。
+- **桌面歌词描边**：外观弹窗新增“文字描边”开关与颜色选择，默认关闭；逐字歌词用滤镜描边，避免 `-webkit-text-stroke` 盖住渐变字心；游戏 / 听歌模式同步生效。
+- **版本与缓存**：`0.30.0`，Service Worker `liuli-shell-v53`；`app.min.js` 362.3KB，没有新增运行时依赖。
 
 ## 0.29.2 更新：安装包回胀修复
 

@@ -210,3 +210,19 @@ body[data-scene="listen"] .scene.no-lyrics .scene-current{font-size:clamp(20px,1
   body[data-scene="listen"] .scene-meta{padding-right:0;flex-wrap:wrap}
   body[data-scene="listen"] .scene-badge{position:static;margin-left:auto}
 }
+
+
+/* MusicFree 同款桌面歌词描边（默认关闭，避免改变原有通透观感） */
+.dl-line.cur,.scene-current{
+  -webkit-text-stroke: var(--lyr-stroke-width,0px) var(--lyr-stroke-color,#0b0d12);
+}
+/* 逐字歌词用滤镜描边：文字本身是 background-clip 渐变，直接 text-stroke 会把字心盖掉 */
+body[data-lyr-stroke="1"] .dl-line.cur .kara,body[data-lyr-stroke="1"] .scene-kara,body[data-lyr-stroke="1"] .scene-kara.words{
+  -webkit-text-stroke: 0;
+  filter:
+    drop-shadow(calc(var(--lyr-stroke-width,0px) * -1) 0 0 var(--lyr-stroke-color,#0b0d12))
+    drop-shadow(var(--lyr-stroke-width,0px) 0 0 var(--lyr-stroke-color,#0b0d12))
+    drop-shadow(0 calc(var(--lyr-stroke-width,0px) * -1) 0 var(--lyr-stroke-color,#0b0d12))
+    drop-shadow(0 var(--lyr-stroke-width,0px) 0 var(--lyr-stroke-color,#0b0d12))
+    drop-shadow(0 2px 3px rgba(0,0,0,.7));
+}
