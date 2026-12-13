@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.33.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.33.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.33.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.33.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.33.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.33.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.33.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.33.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,18 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.33.1 更新：更新包下载提速
+
+这一版专治自动更新慢：六个线路并发测速，选最快的一条，再用多连接分片下载。
+
+- **并发测速**：直连、ghfast、gh-proxy、gh-proxy.org、llkk、moeyy 同时测速；直连超过 512KB/s 时直接开下，不再等慢镜像。
+- **并行分片**：大于 4MB 的安装包切成最多 6 段 Range 并行下载，每段失败自动换线路重试，完成后校验总大小。
+- **速度可见**：更新弹窗显示实时下载速度，进度条不再只有百分比。
+- **取消彻底**：取消时结束所有分片进程，清理临时分片。
+- **兼容旧 curl**：移除 Windows 10 自带 curl 不支持的参数。
+
+测试网络下 77.1MB 安装包 2.8 秒完成，平均约 27MB/s；旧版单连接约 2.4MB/s。
 
 ## 0.33.0 更新：主题资源入库、省电与音源首页修正
 

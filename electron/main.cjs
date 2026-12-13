@@ -1180,36 +1180,188 @@ function safeUpdateUrl(raw) {
   }
 }
 
-/* GitHub 的 release 下载在部分国内网络会被重置；先直连，失败后走镜像。 */
+/* GitHub 的 release 下载在部分国内网络会被重置；并发测速后选最快线路，多连接分片下载。 */
 function updateCandidates(raw) {
   const url = String(raw || '');
-  return [
-    { url, timeout: 20 },
-    { url: `https://ghfast.top/${url}`, timeout: 1200 },
-    { url: `https://gh-proxy.com/${url}`, timeout: 1200 }
+  const prefixes = [
+    '',
+    'https://ghfast.top/',
+    'https://gh-proxy.com/',
+    'https://gh-proxy.org/',
+    'https://gh.llkk.cc/',
+    'https://github.moeyy.xyz/'
   ];
+  return prefixes.map((prefix, i) => ({
+    url: prefix ? prefix + url : url,
+    timeout: 1800,
+    direct: i === 0
+  }));
 }
 
-function downloadWithCurl(url, target, timeoutSec, token) {
+function registerChild(token, child) {
+  if (!token) return;
+  token.child = child;
+  if (!token.children) token.children = new Set();
+  token.children.add(child);
+}
+
+function unregisterChild(token, child) {
+  if (!token) return;
+  if (token.child === child) token.child = null;
+  try { token.children?.delete(child); } catch (e) {}
+}
+
+function downloadWithCurl(url, target, timeoutSec, token, range) {
   return new Promise(resolve => {
     const args = [
       '-L', '--fail', '--silent', '--show-error',
-      '--connect-timeout', '15', '--max-time', String(timeoutSec),
+      '--connect-timeout', '8', '--max-time', String(timeoutSec),
+      '--retry', '2', '--retry-delay', '1',
+      '--speed-limit', '1024', '--speed-time', '20',
       '-A', `LiuliMusic/${app.getVersion()}`,
       '-o', target
     ];
+    if (range) {
+      args.push('-r', `${range.start}-${range.end}`);
+      args.push('--max-filesize', String(range.end - range.start + 2048));
+    }
     if (process.platform === 'win32') args.push('--ssl-no-revoke');
     args.push(url);
     const child = spawn(process.platform === 'win32' ? 'curl.exe' : 'curl', args, { windowsHide: true });
-    if (token) token.child = child;
+    registerChild(token, child);
     let err = '';
     child.stderr?.on('data', d => { err = (err + d.toString()).slice(-400); });
-    child.on('error', e => resolve({ ok: false, error: e.message }));
+    child.on('error', e => { unregisterChild(token, child); resolve({ ok: false, error: e.message }); });
     child.on('close', code => {
-      if (token && token.child === child) token.child = null;
+      unregisterChild(token, child);
       resolve({ ok: code === 0, code, error: err.trim() });
     });
   });
+}
+
+/* 每个线路并发下载 1MB，按实测速度排序；失败或太慢的线路直接淘汰。 */
+function probeUpdateCandidate(candidate, token, slot) {
+  return new Promise(resolve => {
+    const probeFile = path.join(updateDownloadDir(), `probe-${process.pid}-${slot}.bin`);
+    const args = [
+      '-L', '--fail', '--silent', '--show-error',
+      '--connect-timeout', '5', '--max-time', '5',
+      '--max-filesize', '2097152',
+      '-r', '0-1048575',
+      '-o', probeFile,
+      '-w', '%{http_code} %{size_download} %{time_total}',
+      '-A', `LiuliMusic/${app.getVersion()}`,
+      candidate.url
+    ];
+    if (process.platform === 'win32') args.push('--ssl-no-revoke');
+    const child = spawn(process.platform === 'win32' ? 'curl.exe' : 'curl', args, { windowsHide: true });
+    registerChild(token, child);
+    let out = '';
+    child.stdout?.on('data', d => { out += d.toString(); });
+    child.on('error', () => { unregisterChild(token, child); resolve({ ...candidate, speed: 0, ok: false }); });
+    child.on('close', () => {
+      unregisterChild(token, child);
+      let speed = 0, ok = false;
+      const parts = out.trim().split(/\s+/).map(Number);
+      const [code, size, time] = parts;
+      if ((code === 206 || code === 200) && size >= 65536 && time > 0) {
+        speed = size / time;
+        ok = true;
+      }
+      try { fs.unlinkSync(probeFile); } catch (e) {}
+      resolve({ ...candidate, speed, ok });
+    });
+  });
+}
+
+async function probeUpdateCandidates(candidates, token) {
+  fs.mkdirSync(updateDownloadDir(), { recursive: true });
+  const direct = await probeUpdateCandidate(candidates[0], token, 0);
+  if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+  let rest = [];
+  // 直连已经够快时不再等慢镜像测速，避免每次更新先卡十几秒。
+  if (!(direct.ok && direct.speed >= 512 * 1024)) {
+    rest = await Promise.all(candidates.slice(1).map((c, i) => probeUpdateCandidate(c, token, i + 1)));
+    if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+  }
+  return [direct, ...rest].sort((a, b) => b.speed - a.speed);
+}
+
+function removeDirSafe(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+}
+
+/* 多连接分片下载：每条线路各自持有一个 Range 连接，最后按顺序拼接。 */
+async function downloadUpdateParallel(candidates, partial, total, token, sendProgress) {
+  const fastest = candidates[0]?.speed || 0;
+  let usable = candidates
+    .filter(c => c.ok && c.speed >= Math.max(32 * 1024, fastest * 0.25))
+    .slice(0, 3);
+  if (!usable.length && candidates[0]?.ok) usable = [candidates[0]];
+  if (!usable.length) return false;
+  const workers = total >= 32 * 1024 * 1024 ? 6 : total >= 8 * 1024 * 1024 ? 4 : 2;
+  const chunkSize = Math.ceil(total / workers);
+  const dir = partial + '.parts';
+  removeDirSafe(dir);
+  fs.mkdirSync(dir, { recursive: true });
+  const jobs = [];
+  for (let i = 0; i < workers; i++) {
+    const start = i * chunkSize;
+    const end = Math.min(total - 1, start + chunkSize - 1);
+    if (start > end) break;
+    jobs.push({ i, start, end, file: path.join(dir, `part-${i}`), size: 0, expected: end - start + 1 });
+  }
+  const receivedBytes = () => jobs.reduce((sum, j) => {
+    try { return sum + (fs.existsSync(j.file) ? fs.statSync(j.file).size : 0); } catch (e) { return sum; }
+  }, 0);
+  const startedAt = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    const bytes = receivedBytes();
+    const secs = Math.max(0.2, (now - startedAt) / 1000);
+    sendProgress({ phase: 'download', received: bytes, total, speed: bytes >= total ? 0 : Math.round(bytes / secs) });
+  }, 250);
+  try {
+    const runJob = async job => {
+      let lastError = '连接更新服务器失败';
+      for (let attempt = 0; attempt < usable.length * 2; attempt++) {
+        if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+        const cand = usable[(job.i + attempt) % usable.length];
+        try { fs.unlinkSync(job.file); } catch (e) {}
+        const r = await downloadWithCurl(cand.url, job.file, 1200, token, { start: job.start, end: job.end });
+        if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+        let size = 0;
+        try { size = fs.statSync(job.file).size; } catch (e) {}
+        if (r.ok && size === job.expected) { job.size = size; return; }
+        lastError = r.error || `分片大小异常 ${size}/${job.expected}`;
+      }
+      throw new Error(lastError);
+    };
+    await Promise.all(jobs.map(runJob));
+    clearInterval(timer);
+    const finalBytes = receivedBytes();
+    sendProgress({ phase: 'download', received: finalBytes, total, speed: 0 });
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(partial);
+      let index = 0;
+      const next = () => {
+        if (index >= jobs.length) { out.end(); return; }
+        const rs = fs.createReadStream(jobs[index].file);
+        rs.on('error', reject);
+        rs.on('end', () => { index += 1; next(); });
+        rs.pipe(out, { end: false });
+      };
+      out.on('error', reject);
+      out.on('finish', resolve);
+      next();
+    });
+    removeDirSafe(dir);
+    return true;
+  } catch (e) {
+    clearInterval(timer);
+    removeDirSafe(dir);
+    throw e;
+  }
 }
 
 let activeUpdateDownload = null;
@@ -1246,7 +1398,7 @@ ipcMain.handle('app:download-update', async (event, payload = {}) => {
   const url = String(payload.url || '');
   const rawName = path.basename(String(payload.name || 'liuli-update.bin')).replace(/[^\w.\-]/g, '_');
   if (!safeUpdateUrl(url)) return { ok: false, error: '更新地址不是琉璃音乐的 GitHub Release' };
-  const token = { cancelled: false, child: null };
+  const token = { cancelled: false, child: null, children: new Set() };
   activeUpdateDownload = token;
   try {
     const dir = updateDownloadDir();
@@ -1258,32 +1410,66 @@ ipcMain.handle('app:download-update', async (event, payload = {}) => {
     const sendProgress = data => { try { if (!event.sender.isDestroyed()) event.sender.send('app:update-progress', data); } catch (e) {} };
     let received = 0;
     let lastSent = 0;
+    let lastSize = 0;
+    let lastTime = Date.now();
+    let speed = 0;
     const tick = () => {
+      if (parallelActive) return;
       try {
         const size = fs.statSync(partial).size;
         if (size > 500 * 1024 * 1024) throw new Error('更新包超过 500MB，已拒绝');
+        const now = Date.now();
+        if (now - lastTime >= 500) {
+          speed = Math.max(0, Math.round((size - lastSize) / ((now - lastTime) / 1000)));
+          lastSize = size;
+          lastTime = now;
+        }
         if (size !== received) received = size;
         if (Date.now() - lastSent > 180) {
           lastSent = Date.now();
-          sendProgress({ phase: 'download', received, total });
+          sendProgress({ phase: 'download', received, total, speed });
         }
       } catch (e) {}
     };
     const timer = setInterval(tick, 300);
     let lastError = null;
     let ok = false;
+    let parallelActive = false;
+    let parallelDone = false;
     try {
-      for (const candidate of updateCandidates(url)) {
-        if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
-        try { fs.unlinkSync(partial); } catch (e) {}
-        const r = await downloadWithCurl(candidate.url, partial, candidate.timeout, token);
-        if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
-        if (r.ok) { ok = true; break; }
-        lastError = r.error || `curl ${r.code}`;
+      let candidates = updateCandidates(url);
+      if (total >= 4 * 1024 * 1024) {
+        try {
+          candidates = (await probeUpdateCandidates(candidates, token)).sort((a, b) => b.speed - a.speed);
+        } catch (e) {
+          if (e.cancelled) throw e;
+        }
+      }
+      if (total >= 4 * 1024 * 1024) {
+        parallelActive = true;
+        try {
+          ok = await downloadUpdateParallel(candidates, partial, total, token, sendProgress);
+        } catch (e) {
+          if (e.cancelled) throw e;
+          lastError = e.message;
+        }
+      }
+      parallelDone = ok;
+      parallelActive = false;
+      if (!ok) {
+        for (const candidate of candidates) {
+          if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+          try { fs.unlinkSync(partial); } catch (e) {}
+          received = 0; lastSize = 0; lastTime = Date.now();
+          const r = await downloadWithCurl(candidate.url, partial, candidate.timeout, token);
+          if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
+          if (r.ok) { ok = true; break; }
+          lastError = r.error || `curl ${r.code}`;
+        }
       }
     } finally {
       clearInterval(timer);
-      tick();
+      if (!parallelDone) tick();
     }
     if (!ok) throw new Error(`连接更新服务器失败：${lastError || '网络错误'}`);
     received = fs.statSync(partial).size;
@@ -1306,6 +1492,7 @@ ipcMain.handle('app:cancel-update', async () => {
   const token = activeUpdateDownload;
   if (!token) return { ok: true };
   token.cancelled = true;
+  try { token.children?.forEach(c => { try { c.kill(); } catch (err) {} }); } catch (e) {}
   try { token.child?.kill(); } catch (e) {}
   return { ok: true };
 });

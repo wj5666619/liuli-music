@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.33.0';
+const APP_VERSION = '0.33.1';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -4156,11 +4156,12 @@ async function checkForUpdates(manual = true) {
     downloading = true;
     userCancelled = false;
     install.textContent = '正在下载…';
-    setProgress(0, `正在连接更新服务器…`);
+    setProgress(0, `正在测速并选择最快线路…`);
     window.liuliDesktop.onUpdateProgress(p => {
       if (!p || p.phase !== 'download' || userCancelled) return;
       const pct = p.total ? Math.round((p.received / p.total) * 100) : 0;
-      setProgress(pct, `正在下载 ${pct}% · ${fmtUpdateSize(p.received)}${p.total ? ` / ${fmtUpdateSize(p.total)}` : ''}`);
+      const rate = p.speed > 0 ? ` · ${fmtUpdateSize(p.speed)}/s` : '';
+      setProgress(pct, `正在下载 ${pct}% · ${fmtUpdateSize(p.received)}${p.total ? ` / ${fmtUpdateSize(p.total)}` : ''}${rate}`);
     });
     try {
       const dl = await window.liuliDesktop.downloadUpdate({ url: asset.url, name: asset.name, size: asset.size });
