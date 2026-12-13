@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.31.0';
+const APP_VERSION = '0.31.1';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -10328,7 +10328,7 @@ function backupSettingsSnapshot() {
   return {
     theme: state.theme,
     appearance: { ...(state.appearance || {}) , bgImage: '' },
-    customThemes: (state.customThemes || []).map(t => ({ id: t.id, name: t.name, desc: t.desc, vars: t.vars, image: t.image || '', iframe: t.iframe || '', scheme: t.scheme || '', createdAt: t.createdAt })),
+    customThemes: (state.customThemes || []).map(t => ({ id: t.id, name: t.name, desc: t.desc, version: t.version || '', packageName: t.packageName || '', author: t.author || '', vars: t.vars, image: t.image || '', iframe: t.iframe || '', scheme: t.scheme || '', createdAt: t.createdAt })),
     lowMemory: !!state.lowMemory,
     sort: state.sort,
     mode: state.mode,
@@ -10402,6 +10402,7 @@ function applyBackupSettings(settings) {
   if (Array.isArray(settings.customThemes)) {
     state.customThemes = settings.customThemes.filter(t => t && t.id && (t.vars || t.image || t.iframe)).slice(-12).map(t => ({
       id: String(t.id), name: String(t.name || '导入主题').slice(0, 32), desc: String(t.desc || '导入主题').slice(0, 60),
+      version: String(t.version || '').slice(0, 24), packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
       vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
       image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
       iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
@@ -12218,8 +12219,30 @@ const MF_THEME_VAR_MAP = {
   '--shadow-md': '--shadow'
 };
 
+function compareThemeVersion(a, b) {
+  const norm = v => String(v || '').trim().replace(/^v/i, '').split(/[.\-+_]/).filter(Boolean);
+  const x = norm(a), y = norm(b);
+  if (!x.length || !y.length) return 0;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const xv = x[i], yv = y[i];
+    if (xv === undefined) return -1;
+    if (yv === undefined) return 1;
+    const xn = Number(xv), yn = Number(yv);
+    if (Number.isFinite(xn) && Number.isFinite(yn)) {
+      if (xn !== yn) return xn < yn ? -1 : 1;
+    } else if (String(xv) !== String(yv)) {
+      return String(xv) < String(yv) ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
 function themePack(id) {
   return THEME_PACKS[id] || (state.customThemes || []).find(t => t.id === id) || null;
+}
+
+function findInstalledOnlineTheme(item) {
+  return (state.customThemes || []).find(t => (item.packageName && t.packageName === item.packageName) || t.name === item.name) || null;
 }
 
 function allThemePacks() {
@@ -12415,6 +12438,9 @@ async function parseMfThemeZip(file) {
     id: 'ct-' + uid(),
     name: String(config.name || 'MusicFree 主题').slice(0, 32),
     desc: String(config.description || config.desc || 'MusicFree 主题包').slice(0, 60),
+    version: String(config.version || '').slice(0, 24),
+    packageName: String(config.packageName || '').slice(0, 80),
+    author: String(config.author || '').slice(0, 40),
     vars: mapped,
     image,
     iframe,
@@ -12464,6 +12490,9 @@ function normalizeImportedTheme(raw, fallbackName = '导入主题') {
     id: 'ct-' + uid(),
     name: String(obj?.name || fallbackName).slice(0, 32) || fallbackName,
     desc: String(obj?.desc || obj?.description || '导入主题').slice(0, 60),
+    version: String(obj?.version || '').slice(0, 24),
+    packageName: String(obj?.packageName || '').slice(0, 80),
+    author: String(obj?.author || '').slice(0, 40),
     vars,
     image,
     iframe,
@@ -12618,21 +12647,33 @@ async function loadOnlineThemes(force = false) {
   }
 }
 
+function onlineThemeSummaryText() {
+  if (!onlineThemesLoaded) return 'MusicFreeThemePacks · GPL-3.0，安装时从原仓库下载';
+  const updates = onlineThemes.filter(t => {
+    const installed = findInstalledOnlineTheme(t);
+    return installed && t.version && compareThemeVersion(installed.version, t.version) < 0;
+  }).length;
+  return `MusicFreeThemePacks · 已加载 ${onlineThemes.length} 个${updates ? ` · ${updates} 个可更新` : ''}`;
+}
+
 function onlineThemeCards() {
   if (onlineThemesLoading) return '<div class="online-theme-empty">正在读取在线主题列表…</div>';
   if (onlineThemesError && !onlineThemes.length) return `<div class="online-theme-empty">加载失败：${esc(onlineThemesError)}<button class="mini-link" data-online-load>重试</button></div>`;
   if (!onlineThemes.length) return '<div class="online-theme-empty">点右上角「加载在线主题」，从 MusicFreeThemePacks 读取列表；安装时才会下载主题包。</div>';
   const list = onlineThemes.slice(0, onlineThemeVisible);
   const cards = list.map(item => {
-    const installed = (state.customThemes || []).some(t => t.name === item.name);
+    const installedTheme = findInstalledOnlineTheme(item);
+    const hasUpdate = !!installedTheme && !!item.version && compareThemeVersion(installedTheme.version, item.version) < 0;
+    const installed = !!installedTheme;
     const thumb = item.previewUrl
       ? item.previewUrl.startsWith('#')
         ? `background:${esc(item.previewUrl)}`
         : `background-image:linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.5)),url('${esc(item.previewUrl)}')`
       : 'background:linear-gradient(135deg,var(--accent),var(--accent-2))';
-    return `<button class="pack-card online-card ${installed ? 'installed' : ''}" data-online-install="${esc(item.id)}" title="${installed ? '已安装，点击切换' : '下载并应用'}">
+    const label = hasUpdate ? `可更新 v${esc(item.version)} · 点击更新` : installed ? '已安装 · 点击切换' : '安装';
+    return `<button class="pack-card online-card ${installed ? 'installed' : ''} ${hasUpdate ? 'has-update' : ''}" data-online-install="${esc(item.id)}" title="${hasUpdate ? '有新版本，点击更新' : installed ? '已安装，点击切换' : '下载并应用'}">
       <span class="pack-thumb" style="${thumb}"></span>
-      <span class="pack-copy"><strong>${esc(item.name)}</strong><em>${esc(item.author)}${item.version ? ' · v' + esc(item.version) : ''}</em><span class="pack-imported">${installed ? '已安装 · 点击切换' : '安装'}</span></span>
+      <span class="pack-copy"><strong>${esc(item.name)}</strong><em>${esc(item.author)}${item.version ? ' · v' + esc(item.version) : ''}</em><span class="pack-imported">${label}</span></span>
     </button>`;
   }).join('');
   const more = onlineThemes.length > onlineThemeVisible
@@ -12647,42 +12688,51 @@ function renderOnlineThemeSection() {
   grid.innerHTML = onlineThemeCards();
   const btn = document.querySelector('[data-online-load]');
   if (btn) btn.textContent = onlineThemesLoaded ? '刷新' : '加载在线主题';
+  const summary = document.getElementById('onlineThemeSummary');
+  if (summary) summary.textContent = onlineThemeSummaryText();
 }
 
 async function installOnlineTheme(id) {
   if (onlineInstallBusy) return;
   const item = onlineThemes.find(t => t.id === id);
   if (!item) return;
-  const existing = (state.customThemes || []).find(t => t.name === item.name);
-  if (existing) {
+  const existing = findInstalledOnlineTheme(item);
+  const hasUpdate = !!existing && !!item.version && compareThemeVersion(existing.version, item.version) < 0;
+  if (existing && !hasUpdate) {
     state.appearance.pack = existing.id;
     state.appearance.followCover = false;
     applyAppearance();
     renderAppearanceModal();
+    renderOnlineThemeSection();
     toast(`已切换到「${existing.name}」`);
     return;
   }
   onlineInstallBusy = id;
-  toast(`正在下载「${item.name}」…`);
+  toast(hasUpdate ? `正在更新「${item.name}」v${item.version}…` : `正在下载「${item.name}」…`);
   try {
     const res = await fetch(item.srcUrl, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw new Error('下载失败 HTTP ' + res.status);
     const blob = await res.blob();
     if (blob.size > 8 * 1024 * 1024) throw new Error('主题包超过 8MB');
     const theme = await parseMfThemeZip(new File([blob], `${item.packageName || 'online'}.mftheme`));
-    theme.id = theme.id || 'ct-' + uid();
-    theme.packageName = item.packageName || '';
+    theme.id = existing?.id || theme.id || 'ct-' + uid();
+    theme.packageName = item.packageName || theme.packageName || '';
     theme.onlineId = item.id;
-    theme.author = item.author;
-    const old = (state.customThemes || []).findIndex(t => t.name === theme.name);
-    if (old >= 0) state.customThemes[old] = theme;
+    theme.author = item.author || theme.author || '';
+    theme.version = item.version || theme.version || '';
+    const oldIndex = (state.customThemes || []).findIndex(t => t.id === theme.id || (item.packageName && t.packageName === item.packageName) || t.name === theme.name);
+    const wasActive = state.appearance.pack === theme.id || (oldIndex >= 0 && state.appearance.pack === state.customThemes[oldIndex].id);
+    if (oldIndex >= 0) state.customThemes[oldIndex] = theme;
     else state.customThemes = [...(state.customThemes || []), theme].slice(-12);
     await dbSetSetting('customThemes', state.customThemes);
-    state.appearance.pack = theme.id;
-    state.appearance.followCover = false;
-    applyAppearance();
+    if (wasActive || !existing) {
+      state.appearance.pack = theme.id;
+      state.appearance.followCover = false;
+      applyAppearance();
+    }
     renderAppearanceModal();
-    toast(`已安装并应用「${theme.name}」`);
+    renderOnlineThemeSection();
+    toast(`${hasUpdate ? '已更新' : '已安装'}${wasActive || !existing ? '并应用' : ''}「${theme.name}」${hasUpdate ? ' v' + item.version : ''}`);
   } catch (e) {
     toast('在线主题安装失败：' + (e.message || '网络异常'), true);
   } finally {
@@ -12801,7 +12851,7 @@ function renderAppearanceModal(card = $('modalCard')) {
     <div class="pack-grid">${allThemePacks().map(p => appearancePackCard(p.id)).join('')}</div>
     <div class="online-theme-box">
       <div class="online-theme-head">
-        <div><strong>在线主题广场</strong><span>MusicFreeThemePacks · GPL-3.0，安装时从原仓库下载</span></div>
+        <div><strong>在线主题广场</strong><span id="onlineThemeSummary">${onlineThemeSummaryText()}</span></div>
         <button class="mini-link" data-online-load>${onlineThemesLoaded ? '刷新' : '加载在线主题'}</button>
       </div>
       <div class="online-theme-grid" id="onlineThemeGrid">${onlineThemeCards()}</div>
@@ -13033,7 +13083,9 @@ async function boot() {
     if (Array.isArray(settings.customThemes)) {
       state.customThemes = settings.customThemes.filter(t => t && t.id && (t.vars || t.image || t.iframe)).slice(-12).map(t => ({
         id: String(t.id), name: String(t.name || '导入主题').slice(0, 32),
-        desc: String(t.desc || '导入主题').slice(0, 60), vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
+        desc: String(t.desc || '导入主题').slice(0, 60), version: String(t.version || '').slice(0, 24),
+        packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
+        vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
         image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
         iframe: String(t.iframe || '').slice(0, THEME_IFRAME_LIMIT), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
       }));

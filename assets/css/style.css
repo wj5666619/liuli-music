@@ -1652,6 +1652,8 @@ body.is-playing .play-btn{
 .online-card .pack-copy em{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .online-card.installed{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-soft)}
 .online-card .pack-imported{color:var(--accent)}
+.online-card.has-update{border-color:#e8b86a;box-shadow:0 0 0 1px rgba(232,184,106,.24)}
+.online-card.has-update .pack-imported{color:#e8b86a}
 .online-card .pack-imported:empty{display:none}
 .pack-card.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 14px 34px -16px var(--accent-glow)}
 .pack-thumb{display:block;width:100%;align-self:stretch;height:84px;border-radius:9px;background-size:cover;background-position:center;border:1px solid rgba(255,255,255,.12);position:relative}

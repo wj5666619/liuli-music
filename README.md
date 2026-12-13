@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.31.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.31.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.31.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.31.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.31.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,16 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.31.1 更新：在线主题版本检测
+
+这一版补齐主题商店的更新检测，在线主题不再只能“装一次”。
+
+- **版本检测**：主题包保存 `packageName`、`version`、`author`；在线列表按 `packageName` 优先匹配已安装主题，版本落后时显示“可更新 vX”。
+- **一键更新**：点击更新会重新下载 `.mftheme`，保留原主题 ID 和创建时间；正在使用的主题更新后立即热应用，没在使用的只更新不切主题。
+- **更新提示**：在线主题标题会显示“已加载 N 个 · M 个可更新”，卡片用琥珀色边框区分可更新项。
+- **持久化补全**：启动加载、备份恢复两处都补上主题版本字段，重启后更新状态不丢。
+- **版本与缓存**：`0.31.1`，Service Worker `liuli-shell-v55`；`app.min.js` 369.3KB，没有新增运行时依赖。
 
 ## 0.31.0 更新：在线主题广场
 
