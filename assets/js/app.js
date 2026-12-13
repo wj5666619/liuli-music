@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.32.3';
+const APP_VERSION = '0.32.4';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -12422,7 +12422,7 @@ function themeAssetMime(name) {
     png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml',
     mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
     mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac',
-    css: 'text/css', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf'
+    css: 'text/css', js: 'text/javascript', mjs: 'text/javascript', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf'
   }[ext] || '';
 }
 

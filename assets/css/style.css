@@ -82,8 +82,22 @@ html.has-theme-frame .row{background:linear-gradient(105deg,rgba(5,7,14,.62),rgb
 html.has-theme-frame .row:hover{background:linear-gradient(105deg,rgba(8,10,20,.78),rgba(8,10,20,.62))}
 html.has-theme-frame .row.playing{background:linear-gradient(100deg,var(--accent-soft),rgba(5,7,14,.64));border-color:rgba(255,255,255,.18)}
 html.has-theme-frame .list-head{background:linear-gradient(180deg,rgba(5,7,14,.78),rgba(5,7,14,.36) 72%,transparent)}
+
 html.has-theme-frame .nav-item.active,
 html.has-theme-frame .pl-item.active{background:rgba(8,10,20,.66)}
+/* 亮色动态主题会用浅色画面和深色文字，面板也要跟着转成浅色玻璃，不能继续压黑。 */
+html[data-theme="light"].has-theme-frame .sidebar{background:linear-gradient(180deg,rgba(255,255,255,.84),rgba(255,255,255,.64))}
+html[data-theme="light"].has-theme-frame .search,
+html[data-theme="light"].has-theme-frame .icon-btn,
+html[data-theme="light"].has-theme-frame .pill-btn,
+html[data-theme="light"].has-theme-frame .chip{background:rgba(255,255,255,.76);border-color:rgba(19,22,32,.1)}
+html[data-theme="light"].has-theme-frame .nowbar{background:linear-gradient(135deg,rgba(255,255,255,.94),rgba(255,255,255,.8));border-color:rgba(19,22,32,.1)}
+html[data-theme="light"].has-theme-frame .row{background:linear-gradient(105deg,rgba(255,255,255,.8),rgba(255,255,255,.62));border-color:rgba(19,22,32,.06)}
+html[data-theme="light"].has-theme-frame .row:hover{background:linear-gradient(105deg,rgba(255,255,255,.94),rgba(255,255,255,.78))}
+html[data-theme="light"].has-theme-frame .row.playing{background:linear-gradient(100deg,var(--accent-soft),rgba(255,255,255,.8));border-color:rgba(19,22,32,.16)}
+html[data-theme="light"].has-theme-frame .list-head{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.48) 72%,transparent)}
+html[data-theme="light"].has-theme-frame .nav-item.active,
+html[data-theme="light"].has-theme-frame .pl-item.active{background:rgba(255,255,255,.76)}
 html.has-theme-art .bg-tint{opacity:.55}
 html.has-theme-art .bg-noise{opacity:.22}
 .bg-cover{

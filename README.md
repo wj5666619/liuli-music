@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.32.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.3](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.32.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.4](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,27 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.32.4 更新：动态主题兼容补齐
+
+这一版是把 0.32.3 的资源内联继续做实：把在线 20 个动态主题全部导一遍，补掉脚本和亮色主题两类漏网情况。
+
+- **JS 资源内联**：烟花、爱的告白、雨季等主题的动画在独立 `.js` 文件里，之前只内联图片/视频/CSS，脚本仍然 404；现在 `.js` / `.mjs` 也会一起内联。
+- **亮色动态主题**：爱的告白等浅色主题会切到浅色界面，但侧栏、歌曲行之前仍在压黑，出现深色白字或白底白字；现在按 `data-theme=light` 自动改用浅色玻璃面板。
+- **全量回归**：在线 20 个动态主题逐个导入，全部成功创建沙箱 iframe，`@/` 引用全部清零，视频主题与 Canvas/JS 主题都能运行。
+- **安全边界不变**：iframe 仍只给 `allow-scripts`，没有同源、弹窗和顶层导航权限。
+
+## 验证
+
+- 20 个动态主题全部导入成功；12 个视频主题内联 `data:video/mp4`，3 个独立 JS 主题内联 `data:text/javascript`。
+- “烟花”“爱的告白”前后帧分别有约 6,000 / 15,000 个像素变化，确认脚本动画在跑。
+- “爱的告白”亮色主题下，侧栏与歌曲行切为浅色玻璃底，深色文字可读。
+- “椿”“赛博朋克”等暗色视频主题维持深色玻璃底，未受影响。
+
+## 体积
+
+- `app.min.js` 384.3KB，与 0.32.3 基本一致，只增加 `.js` MIME 映射和亮色面板样式。
+- Service Worker 升级到 `liuli-shell-v60`。
 
 ## 0.32.3 更新：动态壁纸真正跑起来
 
