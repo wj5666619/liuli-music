@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.32.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.32.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.1)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.32.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.32.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -238,6 +238,16 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.32.1 更新：主题预览修复与动态化
+
+这一版修掉“外观主题一片黑、看不清”的问题，并把主题卡改成会呼吸的实时预览。
+
+- **预览图修复**：在线主题预览统一走镜像，失败自动切换备用源；不再出现 raw.githubusercontent 被断开后整张卡发黑的情况。加载期间先用主题色渐变占位。
+- **更大更清楚**：内置主题改为 5 列一行，在线主题 4 列；预览高度加到 108px，名称 14px，描述最多两行，卡片整体更容易扫读。
+- **实时预览**：弹窗顶部新增当前主题的现场预览，显示当前封面、歌名、主题主色和动态频谱。
+- **动态化**：主题图缓慢漂移、频谱持续跳动、动态主题带“动态”角标，悬停有一道扫光；轻量模式或系统“减少动态效果”会自动停用。
+- **小窗口可滚动**：外观弹窗限制在视口内滚动，900px 以下也不会再裁掉底部设置。
 
 ## 0.32.0 更新：选项中心与音质解耦
 

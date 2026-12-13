@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.32.0';
+const APP_VERSION = '0.32.1';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -12635,11 +12635,41 @@ async function fetchOnlineThemeIndex() {
   return Promise.any(jobs);
 }
 
-function onlinePreviewUrl(item, base) {
-  const raw = String(item.preview || '');
-  if (!raw) return '';
-  if (raw.startsWith('#') || /^https?:\/\//i.test(raw)) return raw;
-  return base + raw;
+const THEME_RAW_BASE = 'https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/';
+function onlinePreviewSources(item) {
+  const raw = String(item?.preview || '').trim();
+  if (!raw) return [];
+  if (raw.startsWith('#') || raw.startsWith('data:')) return [raw];
+  if (/^https?:\/\//i.test(raw)) {
+    if (/^https:\/\/raw\.githubusercontent\.com\/maotoumao\/MusicFreeThemePacks\/v1\/prod\//i.test(raw)) {
+      return [`https://gh-proxy.org/${raw}`, `https://hk.gh-proxy.org/${raw}`, raw];
+    }
+    return [raw];
+  }
+  const rel = raw.replace(/^\.?\//, '');
+  const direct = THEME_RAW_BASE + rel;
+  return [`https://gh-proxy.org/${direct}`, `https://hk.gh-proxy.org/${direct}`, direct, `https://cdn.jsdelivr.net/gh/maotoumao/MusicFreeThemePacks@v1/prod/${rel}`];
+}
+function onlinePreviewUrl(item) {
+  return onlinePreviewSources(item)[0] || '';
+}
+function bindThemeShots(root) {
+  if (!root) return;
+  root.querySelectorAll('.pack-shot').forEach(img => {
+    if (img.dataset.bound) return;
+    img.dataset.bound = '1';
+    img.addEventListener('error', () => {
+      const srcs = String(img.dataset.pvSrcs || '').split('|').filter(Boolean);
+      const next = Number(img.dataset.pvI || 0) + 1;
+      if (next < srcs.length) {
+        img.dataset.pvI = String(next);
+        img.src = srcs[next];
+      } else {
+        img.classList.add('is-broken');
+        img.closest('.pack-thumb')?.classList.add('shot-failed');
+      }
+    });
+  });
 }
 
 async function loadOnlineThemes(force = false) {
@@ -12650,15 +12680,19 @@ async function loadOnlineThemes(force = false) {
   renderOnlineThemeSection();
   try {
     const { base, themes } = await fetchOnlineThemeIndex();
-    onlineThemes = themes.map(item => ({
-      ...item,
-      id: String(item.id || item.packageName || ''),
-      name: String(item.name || item.packageName || '未命名主题'),
-      author: String(item.author || 'MusicFree 主题作者'),
-      desc: String(item.description || item.name || ''),
-      srcUrl: /^https?:\/\//i.test(String(item.themeUrl || '')) ? String(item.themeUrl) : base + String(item.themeUrl || ''),
-      previewUrl: onlinePreviewUrl(item, base)
-    })).filter(item => item.id && item.srcUrl);
+    onlineThemes = themes.map(item => {
+      const previewSources = onlinePreviewSources(item);
+      return {
+        ...item,
+        id: String(item.id || item.packageName || ''),
+        name: String(item.name || item.packageName || '未命名主题'),
+        author: String(item.author || 'MusicFree 主题作者'),
+        desc: String(item.description || item.name || ''),
+        srcUrl: /^https?:\/\//i.test(String(item.themeUrl || '')) ? String(item.themeUrl) : base + String(item.themeUrl || ''),
+        previewUrl: previewSources[0] || '',
+        previewSources
+      };
+    }).filter(item => item.id && item.srcUrl);
     onlineThemesLoaded = true;
   } catch (e) {
     onlineThemesError = e?.message || '网络请求失败';
@@ -12686,14 +12720,29 @@ function onlineThemeCards() {
     const installedTheme = findInstalledOnlineTheme(item);
     const hasUpdate = !!installedTheme && !!item.version && compareThemeVersion(installedTheme.version, item.version) < 0;
     const installed = !!installedTheme;
-    const thumb = item.previewUrl
-      ? item.previewUrl.startsWith('#')
-        ? `background:${esc(item.previewUrl)}`
-        : `background-image:linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.5)),url('${esc(item.previewUrl)}')`
-      : 'background:linear-gradient(135deg,var(--accent),var(--accent-2))';
+    const dynamic = /动态|dynamic/i.test(`${item.name || ''} ${Array.isArray(item.tags) ? item.tags.join(' ') : ''}`);
+    const hue = themeHue(item.name);
+    const pvA = `hsl(${hue} 72% 62%)`;
+    const pvB = `hsl(${(hue + 58) % 360} 74% 56%)`;
+    const gradient = item.previewUrl?.startsWith('#')
+      ? `background:${esc(item.previewUrl)}`
+      : `background:linear-gradient(135deg,${pvA},${pvB})`;
+    const sources = (item.previewSources && item.previewSources.length)
+      ? item.previewSources
+      : (item.previewUrl ? [item.previewUrl] : []);
+    const canImage = sources.length && !sources[0].startsWith('#') && !sources[0].startsWith('data:');
+    const shot = canImage
+      ? `<img class="pack-shot" src="${esc(sources[0])}" data-pv-srcs="${esc(sources.join('|'))}" data-pv-i="0" alt="" loading="lazy" decoding="async">`
+      : '';
     const label = hasUpdate ? `可更新 v${esc(item.version)} · 点击更新` : installed ? '已安装 · 点击切换' : '安装';
-    return `<button class="pack-card online-card ${installed ? 'installed' : ''} ${hasUpdate ? 'has-update' : ''}" data-online-install="${esc(item.id)}" title="${hasUpdate ? '有新版本，点击更新' : installed ? '已安装，点击切换' : '下载并应用'}">
-      <span class="pack-thumb" style="${thumb}"></span>
+    return `<button class="pack-card online-card ${installed ? 'installed' : ''} ${hasUpdate ? 'has-update' : ''} ${dynamic ? 'is-dynamic' : ''}" style="--pv-a:${pvA};--pv-b:${pvB}" data-online-install="${esc(item.id)}" title="${hasUpdate ? '有新版本，点击更新' : installed ? '已安装，点击切换' : '下载并应用'}">
+      <span class="pack-thumb">
+        <span class="pack-art" style="${gradient}"></span>
+        ${shot}
+        <span class="pack-sheen"></span>
+        ${dynamic ? '<span class="pack-live-tag">动态</span>' : ''}
+        ${themeEqMarkup()}
+      </span>
       <span class="pack-copy"><strong>${esc(item.name)}</strong><em>${esc(item.author)}${item.version ? ' · v' + esc(item.version) : ''}</em><span class="pack-imported">${label}</span></span>
     </button>`;
   }).join('');
@@ -12711,6 +12760,7 @@ function renderOnlineThemeSection() {
   if (btn) btn.textContent = onlineThemesLoaded ? '刷新' : '加载在线主题';
   const summary = document.getElementById('onlineThemeSummary');
   if (summary) summary.textContent = onlineThemeSummaryText();
+  bindThemeShots(grid);
 }
 
 async function installOnlineTheme(id) {
@@ -12761,18 +12811,59 @@ async function installOnlineTheme(id) {
   }
 }
 
+function themeAccentPair(pack) {
+  const accent = pack?.vars?.['--accent'] || (Array.isArray(pack?.accent) ? `hsl(${pack.accent[0]} ${pack.accent[1]}% ${pack.accent[2]}%)` : 'var(--accent)');
+  const accent2 = pack?.vars?.['--accent-2'] || (Array.isArray(pack?.accent2) ? `hsl(${pack.accent2[0]} ${pack.accent2[1]}% ${pack.accent2[2]}%)` : 'var(--accent-2)');
+  return { accent, accent2 };
+}
+function themeEqMarkup(extra = '') {
+  return `<span class="pack-eq ${extra}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`;
+}
+function themeHue(name) {
+  let h = 0;
+  for (const ch of String(name || 'liuli')) h = (h * 31 + ch.codePointAt(0)) % 360;
+  return h;
+}
+function appearanceHeroMarkup() {
+  const pack = themePack(state.appearance.pack) || THEME_PACKS.liuli;
+  const pair = themeAccentPair(pack);
+  const rootAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || pair.accent;
+  const rootAccent2 = getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim() || pair.accent2;
+  const art = pack.image
+    ? `background-image:linear-gradient(180deg,rgba(0,0,0,.08),rgba(0,0,0,.58)),url('${esc(pack.image)}')`
+    : `background:linear-gradient(135deg,${rootAccent} 0%,${rootAccent2} 100%)`;
+  const track = currentTrack();
+  const cover = coverURL(track);
+  const coverStyle = cover ? `background-image:url('${esc(cover)}')` : '';
+  const subline = track
+    ? `${esc(track.title)}${track.artist ? ' · ' + esc(track.artist) : ''}`
+    : '等待播放 · 主题实时预览';
+  return `<div class="appearance-hero" style="--pv-a:${esc(rootAccent)};--pv-b:${esc(rootAccent2)}">
+    <span class="appearance-hero-art" style="${art}"></span>
+    <span class="appearance-hero-veil"></span>
+    <div class="appearance-hero-top"><span class="appearance-live"><i></i>实时预览</span><span>${pack.vars ? '导入主题' : '内置主题'} · ${state.appearance.followCover ? '跟随封面取色' : '固定主题主色'}</span></div>
+    <div class="appearance-hero-main">
+      <span class="appearance-hero-cover" style="${coverStyle}">${cover ? '' : '♪'}</span>
+      <span class="appearance-hero-copy"><strong>${esc(pack.name)}</strong><em>${subline}</em><span>${esc(pack.desc)}</span></span>
+      ${themeEqMarkup('appearance-hero-eq')}
+    </div>
+  </div>`;
+}
 function appearancePackCard(id) {
   const pack = themePack(id);
   if (!pack) return '';
   const active = state.appearance.pack === id;
-  const accent = pack.vars?.['--accent'] || (Array.isArray(pack.accent) ? `hsl(${pack.accent[0]} ${pack.accent[1]}% ${pack.accent[2]}%)` : '#8a5cff');
-  const accent2 = pack.vars?.['--accent-2'] || (Array.isArray(pack.accent2) ? `hsl(${pack.accent2[0]} ${pack.accent2[1]}% ${pack.accent2[2]}%)` : '#4fd1ff');
-  const style = pack.image
-    ? `background-image:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.55)),url('${pack.image}')`
+  const { accent, accent2 } = themeAccentPair(pack);
+  const art = pack.image
+    ? `background-image:linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.5)),url('${esc(pack.image)}')`
     : `background:linear-gradient(135deg,${accent} 0%,${accent2} 100%)`;
-  return `<button class="pack-card ${active ? 'active' : ''}" data-pack="${id}">
-    <span class="pack-thumb" style="${style}"></span>
-    <span class="pack-copy"><strong>${esc(pack.name)}</strong><em>${esc(pack.desc)}</em>${pack.vars ? '<span class="pack-imported">导入</span>' : ''}</span>
+  return `<button class="pack-card themed ${active ? 'active' : ''}" style="--pv-a:${esc(accent)};--pv-b:${esc(accent2)}" data-pack="${id}" title="${esc(pack.name)} · ${esc(pack.desc)}">
+    <span class="pack-thumb">
+      <span class="pack-art" style="${art}"></span>
+      <span class="pack-sheen"></span>
+      ${themeEqMarkup()}
+    </span>
+    <span class="pack-copy"><strong>${esc(pack.name)}</strong><em>${esc(pack.desc)}</em>${pack.vars ? '<span class="pack-imported">导入主题</span>' : ''}</span>
     <span class="pack-tick">${active ? icon('check') : ''}</span>
   </button>`;
 }
@@ -13028,9 +13119,10 @@ function renderAppearanceModal(card = $('modalCard')) {
   card.className = 'modal-card appearance-card';
   card.innerHTML = `
     <div class="appearance-head">
-      <div><h3>外观主题</h3><p>主题包会固定主色与氛围背景；想跟着封面变色，随时打开「跟随封面取色」。</p></div>
+      <div><h3>外观主题</h3><p>先看实时预览，再选主题；主题包会固定主色与氛围背景，动态频谱会跟着主题呼吸。</p></div>
       <span class="appearance-preview" style="--pv-a:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())};--pv-b:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim())}"></span>
     </div>
+    ${appearanceHeroMarkup()}
     <div class="pack-grid">${allThemePacks().map(p => appearancePackCard(p.id)).join('')}</div>
     <div class="online-theme-box">
       <div class="online-theme-head">
@@ -13178,6 +13270,7 @@ function renderAppearanceModal(card = $('modalCard')) {
     toast('已恢复默认外观');
   };
   $('modal').onclick = e => { if (e.target === $('modal')) { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; } };
+  bindThemeShots(card);
 }
 
 /* ---------------- 循环 ---------------- */
