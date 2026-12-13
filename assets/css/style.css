@@ -403,6 +403,15 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;heigh
   -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
 }
 .lyr-line.active .karaoke{-webkit-text-fill-color:transparent}
+/* 伴唱 / 和声：和主行同一时间戳，缩进到第二行，弱于主歌词但可读。 */
+.lyr-harmony{
+  display:block;margin-top:2px;padding-left:1.1em;font-size:.72em;line-height:1.5;font-weight:400;
+  color:rgba(242,244,250,.4);letter-spacing:.01em;
+  border-left:2px solid rgba(242,244,250,.16);
+}
+[data-theme="light"] .lyr-harmony{color:rgba(19,22,32,.4);border-left-color:rgba(19,22,32,.14)}
+.lyr-line.active .lyr-harmony{color:rgba(242,244,250,.64);border-left-color:rgba(var(--accent-rgb),.45)}
+[data-theme="light"] .lyr-line.active .lyr-harmony{color:rgba(19,22,32,.56);border-left-color:rgba(var(--accent-rgb),.35)}
 .lyr-tr{
   display:block;margin-top:2px;font-size:.72em;line-height:1.5;font-weight:400;
   color:rgba(242,244,250,.46);letter-spacing:0;

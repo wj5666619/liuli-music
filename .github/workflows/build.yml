@@ -87,7 +87,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: 琉璃音乐 ${{ github.ref_name }}
-          body_path: docs/release-0.26.0.md
+          body_path: docs/release-0.27.0.md
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage

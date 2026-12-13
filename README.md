@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.26.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.26.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.26.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.26.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.27.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.27.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.27.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.27.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -77,6 +77,7 @@
 | MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
 | 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC / QRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
+| 伴唱 / 和声对齐 | MusicFree / 自建 | 支持本地 LRC 的 `//`、`【和声】`、`[和声]`、`（和声）`、`和声：`、`伴唱：`、`合唱：` 等显式标记；同时间戳和声吸附到主行，主歌词页显示为下一层，桌面 / 游戏歌词以 `和声·...` 追加到副行 |
 | 网易云账号 | YesPlayMusic / MusicFree | 支持扫码登录与 Cookie 登录，读取账号资料与「我的歌单」；Cookie 只写本机 IndexedDB，不内置版权音源，歌单交给平台插件解析 |
 | QQ / 酷狗账号面板 | MusicFree | 账号中心可在网易云 / QQ / 酷狗间切换；QQ、酷狗用 Cookie 登录，尝试读取昵称、ID 与「我的歌单」，接口风控时给出明确提示；同平台 MusicFree 插件会自动读取本机 Cookie |
 | 评论与 MV 入口 | MusicFree | 在线曲目详情页可拉取插件提供的评论，显示头像、IP 属地、点赞与时间；有作品页的曲目可一键打开 MV / 原视频 |
@@ -237,6 +238,16 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.27.0 更新：伴唱 / 和声对齐
+
+这一版把歌词里的第二声部真正接到主行，不再被误当成翻译。
+
+- **显式标记**：支持 `主歌词 // 和声`、`【和声】`、`[和声]`、`（和声）`、`(和声)`、`和声：`、`伴唱：`、`合唱：`，以及 `伴` / `合` 的方括号、圆括号写法。
+- **同时间戳吸附**：主行和和声行时间相同（差值 ≤ 0.12s）时，和声挂到主行，不再单独占一行；无标记的同时间戳第二行仍按原来的译文逻辑处理。
+- **主歌词页**：和声显示在主行下方，带左侧细线、字号更小、透明度更低；逐字主歌词仍然逐字高亮。
+- **桌面 / 游戏歌词**：和声以 `和声·...` 追加到副行，和译文 / 罗马音共用同一行位置。
+- **普通括号不动**：只有行首明确的和声标记才会剥离，`普通（括号）` 这类歌词保持原样。
 
 ## 0.26.0 更新：本地歌词编码识别与小时时间轴
 
@@ -849,7 +860,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 
 - `m4a` / `aac` 的内嵌标签未解析，用文件名兜底（`歌手 - 歌名` 会自动拆分）。
 - 不支持 WMA；FLAC 与 MP3 的播放能力取决于浏览器。
-- 本地歌词已支持标准 LRC、KRC 和 QRC 逐字，并自动识别 UTF-8 / UTF-16 / GB18030 编码；`[hh:mm:ss.xx]` 小时级时间轴也能解析。插件返回的 `lines` / `getWordByWordLyric` 会转成增强 LRC，伴唱 / 和声标记暂未显示。
+- 本地歌词已支持标准 LRC、KRC 和 QRC 逐字，并自动识别 UTF-8 / UTF-16 / GB18030 编码；`[hh:mm:ss.xx]` 小时级时间轴也能解析。LRC 的 `//` / `【和声】` 等显式标记会吸附到同时间戳主行并显示为第二声部；插件返回的 `lines` / `getWordByWordLyric` 仍会转成增强 LRC，插件自带和声字段暂未透传。
 - 批量导入以 3 路并发解析（读标签 + 解码时长 + 取色），约每首 0.2~0.6 秒；几千首仍需要等待。批量标签弹窗一次最多列出全部曲目，超大曲库建议先用筛选缩小范围。
 - 远程音源不参与均衡器与频谱；封面、歌词取不到时显示占位。
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
@@ -894,8 +905,9 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.24.0：Plex 账号授权、本地 KRC 逐字歌词
 - [x] 0.25.0：本地 QRC 逐字歌词
 - [x] 0.26.0：本地歌词编码识别与小时时间轴
+- [x] 0.27.0：伴唱 / 和声对齐
 - [x] 音译歌词显示（罗马音）
-- [ ] 伴唱 / 和声对齐
+- [x] 伴唱 / 和声对齐（显式标记）
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口
 - [x] KRC / QRC 本地逐字歌词解码

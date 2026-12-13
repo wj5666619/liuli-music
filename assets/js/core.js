@@ -428,6 +428,18 @@ function lrcTime(m, offset = 0) {
   return Math.max(0, hours * 3600 + Number(m[2]) * 60 + Number(m[3]) + frac - offset);
 }
 
+/** 伴唱 / 和声标记：支持行首标签、行内 // 分隔；只剥明确标记，普通括号不动。 */
+function splitHarmony(text) {
+  const raw = String(text || '').trim();
+  const marker = /^(?:【(?:和声|伴唱|合唱|合)】|\[(?:和声|伴唱|合唱|合)\]|（(?:和声|伴唱|合唱|合)）|\((?:和声|伴唱|合唱|合)\)|(?:和声|伴唱|合唱)\s*[:：])\s*/.exec(raw);
+  if (marker) return { main: '', harmony: raw.slice(marker[0].length).trim() };
+  const sep = /\s+\/\/\s+/.exec(raw);
+  if (sep && sep.index > 0 && raw.slice(sep.index + sep[0].length).trim()) {
+    return { main: raw.slice(0, sep.index).trim(), harmony: raw.slice(sep.index + sep[0].length).trim() };
+  }
+  return { main: raw, harmony: '' };
+}
+
 /** 解析增强 LRC：同一行里的 <mm:ss.xx> 是逐字时间轴；普通 LRC 仍然按行滚动。 */
 export function parseLRC(text) {
   const out = [];
@@ -442,23 +454,27 @@ export function parseLRC(text) {
     if (!tags.length) continue;
     const content = raw.replace(lineRe, '').trim();
     if (!content) continue;
+    const split = splitHarmony(content);
+    const mainText = split.main;
+    const harmonyText = split.harmony;
     const words = [];
-    const marks = [...content.matchAll(wordRe)];
+    const marks = [...mainText.matchAll(wordRe)];
     if (marks.length) {
-      const prefix = content.slice(0, marks[0].index).trim();
+      const prefix = mainText.slice(0, marks[0].index).trim();
       if (prefix) words.push({ t: lrcTime(tags[0], offset), text: prefix });
       marks.forEach((m, i) => {
         const start = m.index + m[0].length;
-        const end = i + 1 < marks.length ? marks[i + 1].index : content.length;
-        const word = content.slice(start, end);
+        const end = i + 1 < marks.length ? marks[i + 1].index : mainText.length;
+        const word = mainText.slice(start, end);
         if (word) words.push({ t: lrcTime(m, offset), text: word });
       });
     }
     for (const m of tags) {
       const item = {
         t: lrcTime(m, offset),
-        text: content.replace(wordRe, '').replace(/\s+/g, ' ').trim()
+        text: mainText.replace(wordRe, '').replace(/\s+/g, ' ').trim()
       };
+      if (harmonyText) item.harmony = harmonyText;
       if (words.length) item.words = words.map(w => ({ ...w }));
       out.push(item);
     }

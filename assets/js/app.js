@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.26.0';
+const APP_VERSION = '0.27.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -3549,10 +3549,16 @@ function buildLyricRows(t) {
   const rows = [];
   for (const row of parsed) {
     const prev = rows[rows.length - 1];
-    if (prev && Math.abs(prev.t - row.t) < 0.12 && row.text && row.text !== prev.text) {
-      if (!prev.tr) prev.tr = row.text;
-      else if (row.text !== prev.tr) rows.push(row);
-    } else {
+    if (prev && Math.abs(prev.t - row.t) < 0.12) {
+      if (row.harmony) {
+        if (!prev.harmony) prev.harmony = row.harmony;
+        if (!row.text) continue;
+      }
+      if (row.text && row.text !== prev.text) {
+        if (!prev.tr) prev.tr = row.text;
+        else if (row.text !== prev.tr) rows.push(row);
+      }
+    } else if (row.text || row.harmony) {
       rows.push(row);
     }
   }
@@ -6718,13 +6724,14 @@ function renderLyrics() {
     return;
   }
   box.innerHTML = state.lyrics.map((l, i) => {
+    const harmony = l.harmony ? `<span class="lyr-harmony">${esc(l.harmony)}</span>` : '';
     const tr = lyricTransOn && l.tr ? `<span class="lyr-tr">${esc(l.tr)}</span>` : '';
     const roma = lyricRomaOn && l.roma ? `<span class="lyr-roma">${esc(l.roma)}</span>` : '';
     if (l.words?.length) {
       const inner = l.words.map(w => `<span class="word" data-wt="${Number(w.t).toFixed(3)}">${esc(w.text)}</span>`).join('');
-      return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke words">${inner}</span>${roma}${tr}</div>`;
+      return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke words">${inner}</span>${harmony}${roma}${tr}</div>`;
     }
-    return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span>${roma}${tr}</div>`;
+    return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span>${harmony}${roma}${tr}</div>`;
   }).join('');
   state.lyricEls = [...box.querySelectorAll('.lyr-line')];
   state.lyricIndex = -1;

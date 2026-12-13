@@ -172,7 +172,8 @@ function paintScene(p, t, lyrics, idx) {
     $('sceneCur').style.setProperty('--p', '0%');
     const tr = p.trans && shown && shown.tr ? shown.tr : '';
     const roma = p.roma && shown && shown.roma ? shown.roma : '';
-    const extra = [tr, roma].filter(Boolean).join(' · ');
+    const harmony = shown && shown.harmony ? `和声·${shown.harmony}` : '';
+    const extra = [tr, roma, harmony].filter(Boolean).join(' · ');
     $('sceneTr').textContent = extra;
     $('sceneTr').style.display = extra ? 'block' : 'none';
     $('sceneNext').textContent = next ? next.text : '';
@@ -236,7 +237,8 @@ function tick() {
       fillLine($('lineCur'), shown || { text: '♪ ' + (p.title || '') });
       const tr = p.trans && shown && shown.tr ? shown.tr : '';
       const roma = p.roma && shown && shown.roma ? shown.roma : '';
-      const extra = [tr, roma].filter(Boolean).join(' · ');
+      const harmony = shown && shown.harmony ? `和声·${shown.harmony}` : '';
+      const extra = [tr, roma, harmony].filter(Boolean).join(' · ');
       $('lineTr').textContent = extra;
       $('lineTr').style.display = extra ? 'block' : 'none';
       $('lineNext').textContent = next ? next.text : '';
