@@ -4,7 +4,7 @@
  * 不触碰 DOM，方便后续被 Electron / 插件层复用
  * ============================================================ */
 
-export const AUDIO_EXT = ['mp3', 'flac', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'wav', 'webm'];
+export const AUDIO_EXT = ['mp3', 'flac', 'm4a', 'm4b', 'aac', 'ogg', 'oga', 'opus', 'wav', 'webm'];
 export const LRC_EXT = ['lrc'];
 
 const TD = TextDecoder;
@@ -246,12 +246,138 @@ function parseFlac(u8) {
   return out;
 }
 
+/* ---------------- MP4 / M4A / M4B 标签 ----------------
+ * MP4 的 moov 可能在文件尾部，不能只读前 4MB。这里按顶层 atom 跳读，
+ * 找到 moov 再解析 udta/meta/ilst；覆盖标题、艺人、专辑、年份、音轨号和封面。
+ */
+function mp4u16(u8, p) { return (u8[p] << 8) | u8[p + 1]; }
+function mp4u32(u8, p) { return ((u8[p] << 24) | (u8[p + 1] << 16) | (u8[p + 2] << 8) | u8[p + 3]) >>> 0; }
+function mp4type(u8, p) { return String.fromCharCode(u8[p], u8[p + 1], u8[p + 2], u8[p + 3]); }
+
+function mp4Children(u8, start, end) {
+  const out = [];
+  let p = start;
+  while (p + 8 <= end) {
+    let size = mp4u32(u8, p);
+    const type = mp4type(u8, p + 4);
+    let head = 8;
+    if (size === 1) {
+      if (p + 16 > end) break;
+      const hi = mp4u32(u8, p + 8);
+      const lo = mp4u32(u8, p + 12);
+      size = hi * 4294967296 + lo;
+      head = 16;
+    } else if (size === 0) {
+      size = end - p;
+    }
+    if (size < head || p + size > end) break;
+    out.push({ type, start: p, dataStart: p + head, end: p + size });
+    p += size;
+  }
+  return out;
+}
+
+function mp4Find(u8, start, end, target, depth = 0) {
+  if (depth > 7) return null;
+  for (const box of mp4Children(u8, start, end)) {
+    if (box.type === target) return box;
+    // meta 在完整 box 头之后还有 4 字节 version/flags，不能直接当普通容器读。
+    const childStart = box.dataStart + (box.type === 'meta' ? 4 : 0);
+    if (['moov', 'udta', 'meta', 'trak', 'mdia'].includes(box.type)) {
+      const hit = mp4Find(u8, childStart, box.end, target, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function mp4Text(payload, flag) {
+  if (!payload.length) return '';
+  try {
+    const encoding = (flag & 0xffffff) === 2 ? 'utf-16be' : 'utf-8';
+    const raw = new TextDecoder(encoding).decode(payload);
+    return raw.replace(/\u0000+$/g, '').replace(/^\uFEFF/, '').trim();
+  } catch (e) { return ''; }
+}
+
+function parseMp4Moov(u8) {
+  const out = {};
+  const ilst = mp4Find(u8, 0, u8.length, 'ilst');
+  if (!ilst) return out;
+  for (const item of mp4Children(u8, ilst.dataStart, ilst.end)) {
+    const data = mp4Children(u8, item.dataStart, item.end).find(d => d.type === 'data');
+    if (!data) continue;
+    const flag = mp4u32(u8, data.dataStart);
+    const payload = u8.subarray(data.dataStart + 8, data.end);
+    switch (item.type) {
+      case '\u00a9nam': out.title = mp4Text(payload, flag); break;
+      case '\u00a9ART': out.artist = mp4Text(payload, flag); break;
+      case 'aART': out.albumArtist = mp4Text(payload, flag); break;
+      case '\u00a9alb': out.album = mp4Text(payload, flag); break;
+      case '\u00a9day': {
+        const year = mp4Text(payload, flag).match(/\d{4}/);
+        if (year) out.year = Number(year[0]);
+        break;
+      }
+      case '\u00a9gen': out.genre = mp4Text(payload, flag); break;
+      case '\u00a9wrt': out.composer = mp4Text(payload, flag); break;
+      case 'trkn':
+        if (payload.length >= 4) out.track = mp4u16(payload, 2);
+        break;
+      case 'disk':
+        if (payload.length >= 4) out.disc = mp4u16(payload, 2);
+        break;
+      case 'covr': {
+        if (!payload.length) break;
+        const kind = flag & 0xffffff;
+        const mime = kind === 14 ? 'image/png' : kind === 13 ? 'image/jpeg'
+          : payload[0] === 0x89 && payload[1] === 0x50 ? 'image/png' : 'image/jpeg';
+        out.cover = new Blob([payload], { type: mime });
+        break;
+      }
+      default: break;
+    }
+  }
+  return out;
+}
+
+async function readMp4Tags(file) {
+  try {
+    const size = file.size;
+    let p = 0;
+    while (p + 8 <= size) {
+      const head = new Uint8Array(await file.slice(p, Math.min(size, p + 16)).arrayBuffer());
+      if (head.length < 8) break;
+      let boxSize = mp4u32(head, 0);
+      const type = mp4type(head, 4);
+      let header = 8;
+      if (boxSize === 1) {
+        if (head.length < 16) break;
+        boxSize = mp4u32(head, 8) * 4294967296 + mp4u32(head, 12);
+        header = 16;
+      } else if (boxSize === 0) {
+        boxSize = size - p;
+      }
+      if (boxSize < header) break;
+      if (type === 'moov') {
+        // 正常 m4b 的 moov 只有几 MB；封顶 32MB 防止异常文件把内存吃满。
+        const buf = new Uint8Array(await file.slice(p, Math.min(size, p + Math.min(boxSize, 32 * 1024 * 1024))).arrayBuffer());
+        return parseMp4Moov(buf);
+      }
+      p += boxSize;
+    }
+  } catch (e) { /* 标签损坏不该影响播放 */ }
+  return {};
+}
+
 /** 读取音频文件内嵌标签；容错返回空对象 */
 export async function readTags(file) {
   try {
     const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
     const isID3 = head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33;
     const isFlac = head[0] === 0x66 && head[1] === 0x4c && head[2] === 0x61 && head[3] === 0x43;
+    const isMp4 = head.length >= 8 && ['ftyp', 'moov', 'free', 'mdat'].includes(String.fromCharCode(head[4], head[5], head[6], head[7]));
+    if (isMp4) return readMp4Tags(file);
     if (!isID3 && !isFlac) return {};
     const buf = new Uint8Array(await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer());
     return isID3 ? parseID3(buf) : parseFlac(buf);

@@ -31,9 +31,22 @@ function loadScriptOnce(src) {
   return p;
 }
 
+/* 只有插件真的 require 这两个库时才加载，避免给首屏加 70KB 解析。 */
+async function ensurePluginDeps(code) {
+  const src = String(code || '');
+  const loads = [];
+  if (/require\(\s*['"]big-integer['"]\s*\)/.test(src) && !window.bigInt) {
+    loads.push(loadScriptOnce('assets/vendor/big-integer.min.js'));
+  }
+  if (/require\(\s*['"]qs['"]\s*\)/.test(src) && !window.Qs) {
+    loads.push(loadScriptOnce('assets/vendor/qs.min.js'));
+  }
+  if (loads.length) await Promise.all(loads);
+}
+
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.20.1';
+const APP_VERSION = '0.21.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -1895,6 +1908,51 @@ function modeLabel() {
   return state.mode === 'one' ? '单曲' : state.mode === 'shuffle' ? '随机' : '循环';
 }
 
+const MF_QUALITY_ORDER = ['auto', 'lossless', 'high', 'medium', 'low'];
+const MF_QUALITY_TEXT = { auto: '自动', lossless: '无损', high: '高', medium: '中', low: '低' };
+function mfQualityText(q) {
+  return `音质·${MF_QUALITY_TEXT[q] || '自动'}`;
+}
+
+async function cycleTrackQuality() {
+  const t = currentTrack();
+  if (!t?.mfItem) { toast('当前曲目没有可选音质的在线音源', true); return; }
+  const before = t.mfQuality || 'auto';
+  const next = MF_QUALITY_ORDER[(MF_QUALITY_ORDER.indexOf(before) + 1) % MF_QUALITY_ORDER.length];
+  t.mfQuality = next;
+  const src = sourceForTrack(t);
+  const wasPlaying = state.playing;
+  const pos = Number(player().currentTime) || 0;
+  try {
+    if (src && typeof src.resolve === 'function') {
+      const r = await withTimeout(Promise.resolve().then(() => src.resolve(t)), MF_RESOLVE_TIMEOUT, '切换音质超时');
+      if (!r?.url) throw new Error('音源没有返回这个音质的播放地址');
+      t.url = r.url;
+      t.quality = r.quality || '';
+      t.format = r.format || t.format || '';
+      if (r.lrc) t.lrc = r.lrc;
+      if (r.transLrc) t.transLrc = r.transLrc;
+      t.needsResolve = false;
+      await loadTrack(t, wasPlaying, true);
+    } else {
+      t.needsResolve = true;
+      delete t.url;
+      await loadTrack(t, wasPlaying, true);
+    }
+    if (pos > 0.5) {
+      const seek = () => { try { player().currentTime = pos; } catch (e) { /* ignore */ } };
+      if (player().readyState >= 1) seek();
+      else player().addEventListener('loadedmetadata', seek, { once: true });
+    }
+    renderNow();
+    toast(`这首切到${MF_QUALITY_TEXT[next] === '自动' ? '跟随设置' : '「' + MF_QUALITY_TEXT[next] + '」'}音质`);
+  } catch (e) {
+    t.mfQuality = before;
+    renderNow();
+    toast('切换音质失败：' + (e.message || '音源不支持这个音质'), true, 4200);
+  }
+}
+
 function renderNow() {
   const t = currentTrack();
   const nbCover = $('nbCover');
@@ -1927,6 +1985,13 @@ function renderNow() {
   $('ovMode').textContent = modeLabel();
   $('nbRate').textContent = `${state.rate}×`;
   $('ovRate').textContent = `${state.rate}×`;
+  if ($('ovQuality')) {
+    $('ovQuality').hidden = !(t && t.mfItem);
+    if (t && t.mfItem) {
+      $('ovQuality').textContent = mfQualityText(t.mfQuality || 'auto');
+      $('ovQuality').classList.toggle('active', !!t.mfQuality && t.mfQuality !== 'auto');
+    }
+  }
   renderLrcOffset();
   renderAB();
   setPlayIcons();
@@ -3294,6 +3359,121 @@ async function fetchOnlineLyrics(t = currentTrack()) {
   }
 }
 
+/* 手动搜词与编辑：LRCLIB 搜索结果先填进编辑器，确认后再落库，避免误点覆盖。 */
+async function lrclibSearch(query) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const res = await withTimeout(fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(12000)
+  }), 14000, '歌词搜索超时');
+  if (!res.ok) throw new Error(`LRCLIB HTTP ${res.status}`);
+  const data = await res.json();
+  return Array.isArray(data) ? data.filter(x => x && (x.syncedLyrics || x.plainLyrics)) : [];
+}
+
+function closeLyricsEditor() {
+  $('modal').hidden = true;
+  $('modal').onclick = null;
+  $('modalCard').classList.remove('lyr-edit-card');
+}
+
+function openLyricsEditor(t = currentTrack()) {
+  if (!t) { toast('先选一首歌', true); return; }
+  if (t.remote) { toast('在线曲目请先下载到本地，再手动编辑歌词', true); return; }
+  const card = $('modalCard');
+  let hits = [];
+  let picked = '';
+  $('modal').hidden = false;
+  card.classList.add('lyr-edit-card');
+  card.innerHTML = `
+    <h3>歌词搜索与编辑</h3>
+    <p>先搜 LRCLIB，选中结果会填进下面的编辑器；确认无误再保存到「${esc(t.title || '当前曲目')}」。保存会覆盖现有歌词和偏移，翻译会一并清空。</p>
+    <div class="lyr-edit-search">
+      <input type="text" id="lySearchInput" value="${esc(`${t.title || ''} ${t.artist || ''}`.trim())}" placeholder="歌名 歌手，或只写歌名">
+      <button class="btn primary" id="lySearchBtn">搜索</button>
+    </div>
+    <div class="lyr-search-list" id="lySearchList"><div class="lyr-edit-empty">输入关键词后点搜索；也可以直接在下方粘贴 LRC。</div></div>
+    <label class="lyr-edit-label" for="lyEditor">歌词文本（支持 [mm:ss.xx] 时间轴）</label>
+    <textarea id="lyEditor" class="lyr-editor" spellcheck="false" placeholder="[00:00.00] 第一句歌词&#10;[00:03.20] 第二句歌词">${esc(t.lrc || '')}</textarea>
+    <div class="lyr-edit-status" id="lyStatus">${t.lrc ? `当前来源：${esc(t.lrcSource || '本地歌词')}` : '当前还没有歌词。'}</div>
+    <div class="modal-actions">
+      <button class="btn" data-clear>清空歌词</button>
+      <button class="btn" data-close>取消</button>
+      <button class="btn primary" data-save>保存到这首</button>
+    </div>`;
+  const list = $('lySearchList');
+  const editor = $('lyEditor');
+  const status = $('lyStatus');
+  const setHits = () => {
+    if (!hits.length) { list.innerHTML = '<div class="lyr-edit-empty">没有找到可用歌词，换个关键词，或直接粘贴 LRC。</div>'; return; }
+    list.innerHTML = hits.slice(0, 12).map((hit, i) => `
+      <div class="lyr-hit">
+        <div class="lyr-hit-main"><b>${esc(hit.trackName || '未命名')}</b>
+          <span>${esc(hit.artistName || '未知歌手')}${hit.albumName ? ' · ' + esc(hit.albumName) : ''}${hit.duration ? ' · ' + fmtTime(Number(hit.duration)) : ''}</span>
+        </div>
+        <span class="lyr-hit-tag">${hit.syncedLyrics ? '带时间轴' : '纯文本'}</span>
+        <button class="mini-link" data-use="${i}">用这首</button>
+      </div>`).join('');
+  };
+  const search = async () => {
+    const q = $('lySearchInput').value.trim();
+    if (!q) { toast('先输入歌名或歌手', true); return; }
+    $('lySearchBtn').disabled = true;
+    status.textContent = '正在搜索 LRCLIB…';
+    try {
+      hits = await lrclibSearch(q);
+      setHits();
+      status.textContent = hits.length ? `找到 ${hits.length} 条，点「用这首」填入编辑器。` : 'LRCLIB 没有返回歌词。';
+    } catch (e) {
+      hits = [];
+      setHits();
+      status.textContent = '搜索失败：' + (e.message || '网络错误');
+    } finally {
+      $('lySearchBtn').disabled = false;
+    }
+  };
+  $('lySearchBtn').onclick = search;
+  $('lySearchInput').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
+  list.onclick = e => {
+    const b = e.target.closest('[data-use]');
+    if (!b) return;
+    const hit = hits[Number(b.dataset.use)];
+    if (!hit) return;
+    const text = hit.syncedLyrics || hit.plainLyrics || '';
+    editor.value = text;
+    picked = `LRCLIB · ${hit.artistName || '手动搜索'}`;
+    status.textContent = `已填入：${hit.trackName || ''}${hit.artistName ? ' · ' + hit.artistName : ''}${hit.syncedLyrics ? '（带时间轴）' : '（纯文本）'}。确认后点保存。`;
+    editor.focus();
+    editor.scrollTop = 0;
+  };
+  card.querySelector('[data-clear]').onclick = () => { editor.value = ''; picked = '手动清空'; status.textContent = '编辑器已清空，保存后这首歌将没有歌词。'; };
+  card.querySelector('[data-close]').onclick = closeLyricsEditor;
+  card.querySelector('[data-save]').onclick = async () => {
+    const text = editor.value.trim();
+    t.lrc = text;
+    t.lrcOffset = 0;
+    t.transLrc = null;
+    t.transSource = '';
+    t.lrcSource = picked || (text ? '手动编辑' : '');
+    try {
+      await dbPut('tracks', t);
+      if (currentTrack()?.id === t.id) {
+        state.lyrics = buildLyricRows(t);
+        renderLyrics();
+        renderAll();
+        pushLyricsState(true);
+      }
+      closeLyricsEditor();
+      toast(text ? '歌词已保存到这首曲目' : '已清空这首曲目的歌词');
+    } catch (e) {
+      toast('歌词保存失败：' + (e.message || '数据库写入失败'), true);
+    }
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) closeLyricsEditor(); };
+  setTimeout(() => $('lySearchInput')?.focus(), 60);
+}
+
 function blobToDataURL(blob) {
   return new Promise(resolve => {
     const fr = new FileReader();
@@ -3786,6 +3966,150 @@ function mfCheerio(html) {
   return $;
 }
 
+/* ---------------- MusicFree webdav 模块适配 ----------------
+ * 官方 WebDAV 插件只用到 createClient / getDirectoryContents / getFileDownloadLink。
+ * 桌面端经主进程发 PROPFIND，避开浏览器 CORS；下载地址把 Basic Auth 登记下来，
+ * 播放时由 mfProxyURL 带上 Authorization，私有 WebDAV 也能放。
+ */
+const webdavPluginAuth = new Map();
+const WEBDAV_AUTH_TYPE = { Password: 'password', NoAuth: 'noauth', Anonymous: 'anonymous' };
+
+function mfWebdavB64(user, pass) {
+  try { return 'Basic ' + btoa(unescape(encodeURIComponent(`${user || ''}:${pass || ''}`))); }
+  catch (e) { return ''; }
+}
+
+function mfWebdavUrl(base, path = '') {
+  const root = String(base || '').replace(/\/+$/, '') + '/';
+  const raw = String(path || '').trim();
+  if (/^https?:\/\//i.test(raw)) return raw;
+  try { return new URL(raw.replace(/^\/+/, ''), root).href; }
+  catch (e) { return root; }
+}
+
+function mfWebdavPath(base, href) {
+  try {
+    const root = new URL(String(base || '').replace(/\/+$/, '') + '/');
+    const url = new URL(String(href || '/'), root);
+    let path = decodeURIComponent(url.pathname || '/');
+    let rootPath = decodeURIComponent(root.pathname || '/').replace(/\/+$/, '');
+    if (rootPath && path.startsWith(rootPath)) path = path.slice(rootPath.length);
+    return path.startsWith('/') ? path : '/' + path;
+  } catch (e) { return String(href || '/'); }
+}
+
+function mfWebdavMime(name) {
+  const ext = extOf(String(name || '').split('?')[0]).toLowerCase();
+  const map = { mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', m4b: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/opus', wav: 'audio/wav', webm: 'audio/webm' };
+  return map[ext] || 'application/octet-stream';
+}
+
+function mfWebdavAuthFor(url) {
+  const raw = String(url || '');
+  if (!raw) return '';
+  const clean = raw.split('#')[0];
+  return webdavPluginAuth.get(clean) || webdavPluginAuth.get(clean.replace(/\/+$/, '')) || '';
+}
+
+async function mfWebdavRequest(method, url, body, headers = {}) {
+  const h = { ...(headers || {}) };
+  if (window.liuliDesktop?.webdavRequest) {
+    const r = await window.liuliDesktop.webdavRequest({ method, url, headers: h, body });
+    if (!r?.ok) throw new Error(r?.error || `WebDAV ${method} 失败`);
+    return r;
+  }
+  const res = await fetch(url, { method, headers: h, body: body == null ? undefined : body });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`WebDAV ${method} 失败：HTTP ${res.status}`);
+  return { ok: true, status: res.status, text, headers: Object.fromEntries(res.headers.entries()) };
+}
+
+function mfWebdavClient(baseURL, options = {}) {
+  const base = String(baseURL || '').trim();
+  if (!base) throw new Error('WebDAV 地址为空');
+  const authType = options.authType || WEBDAV_AUTH_TYPE.Password;
+  const auth = authType !== WEBDAV_AUTH_TYPE.NoAuth && options.username
+    ? mfWebdavB64(options.username, options.password)
+    : '';
+  const authHeaders = auth ? { Authorization: auth } : {};
+  const request = (method, path, body, headers = {}) => mfWebdavRequest(method, mfWebdavUrl(base, path), body, { ...authHeaders, ...headers });
+
+  const parseListing = (xml, path) => {
+    const doc = new DOMParser().parseFromString(String(xml || ''), 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('WebDAV 返回的目录不是有效 XML');
+    const nodes = [...doc.getElementsByTagName('*')];
+    const responses = nodes.filter(n => n.localName === 'response');
+    const target = path === '/' ? '/' : path.replace(/\/+$/, '');
+    return responses.map(res => {
+      const desc = [...res.getElementsByTagName('*')];
+      const hrefEl = desc.find(n => n.localName === 'href');
+      const prop = desc.find(n => n.localName === 'prop') || res;
+      const child = tag => {
+        const list = [...prop.getElementsByTagName('*')];
+        const el = list.find(n => n.localName === tag);
+        return el ? String(el.textContent || '').trim() : '';
+      };
+      const filename = mfWebdavPath(base, hrefEl?.textContent || '');
+      const isDir = [...desc].some(n => n.localName === 'collection');
+      const mime = (child('getcontenttype') || mfWebdavMime(filename)).toLowerCase();
+      return {
+        filename,
+        basename: filename.split('/').filter(Boolean).pop() || '/',
+        type: isDir ? 'directory' : 'file',
+        mime,
+        size: Number(child('getcontentlength')) || 0,
+        lastmod: child('getlastmodified') || '',
+        etag: child('getetag') || ''
+      };
+    }).filter(item => item.filename && !(item.type === 'directory' && (item.filename === target || item.filename.replace(/\/+$/, '') === target)));
+  };
+
+  return {
+    async getDirectoryContents(path = '/') {
+      const res = await request('PROPFIND', path, null, { Depth: '1', 'Content-Type': 'application/xml; charset=utf-8' });
+      return parseListing(res.text, path);
+    },
+    getFileDownloadLink(path) {
+      const url = mfWebdavUrl(base, path);
+      if (auth) {
+        webdavPluginAuth.set(url, auth);
+        webdavPluginAuth.set(url.replace(/\/+$/, ''), auth);
+      }
+      return url;
+    },
+    async getFileContents(path) {
+      const res = await request('GET', path, null, {});
+      return res.text;
+    },
+    async putFileContents(path, data, options = {}) {
+      const body = typeof data === 'string' ? data : String(data ?? '');
+      const res = await request('PUT', path, body, { 'Content-Type': options.contentType || 'application/octet-stream' });
+      return res.ok;
+    },
+    async exists(path) {
+      try {
+        const res = await request('PROPFIND', path, null, { Depth: '0' });
+        return res.status >= 200 && res.status < 300;
+      } catch (e) { return false; }
+    },
+    async createDirectory(path) {
+      const res = await request('MKCOL', path, null, {});
+      return res.ok;
+    },
+    async deleteFile(path) {
+      const res = await request('DELETE', path, null, {});
+      return res.ok;
+    }
+  };
+}
+
+function mfWebdavModule() {
+  return {
+    AuthType: WEBDAV_AUTH_TYPE,
+    createClient: (url, options) => mfWebdavClient(url, options)
+  };
+}
+
 function mfRequire(name) {
   if (name === 'axios') return mfAxiosCreate();
   if (name === 'cheerio') return { load: mfCheerio };
@@ -3801,9 +4125,15 @@ function mfRequire(name) {
     if (!window.he) throw new Error('MusicFree 插件需要 he，但内置转义库没有加载');
     return window.he;
   }
-  if (name === 'webdav') {
-    throw new Error('这个 MusicFree 插件使用 webdav 模块；请改用琉璃内置的 WebDAV 同步');
+  if (name === 'big-integer') {
+    if (!window.bigInt) throw new Error('MusicFree 插件需要 big-integer，但内置大整数库没有加载');
+    return window.bigInt;
   }
+  if (name === 'qs') {
+    if (!window.Qs) throw new Error('MusicFree 插件需要 qs，但内置查询串库没有加载');
+    return window.Qs;
+  }
+  if (name === 'webdav') return mfWebdavModule();
   throw new Error(`MusicFree 插件依赖「${name}」暂未内置`);
 }
 
@@ -4121,7 +4451,8 @@ function musicFreeSource(def, plugin) {
       if (!t?.mfItem) throw new Error('MusicFree 曲目信息已失效');
       if (typeof plugin.getMediaSource !== 'function') throw new Error('这个 MusicFree 插件没有 getMediaSource');
       const qmap = { lossless: 'super', high: 'high', medium: 'standard', low: 'low' };
-      const wanted = qmap[state.downloads.quality] || 'high';
+      const pref = t.mfQuality && t.mfQuality !== 'auto' ? t.mfQuality : state.downloads.quality;
+      const wanted = qmap[pref] || 'high';
       let media = null;
       try { media = await plugin.getMediaSource.call(plugin, t.mfItem, wanted); } catch (e) { media = null; }
       if (!media?.url && wanted !== 'high') media = await plugin.getMediaSource.call(plugin, t.mfItem, 'high');
@@ -4147,7 +4478,10 @@ function musicFreeSource(def, plugin) {
           } catch (e) { /* 换下一个歌词方法，失败不影响播放 */ }
         }
       }
-      const playUrl = mfProxyURL(media.url, media.headers || {}, media.userAgent || '');
+      const mediaHeaders = { ...(media.headers || {}) };
+      const wdAuth = mfWebdavAuthFor(media.url);
+      if (wdAuth && !mediaHeaders.Authorization) mediaHeaders.Authorization = wdAuth;
+      const playUrl = mfProxyURL(media.url, mediaHeaders, media.userAgent || '');
       return {
         url: playUrl,
         lrc,
@@ -4516,6 +4850,7 @@ async function loadPlugins() {
     for (const def of state.plugins) {
       if (def.enabled === false) continue;
       try {
+        await ensurePluginDeps(def.code);
         activatePlugin(def);
       } catch (e) {
         def.error = e.message || '加载失败';
@@ -4530,6 +4865,7 @@ async function loadPlugins() {
 async function installPluginText(code, fallbackName, extra = {}) {
   if (!code || !code.trim()) { lastPluginError = '插件文件是空的'; toast('插件文件是空的', true); return false; }
   lastPluginError = '';
+  await ensurePluginDeps(code);
   const def = {
     id: uid(),
     name: fallbackName || '未命名插件',
@@ -4553,6 +4889,11 @@ async function installPluginText(code, fallbackName, extra = {}) {
         def.meta.version = plugin.version || '';
         def.meta.author = plugin.author || 'MusicFree 插件';
         def.meta.desc = plugin.description || 'MusicFree 单文件插件兼容';
+        def.userVariablesDef = Array.isArray(plugin.userVariables) ? plugin.userVariables.map(v => ({
+          key: String(v?.key || ''),
+          name: String(v?.name || v?.key || ''),
+          type: v?.type === 'password' ? 'password' : 'text'
+        })).filter(v => v.key) : [];
       } catch (mfErr) {
         try {
           list = execPlugin(def);
@@ -5313,6 +5654,47 @@ async function openMFBrowser(sourceId) {
 }
 
 
+function openPluginVars(def) {
+  if (!def) return;
+  const vars = def.userVariablesDef || [];
+  const card = $('modalCard');
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; };
+  $('modal').hidden = false;
+  card.className = 'modal-card plugin-vars-card';
+  card.innerHTML = `
+    <h3>${esc(def.name)} · 配置</h3>
+    <p>这些变量由插件自己声明，会随插件保存在本机。填写后重新加载插件，搜索和取源才会生效。</p>
+    <div class="plugin-vars-form">
+      ${vars.map(v => `<label class="plugin-var"><span>${esc(v.name || v.key)}<em>${esc(v.key)}</em></span>
+        <input type="${v.type === 'password' ? 'password' : 'text'}" data-var-key="${esc(v.key)}" value="${esc(def.userVariables?.[v.key] || '')}" autocomplete="off" spellcheck="false">
+      </label>`).join('')}
+    </div>
+    <div class="modal-actions">
+      <button class="btn" data-close>取消</button>
+      <button class="btn primary" data-save>保存并重载</button>
+    </div>`;
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  card.querySelector('[data-save]').onclick = async () => {
+    const values = { ...(def.userVariables || {}) };
+    card.querySelectorAll('[data-var-key]').forEach(input => { values[input.dataset.varKey] = input.value.trim(); });
+    def.userVariables = values;
+    try {
+      await dbPut('plugins', def);
+      deactivatePlugin(def.id);
+      await ensurePluginDeps(def.code);
+      activatePlugin(def);
+      def.error = null;
+      close();
+      toast('插件配置已保存，音源已重载');
+    } catch (e) {
+      def.error = e.message || '插件重载失败';
+      toast('保存成功，但插件重载失败：' + def.error, true, 4200);
+      close();
+    }
+  };
+}
+
 function openPluginManager() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -5326,6 +5708,7 @@ function openPluginManager() {
         <span>${esc(p.error ? '加载失败：' + p.error : ([p.author, p.desc].filter(Boolean).join(' · ') || `${Math.round((p.code || '').length / 1024)} KB 代码`))}</span>
       </div>
       <button class="plug-toggle ${p.enabled === false ? '' : 'on'}" data-toggle>${p.enabled === false ? '已关闭' : '已开启'}</button>
+      ${p.kind === 'musicfree' && p.userVariablesDef?.length ? `<button class="mini-link" data-vars="${p.id}" title="配置插件用户变量">设置</button>` : ''}
       ${p.kind === 'musicfree' ? `<button class="mini-link" data-mf-open="${p.id}" title="浏览插件的专辑 / 歌手 / 歌单 / 榜单">浏览</button>` : ''}
       <button class="icon-btn" data-remove title="删除插件">${icon('trash')}</button>
     </div>`).join('');
@@ -5396,6 +5779,12 @@ function openPluginManager() {
       close();
       await importPluginLine(line);
       openPluginManager();
+      return;
+    }
+    const varsBtn = e.target.closest('[data-vars]');
+    if (varsBtn) {
+      const def = state.plugins.find(p => p.id === varsBtn.dataset.vars);
+      if (def) { close(); openPluginVars(def); }
       return;
     }
     const mfOpen = e.target.closest('[data-mf-open]');
@@ -7174,7 +7563,7 @@ function mimeOfName(name) {
   if (ext === 'mp3') return 'audio/mpeg';
   if (ext === 'flac') return 'audio/flac';
   if (ext === 'wav') return 'audio/wav';
-  if (ext === 'm4a') return 'audio/mp4';
+  if (ext === 'm4a' || ext === 'm4b') return 'audio/mp4';
   if (ext === 'aac') return 'audio/aac';
   return ext === 'webm' ? 'audio/webm' : 'audio/ogg';
 }
@@ -10374,12 +10763,15 @@ function bindEvents() {
     $('lrcInput').click();
   };
   if ($('btnFetchLyrics')) $('btnFetchLyrics').onclick = () => fetchOnlineLyrics(currentTrack());
+  if ($('btnLyricSearch')) $('btnLyricSearch').onclick = () => openLyricsEditor(currentTrack());
+  if ($('btnLyricEdit')) $('btnLyricEdit').onclick = () => openLyricsEditor(currentTrack());
   if ($('btnLyricTrans')) $('btnLyricTrans').onclick = () => toggleLyricTranslation();
   syncLyricTransButton();
   if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => checkForUpdates(true);
   $('lrcMinus').onclick = () => stepLrcOffset(-0.5);
   $('lrcPlus').onclick = () => stepLrcOffset(0.5);
   $('lrcReset').onclick = resetLrcOffset;
+  if ($('ovQuality')) $('ovQuality').onclick = cycleTrackQuality;
   $('ovAB').onclick = cycleAB;
 
   // 拖放
@@ -11346,12 +11738,12 @@ async function boot() {
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, toggleSceneMode, applySceneState,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
-    lrclibBestLyrics, queueRemoteLyricsFallback,
+    lrclibBestLyrics, queueRemoteLyricsFallback, openLyricsEditor, cycleTrackQuality,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
     installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
-    optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot,
+    optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, mfRequire, readTags, ensurePluginDeps,
     importPluginLine, installPluginSubscription,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,

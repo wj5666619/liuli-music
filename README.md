@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.20.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.1)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.20.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.20.1)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.21.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.21.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.21.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.21.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -237,6 +237,17 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.21.0 更新：MusicFree 运行时补齐与歌词 / 音质手动控制
+
+这一版对准 MusicFree 桌面版的运行时缺口，补上 WebDAV 插件和 M4B，同时把歌词、音质交回给听众自己选。
+
+- **插件依赖补齐**：`big-integer`、`qs` 进入运行时，只在插件真正 `require` 时懒加载；已安装插件启动前会先预载，不会重启后失效。
+- **官方 WebDAV 插件可用**：实现 `createClient` / `AuthType` / `getDirectoryContents` / `getFileDownloadLink`，插件管理新增「设置」表单，填写地址、账号、密码、搜索路径后自动重载；桌面端 PROPFIND 走主进程，私有库播放自动带 Basic Auth。
+- **M4B / MP4 标签**：`.m4b` 可导入；`moov` 在尾部也能找到，读取标题、艺人、专辑、年份、音轨号与 `covr` 封面，封面继续走入库压缩。
+- **歌词手动管理**：LRCLIB 搜索弹窗区分「带时间轴 / 纯文本」，选中后填入编辑器；保存会写回当前曲目并清空旧偏移与翻译，也可直接粘贴 LRC。
+- **逐曲音质**：MusicFree 曲目播放时出现「音质·自动 / 无损 / 高 / 中 / 低」，切换立即重新取源并尽量保持播放位置；「自动」跟随下载音质偏好。
+- **体积控制**：新增依赖约 70KB，全部按需加载；Service Worker 升到 `liuli-shell-v42`，`app.min.js` 约 322KB。
 
 ## 0.20.1 更新：更小的包，更低的常驻内存
 
@@ -828,6 +839,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.19.1：封面视口懒加载与离屏卸载、双解码缓冲回收、隐藏窗口停帧、WebP 背景与包内资源压缩
 - [x] 0.20.0：MusicFree 插件协议补齐、专辑 / 歌手 / 歌单 / 排行榜浏览、单曲导入与评论分页
 - [x] 0.20.1：封面入库压缩与一键回收、小内存自动轻量、二维码懒加载、包内资源瘦身
+- [x] 0.21.0：MusicFree 补 big-integer / qs / WebDAV 与插件变量、M4B 标签、歌词搜索编辑、逐曲音质
 - [ ] 音译 / 伴唱歌词显示
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式
 - [x] B 站等插件评论与 MV 入口

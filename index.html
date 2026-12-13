@@ -274,6 +274,7 @@
       <button class="play-btn big" id="ovPlay"><svg class="ic"><use href="#i-play"/></svg></button>
       <button class="icon-btn" id="ovNext"><svg class="ic"><use href="#i-next"/></svg></button>
       <button class="rate-btn" id="ovRate">1×</button>
+      <button class="rate-btn q-track-btn" id="ovQuality" title="逐曲音质" hidden>音质·自动</button>
       <button class="rate-btn ab-btn" id="ovAB" title="A-B 循环">A-B</button>
     </div>
     <canvas class="spectrum" id="ovSpectrum"></canvas>
@@ -293,6 +294,8 @@
         <button class="mini-link" id="btnSceneMode" aria-pressed="false" title="游戏模式 / 听歌模式：全屏置顶、鼠标穿透"><svg class="ic"><use href="#i-game"/></svg><span>游戏/听歌</span></button>
         <button class="mini-link" id="btnLyricsStyle"><svg class="ic"><use href="#i-style"/></svg><span>外观</span></button>
         <button class="mini-link" id="btnFetchLyrics"><svg class="ic"><use href="#i-globe"/></svg><span>在线歌词</span></button>
+        <button class="mini-link" id="btnLyricSearch" title="手动搜索 LRCLIB 歌词">搜索</button>
+        <button class="mini-link" id="btnLyricEdit" title="编辑当前歌词文本">编辑</button>
         <button class="mini-link" id="btnAddLyrics">导入 .lrc</button>
       </div>
     </div>
@@ -325,7 +328,7 @@
 </div>
 
 <audio id="audio" preload="metadata" crossorigin="anonymous"></audio>
-<input type="file" id="fileInput" accept="audio/*,.mp3,.flac,.m4a,.aac,.ogg,.opus,.wav,.lrc" multiple hidden>
+<input type="file" id="fileInput" accept="audio/*,.mp3,.flac,.m4a,.m4b,.aac,.ogg,.opus,.wav,.lrc" multiple hidden>
 <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
 <input type="file" id="relinkInput" webkitdirectory directory multiple hidden>
 <input type="file" id="m3uInput" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl" hidden>
