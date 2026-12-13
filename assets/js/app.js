@@ -9,7 +9,7 @@
  * ============================================================ */
 
 import {
-  AUDIO_EXT, LRC_EXT, uid, fmtTime, esc, extOf, baseName, guessFromName, decodeKrc, decodeQrc,
+  AUDIO_EXT, LRC_EXT, uid, fmtTime, esc, extOf, baseName, guessFromName, decodeKrc, decodeQrc, decodeTextBytes,
   readTags, parseLRC, extractPalette, hashPalette, clamp,
   openDB, dbAll, dbPut, dbBulkPut, dbDelete, dbGetSettings, dbSetSetting
 } from './core.js';
@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.25.0';
+const APP_VERSION = '0.26.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -7972,12 +7972,10 @@ async function readLyricFile(file) {
     const bytes = await file.arrayBuffer();
     return decodeKrc(bytes);
   }
-  if (ext === 'qrc') {
-    const bytes = await file.arrayBuffer();
-    const text = new TextDecoder('utf-8').decode(bytes).trim();
-    return decodeQrc(text);
-  }
-  return file.text();
+  const bytes = await file.arrayBuffer();
+  const text = decodeTextBytes(bytes).replace(/^\uFEFF/, '');
+  if (ext === 'qrc') return decodeQrc(text.trim());
+  return text;
 }
 
 async function importFiles(files) {

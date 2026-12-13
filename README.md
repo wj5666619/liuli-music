@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.25.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.25.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.25.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.25.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.26.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.26.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.26.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.26.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -237,6 +237,15 @@
 ![AI 控制接口](docs/preview-ai-api.png)
 
 ![逐字歌词](docs/preview-karaoke.png)
+
+## 0.26.0 更新：本地歌词编码识别与小时时间轴
+
+这一版解决「本地 LRC 打开是乱码」和「长录音时间轴超过 1 小时」两类常见问题，仍然零依赖。
+
+- **编码自动识别**：`.lrc` / `.qrc` 先读字节，按 BOM 和 NUL 分布判断 UTF-8、UTF-16LE、UTF-16BE；UTF-8 校验失败时回落 `gb18030`。中文 LRC、Windows 记事本保存的 UTF-16、老 GBK 歌词都不用先转码。
+- **小时级时间轴**：`parseLRC` 现在支持 `[hh:mm:ss.xx]` 和 `[hh:mm:ss]`，逐字标记 `<hh:mm:ss.xx>` 也同步支持；普通 `[mm:ss.xx]` 行为不变。
+- **QRC 兼容**：QRC 文本同样走编码识别，带 BOM 或 UTF-16 的本地 QRC 也能解；KRC 仍按二进制处理。
+- **体积**：复用浏览器内置 `TextDecoder`，没有新增依赖；`app.min.js` 约 353KB。
 
 ## 0.25.0 更新：本地 QRC 逐字歌词
 
@@ -840,7 +849,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 
 - `m4a` / `aac` 的内嵌标签未解析，用文件名兜底（`歌手 - 歌名` 会自动拆分）。
 - 不支持 WMA；FLAC 与 MP3 的播放能力取决于浏览器。
-- 本地歌词已支持标准 LRC、KRC 和 QRC 逐字。插件返回的 `lines` / `getWordByWordLyric` 会转成增强 LRC，伴唱 / 和声标记暂未显示。
+- 本地歌词已支持标准 LRC、KRC 和 QRC 逐字，并自动识别 UTF-8 / UTF-16 / GB18030 编码；`[hh:mm:ss.xx]` 小时级时间轴也能解析。插件返回的 `lines` / `getWordByWordLyric` 会转成增强 LRC，伴唱 / 和声标记暂未显示。
 - 批量导入以 3 路并发解析（读标签 + 解码时长 + 取色），约每首 0.2~0.6 秒；几千首仍需要等待。批量标签弹窗一次最多列出全部曲目，超大曲库建议先用筛选缩小范围。
 - 远程音源不参与均衡器与频谱；封面、歌词取不到时显示占位。
 - MusicFree 的 `webdav` 依赖不支持，请用琉璃内置 WebDAV；带严格防盗链的音频在 Web / PWA 上可能无法播放，桌面版走本机代理。
@@ -884,6 +893,7 @@ LX Music、YesPlayMusic、AlgerMusicPlayer 这类项目本质都绕不开第三�
 - [x] 0.23.0：Plex 接入、音译 / 罗马音歌词与桌面歌词同步
 - [x] 0.24.0：Plex 账号授权、本地 KRC 逐字歌词
 - [x] 0.25.0：本地 QRC 逐字歌词
+- [x] 0.26.0：本地歌词编码识别与小时时间轴
 - [x] 音译歌词显示（罗马音）
 - [ ] 伴唱 / 和声对齐
 - [ ] CeruMusic / 洛雪 LX / Baka 插件格式

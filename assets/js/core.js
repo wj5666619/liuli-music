@@ -9,6 +9,41 @@ export const LRC_EXT = ['lrc', 'krc', 'qrc'];
 
 const TD = TextDecoder;
 
+/** 本地歌词常见编码：UTF-8 / UTF-16（含无 BOM）/ GB18030。避免中文 LRC 直接乱码。 */
+export function decodeTextBytes(input) {
+  const b = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (!b.length) return '';
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
+    return new TD('utf-8').decode(b.subarray(3)).replace(/^\uFEFF/, '');
+  }
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) {
+    return new TD('utf-16le').decode(b.subarray(2)).replace(/^\uFEFF/, '');
+  }
+  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) {
+    return new TD('utf-16be').decode(b.subarray(2)).replace(/^\uFEFF/, '');
+  }
+  const probe = Math.min(b.length, 512);
+  let zeroAtOdd = 0, zeroAtEven = 0;
+  for (let i = 0; i < probe; i++) {
+    if (b[i] === 0) {
+      if (i % 2) zeroAtOdd++;
+      else zeroAtEven++;
+    }
+  }
+  if (zeroAtOdd > probe / 8 && zeroAtOdd > zeroAtEven * 2) {
+    return new TD('utf-16le').decode(b).replace(/^\uFEFF/, '');
+  }
+  if (zeroAtEven > probe / 8 && zeroAtEven > zeroAtOdd * 2) {
+    return new TD('utf-16be').decode(b).replace(/^\uFEFF/, '');
+  }
+  try {
+    return new TD('utf-8', { fatal: true }).decode(b).replace(/^\uFEFF/, '');
+  } catch (e) {
+    try { return new TD('gb18030').decode(b).replace(/^\uFEFF/, ''); }
+    catch (e2) { return new TD('utf-8').decode(b).replace(/^\uFEFF/, ''); }
+  }
+}
+
 /* ---------------- 基础工具 ---------------- */
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -388,8 +423,9 @@ export async function readTags(file) {
 
 /* ---------------- LRC ---------------- */
 function lrcTime(m, offset = 0) {
-  const frac = m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0;
-  return Math.max(0, Number(m[1]) * 60 + Number(m[2]) + frac - offset);
+  const frac = m[4] ? Number(m[4]) / Math.pow(10, m[4].length) : 0;
+  const hours = m[1] ? Number(m[1]) : 0;
+  return Math.max(0, hours * 3600 + Number(m[2]) * 60 + Number(m[3]) + frac - offset);
 }
 
 /** 解析增强 LRC：同一行里的 <mm:ss.xx> 是逐字时间轴；普通 LRC 仍然按行滚动。 */
@@ -399,8 +435,8 @@ export function parseLRC(text) {
   let offset = 0;
   const off = /\[offset\s*:\s*([+-]?\d+)\]/i.exec(text);
   if (off) offset = Number(off[1]) / 1000;
-  const lineRe = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
-  const wordRe = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
+  const lineRe = /\[(?:(\d{1,3}):)?(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  const wordRe = /<(?:(\d{1,3}):)?(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
   for (const raw of text.split(/\r?\n/)) {
     const tags = [...raw.matchAll(lineRe)];
     if (!tags.length) continue;
