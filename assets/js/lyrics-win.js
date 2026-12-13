@@ -171,8 +171,10 @@ function paintScene(p, t, lyrics, idx) {
     fillSceneLine($('sceneCur'), shown || { text: '♪ ' + (p.title || '') });
     $('sceneCur').style.setProperty('--p', '0%');
     const tr = p.trans && shown && shown.tr ? shown.tr : '';
-    $('sceneTr').textContent = tr;
-    $('sceneTr').style.display = tr ? 'block' : 'none';
+    const roma = p.roma && shown && shown.roma ? shown.roma : '';
+    const extra = [tr, roma].filter(Boolean).join(' · ');
+    $('sceneTr').textContent = extra;
+    $('sceneTr').style.display = extra ? 'block' : 'none';
     $('sceneNext').textContent = next ? next.text : '';
   }
 
@@ -233,8 +235,10 @@ function tick() {
       $('linePrev').textContent = idx > 0 ? lyrics[idx - 1].text : '';
       fillLine($('lineCur'), shown || { text: '♪ ' + (p.title || '') });
       const tr = p.trans && shown && shown.tr ? shown.tr : '';
-      $('lineTr').textContent = tr;
-      $('lineTr').style.display = tr ? 'block' : 'none';
+      const roma = p.roma && shown && shown.roma ? shown.roma : '';
+      const extra = [tr, roma].filter(Boolean).join(' · ');
+      $('lineTr').textContent = extra;
+      $('lineTr').style.display = extra ? 'block' : 'none';
       $('lineNext').textContent = next ? next.text : '';
     }
 
@@ -260,6 +264,7 @@ chan.onmessage = e => {
       && payload.title === m.title
       && (payload.lyrics ? payload.lyrics.length : 0) === (m.lyrics ? m.lyrics.length : 0)
       && payload.trans === m.trans
+      && payload.roma === m.roma
       && (payload.lyrics && payload.lyrics[0] ? payload.lyrics[0].t : -1) === (m.lyrics && m.lyrics[0] ? m.lyrics[0].t : -1);
     payload = m;
     recvAt = performance.now();

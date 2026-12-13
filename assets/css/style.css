@@ -410,7 +410,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:11px;heigh
 [data-theme="light"] .lyr-tr{color:rgba(19,22,32,.44)}
 .lyr-line.active .lyr-tr{color:rgba(242,244,250,.72)}
 [data-theme="light"] .lyr-line.active .lyr-tr{color:rgba(19,22,32,.66)}
-#btnLyricTrans.on{color:var(--accent);border-color:rgba(var(--accent-rgb),.5);background:var(--accent-soft)}
+#btnLyricTrans.on,#btnLyricRoma.on{color:var(--accent);border-color:rgba(var(--accent-rgb),.5);background:var(--accent-soft)}
+.lyr-roma{
+  display:block;margin-top:2px;font-size:.68em;line-height:1.45;font-weight:400;
+  color:rgba(242,244,250,.4);letter-spacing:.02em;
+}
+[data-theme="light"] .lyr-roma{color:rgba(19,22,32,.4)}
+.lyr-line.active .lyr-roma{color:rgba(242,244,250,.64)}
+[data-theme="light"] .lyr-line.active .lyr-roma{color:rgba(19,22,32,.58)}
 .lyr-line .karaoke.words{
   background:none;
   -webkit-text-fill-color:currentColor;

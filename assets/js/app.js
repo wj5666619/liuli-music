@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.22.0';
+const APP_VERSION = '0.23.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -142,6 +142,7 @@ const ACCOUNT_SETTING = 'musicAccounts';
 const EQ_BANDS = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
 const LYRIC_TRANS_KEY = 'liuli-lyric-trans';
+const LYRIC_ROMA_KEY = 'liuli-lyric-roma';
 const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple', mode: 'panel' };
 const LYRICS_COLORS = {
   accent: null,
@@ -174,6 +175,7 @@ function readLyricsStyle() {
 
 let lyricsStyle = readLyricsStyle();
 let lyricTransOn = localStorage.getItem(LYRIC_TRANS_KEY) === '1';
+let lyricRomaOn = localStorage.getItem(LYRIC_ROMA_KEY) === '1';
 const EQ_PRESETS = {
   flat: { label: '平直', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
   pop: { label: '流行', gains: [0, 1, 2, 1, 0, 0, 1, 2, 1, 0] },
@@ -1934,6 +1936,7 @@ async function cycleTrackQuality() {
       t.format = r.format || t.format || '';
       if (r.lrc) t.lrc = r.lrc;
       if (r.transLrc) t.transLrc = r.transLrc;
+      if (r.romaLrc) t.romaLrc = r.romaLrc;
       t.needsResolve = false;
       await loadTrack(t, wasPlaying, true);
     } else {
@@ -2141,7 +2144,110 @@ async function serverJson(cfg, method, params = {}) {
 
 function serverKind(cfg) {
   const t = String(cfg?.serverType || cfg?.type || '').toLowerCase();
-  return t.includes('jellyfin') ? 'jellyfin' : t.includes('emby') ? 'emby' : 'subsonic';
+  return t.includes('plex') ? 'plex' : t.includes('jellyfin') ? 'jellyfin' : t.includes('emby') ? 'emby' : 'subsonic';
+}
+
+function plexBase(cfg) {
+  return normalizeServerUrl(cfg.url).replace(/\/web(\/index\.html)?$/i, '').replace(/\/+$/, '');
+}
+
+function plexToken(cfg) {
+  return String(cfg?.token || cfg?.pass || '');
+}
+
+function plexUrl(cfg, path, params = {}) {
+  const token = plexToken(cfg);
+  const q = Object.entries({ ...params, 'X-Plex-Token': token }).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  const base = plexBase(cfg);
+  return `${base}${path.startsWith('/') ? path : '/' + path}${q ? (path.includes('?') ? '&' : '?') + q : ''}`;
+}
+
+function plexParse(text) {
+  const doc = new DOMParser().parseFromString(String(text || ''), 'application/xml');
+  const err = doc.querySelector('parsererror');
+  if (err) throw new Error('Plex 返回的 XML 无法解析');
+  return doc;
+}
+
+async function plexRequest(cfg, path, params = {}) {
+  const url = plexUrl(cfg, path, params);
+  const headers = { 'Accept': 'application/xml', 'X-Plex-Token': plexToken(cfg) };
+  let text = '';
+  if (window.liuliDesktop?.fetchText) {
+    const r = await window.liuliDesktop.fetchText({ url, method: 'GET', headers, timeout: 30000 });
+    if (!r?.ok) throw new Error(r?.error || '连不上 Plex');
+    if (r.status === 401) throw new Error('Plex Token 无效或已过期');
+    if (r.status >= 400) throw new Error(`Plex 返回 HTTP ${r.status}`);
+    text = r.text;
+  } else {
+    const res = await fetch(url, { headers, cache: 'no-store', signal: AbortSignal.timeout(30000) });
+    if (res.status === 401) throw new Error('Plex Token 无效或已过期');
+    if (!res.ok) throw new Error(`Plex 返回 HTTP ${res.status}（浏览器可能被 CORS 拦住，桌面版更稳）`);
+    text = await res.text();
+  }
+  return plexParse(text);
+}
+
+function plexPing(cfg) {
+  return (async () => {
+    if (!plexToken(cfg)) throw new Error('Plex 需要填写 X-Plex-Token');
+    const doc = await plexRequest(cfg, '/identity');
+    const root = doc.documentElement;
+    return {
+      ok: true,
+      type: 'Plex',
+      version: 'token',
+      serverVersion: root.getAttribute('version') || '',
+      token: plexToken(cfg),
+      userId: ''
+    };
+  })();
+}
+
+function plexNodes(doc) {
+  return [...doc.querySelectorAll('Metadata')].filter(n => {
+    const type = String(n.getAttribute('type') || '').toLowerCase();
+    return type === 'track' || (!type && (n.querySelector('Media') || n.getAttribute('key')));
+  });
+}
+
+async function plexRecentSongs(cfg) {
+  const doc = await plexRequest(cfg, '/library/recentlyAdded', { 'X-Plex-Container-Size': 120 });
+  return plexNodes(doc);
+}
+
+async function plexSearchSongs(cfg, q) {
+  const query = String(q || '').trim();
+  if (!query) return plexRecentSongs(cfg);
+  const doc = await plexRequest(cfg, '/search', { query, 'X-Plex-Container-Size': 60 });
+  return plexNodes(doc);
+}
+
+function plexTrack(cfg, node) {
+  const media = node.querySelector('Media');
+  const part = node.querySelector('Part');
+  const key = part?.getAttribute('key') || node.getAttribute('key') || '';
+  if (!key) return null;
+  const base = plexBase(cfg);
+  const token = plexToken(cfg);
+  const thumb = node.getAttribute('thumb') || node.getAttribute('grandparentThumb') || '';
+  const duration = Number(node.getAttribute('duration')) || 0;
+  const url = `${base}${key.startsWith('/') ? key : '/' + key}${key.includes('?') ? '&' : '?'}X-Plex-Token=${encodeURIComponent(token)}`;
+  const cover = thumb ? `${base}${thumb.startsWith('/') ? thumb : '/' + thumb}${thumb.includes('?') ? '&' : '?'}X-Plex-Token=${encodeURIComponent(token)}` : '';
+  return {
+    id: `srv-plex-${node.getAttribute('ratingKey') || key}`,
+    title: node.getAttribute('title') || '未命名',
+    artist: node.getAttribute('grandparentTitle') || node.getAttribute('originalTitle') || '未知歌手',
+    album: node.getAttribute('parentTitle') || '',
+    year: node.getAttribute('year') || '',
+    duration: duration > 0 ? duration / 1000 : 0,
+    format: String(media?.getAttribute('container') || node.getAttribute('container') || 'STREAM').toUpperCase(),
+    cover,
+    url,
+    license: 'Plex',
+    pageUrl: base,
+    colors: hashPalette(`${node.getAttribute('title') || ''} ${node.getAttribute('grandparentTitle') || ''}`)
+  };
 }
 
 function jellyfinBase(cfg) {
@@ -2226,6 +2332,7 @@ function serverPing(cfg) {
       const sr = await serverJson(cfg, 'ping');
       return { ok: true, version: sr.version || '', type: sr.type || '', serverVersion: sr.serverVersion || '' };
     }
+    if (serverKind(cfg) === 'plex') return plexPing(cfg);
     const auth = await ensureJellyfinAuth(cfg);
     const info = await jellyfinRequest(cfg, '/System/Info/Public', {}, {}).catch(() => ({}));
     return {
@@ -2282,6 +2389,7 @@ async function jellyfinSearchSongs(cfg, q) {
 }
 
 function serverTrack(cfg, s) {
+  if (serverKind(cfg) === 'plex') return plexTrack(cfg, s);
   if (serverKind(cfg) !== 'subsonic') return jellyfinTrack(cfg, s);
   const coverArt = s.coverArt || '';
   return {
@@ -2301,6 +2409,7 @@ function serverTrack(cfg, s) {
 }
 
 async function serverRecentSongs(cfg) {
+  if (serverKind(cfg) === 'plex') return plexRecentSongs(cfg);
   if (serverKind(cfg) !== 'subsonic') return jellyfinRecentSongs(cfg);
   const albumRes = await serverJson(cfg, 'getAlbumList2', { type: 'newest', size: 12 });
   const albums = albumRes.albumList2?.album || [];
@@ -2315,6 +2424,7 @@ async function serverRecentSongs(cfg) {
 }
 
 async function serverSearchSongs(cfg, q) {
+  if (serverKind(cfg) === 'plex') return plexSearchSongs(cfg, q);
   if (serverKind(cfg) !== 'subsonic') return jellyfinSearchSongs(cfg, q);
   const query = String(q || '').trim();
   if (!query) return serverRecentSongs(cfg);
@@ -2325,14 +2435,14 @@ async function serverSearchSongs(cfg, q) {
 }
 
 function registerServerSource(cfg) {
-  if (!cfg?.id || !cfg.url || !cfg.user) return;
+  if (!cfg?.id || !cfg.url || (!cfg.user && serverKind(cfg) !== 'plex')) return;
   const sourceId = `srv:${cfg.id}`;
   const label = cfg.name || `音乐服务器 · ${serverHost(cfg)}`;
   pluginSources.set(sourceId, {
     sourceId,
     server: true,
     name: label,
-    desc: serverKind(cfg) === 'jellyfin' ? 'Jellyfin · 自建曲库' : serverKind(cfg) === 'emby' ? 'Emby · 自建曲库' : 'Navidrome / Subsonic · 自建曲库',
+    desc: serverKind(cfg) === 'plex' ? 'Plex · 自建曲库' : serverKind(cfg) === 'jellyfin' ? 'Jellyfin · 自建曲库' : serverKind(cfg) === 'emby' ? 'Emby · 自建曲库' : 'Navidrome / Subsonic · 自建曲库',
     list() { return serverRecentSongs(cfg).then(list => list.map(s => serverTrack(cfg, s))); },
     search(q) { return serverSearchSongs(cfg, q).then(list => list.map(s => serverTrack(cfg, s))); }
   });
@@ -2376,13 +2486,14 @@ function openServerModal(editId = '') {
         <option value="subsonic"${!editing || serverKind(editing) === 'subsonic' ? ' selected' : ''}>Subsonic / Navidrome / Airsonic</option>
         <option value="jellyfin"${editing && serverKind(editing) === 'jellyfin' ? ' selected' : ''}>Jellyfin</option>
         <option value="emby"${editing && serverKind(editing) === 'emby' ? ' selected' : ''}>Emby</option>
+        <option value="plex"${editing && serverKind(editing) === 'plex' ? ' selected' : ''}>Plex</option>
       </select></label>
       <label class="wide">服务器地址<input type="url" id="srvUrl" placeholder="https://music.example.com 或 http://192.168.1.8:4533" value="${esc(editing?.url || '')}"></label>
       <label>显示名称<input type="text" id="srvName" placeholder="我的 NAS（可留空）" value="${esc(editing?.name || '')}"></label>
       <label>用户名<input type="text" id="srvUser" placeholder="服务器账号" value="${esc(editing?.user || '')}"></label>
       <label>密码<input type="password" id="srvPass" placeholder="只保存在本机" value="${esc(editing?.pass || '')}"></label>
     </div>
-    <p class="server-note">网页 / PWA 版需要服务器允许跨域；桌面版通过主进程请求，不受浏览器跨域限制。建议使用 HTTPS。</p>
+    <p class="server-note">网页 / PWA 版需要服务器允许跨域；桌面版通过主进程请求，不受浏览器跨域限制。Plex 请在密码框填写 X-Plex-Token，Jellyfin / Emby 填账号密码。</p>
     <p class="server-status" id="srvStatus">${editing ? '正在编辑已有服务器' : '支持 Subsonic API 1.16.1'}</p>
     <div class="modal-actions">
       <button class="btn" data-close>关闭</button>
@@ -2426,7 +2537,9 @@ function openServerModal(editId = '') {
   });
   card.querySelector('[data-srv-test]').onclick = async () => {
     const draft = readForm();
-    if (!draft.url || !draft.user) { setStatus('先填写服务器地址和用户名', true); return; }
+    const isPlex = draft.serverType === 'plex';
+    if (!draft.url || (!draft.user && !isPlex)) { setStatus(isPlex ? '先填写服务器地址和 Token' : '先填写服务器地址和用户名', true); return; }
+    if (isPlex && !draft.pass) { setStatus('Plex 需要填写 X-Plex-Token', true); return; }
     const btn = card.querySelector('[data-srv-test]');
     btn.disabled = true;
     setStatus('正在连接…');
@@ -2441,7 +2554,9 @@ function openServerModal(editId = '') {
     const draft = readForm();
     if (!draft.url) { setStatus('请填写服务器地址', true); return; }
     if (!/^http:\/\/|^https:\/\//i.test(draft.url)) { setStatus('地址要以 http:// 或 https:// 开头', true); return; }
-    if (!draft.user) { setStatus('请填写用户名', true); return; }
+    const isPlex = draft.serverType === 'plex';
+    if (!draft.user && !isPlex) { setStatus('请填写用户名', true); return; }
+    if (isPlex && !draft.pass) { setStatus('Plex 需要填写 X-Plex-Token', true); return; }
     const btn = card.querySelector('[data-srv-save]');
     btn.disabled = true;
     setStatus('正在验证并保存…');
@@ -2455,7 +2570,7 @@ function openServerModal(editId = '') {
         pass: draft.pass,
         addedAt: Date.now(),
         serverType: draft.serverType,
-        token: info.token || '',
+        token: info.token || (draft.serverType === 'plex' ? draft.pass : ''),
         userId: info.userId || ''
       };
       if (draft.id) {
@@ -3262,32 +3377,40 @@ function withTimeout(promise, ms, label) {
   ]);
 }
 
-function mergeTranslationRows(rows, transText) {
-  const trs = parseLRC(transText);
-  if (!trs.length) return rows;
+function mergeExtraLyricRows(rows, text, field = 'tr') {
+  const extra = parseLRC(text);
+  if (!extra.length) return rows;
   const used = new Set();
   let matched = 0;
   rows.forEach(row => {
     let best = -1, bestDiff = Infinity;
-    trs.forEach((tr, j) => {
+    extra.forEach((line, j) => {
       if (used.has(j)) return;
-      const d = Math.abs(tr.t - row.t);
+      const d = Math.abs(line.t - row.t);
       if (d < bestDiff) { bestDiff = d; best = j; }
     });
-    if (best >= 0 && bestDiff <= 1.0 && trs[best].text && trs[best].text !== row.text) {
-      row.tr = trs[best].text;
+    if (best >= 0 && bestDiff <= 1.0 && extra[best].text && extra[best].text !== row.text) {
+      row[field] = extra[best].text;
       used.add(best);
       matched++;
     }
   });
   // 本地歌词与平台时间轴完全对不上时，按行序兜底，避免有译文却一行都不显示。
   if (!matched) {
-    const usable = trs.filter(t => t.text && t.text.trim());
+    const usable = extra.filter(line => line.text && line.text.trim());
     rows.forEach((row, i) => {
-      if (!row.tr && usable[i]) row.tr = usable[i].text;
+      if (!row[field] && usable[i]) row[field] = usable[i].text;
     });
   }
   return rows;
+}
+
+function mergeTranslationRows(rows, transText) {
+  return mergeExtraLyricRows(rows, transText, 'tr');
+}
+
+function mergeRomaRows(rows, romaText) {
+  return mergeExtraLyricRows(rows, romaText, 'roma');
 }
 
 /* 把 LRC 里同时间戳的第二行视作译文；也支持单独保存的 transLrc。 */
@@ -3305,6 +3428,7 @@ function buildLyricRows(t) {
     }
   }
   if (t.transLrc) mergeTranslationRows(rows, t.transLrc);
+  if (t.romaLrc) mergeRomaRows(rows, t.romaLrc);
   return rows;
 }
 
@@ -3327,6 +3451,24 @@ function setLyricTrans(on) {
   if (t) state.lyrics = buildLyricRows(t);
   renderLyrics();
   syncLyricTransButton();
+  pushLyricsState(true);
+}
+
+function syncLyricRomaButton() {
+  const btn = $('btnLyricRoma');
+  if (!btn) return;
+  btn.classList.toggle('on', lyricRomaOn);
+  btn.setAttribute('aria-pressed', lyricRomaOn ? 'true' : 'false');
+  btn.title = lyricRomaOn ? '关闭音译歌词' : '显示音译 / 罗马音歌词（自动匹配）';
+}
+
+function setLyricRoma(on) {
+  lyricRomaOn = !!on;
+  try { localStorage.setItem(LYRIC_ROMA_KEY, lyricRomaOn ? '1' : '0'); } catch (e) { /* ignore */ }
+  const t = currentTrack();
+  if (t) state.lyrics = buildLyricRows(t);
+  renderLyrics();
+  syncLyricRomaButton();
   pushLyricsState(true);
 }
 
@@ -3369,12 +3511,15 @@ async function neteaseTranslationFor(t) {
   for (const { s, score } of scored.slice(0, 4)) {
     if (score < 80) continue;
     try {
-      const lr = await mfHttp(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(s.id)}&lv=-1&kv=-1&tv=-1`, {
+      const lr = await mfHttp(`https://music.163.com/api/song/lyric?id=${encodeURIComponent(s.id)}&lv=-1&kv=-1&tv=-1&rv=-1&yv=-1`, {
         headers: { Referer: 'https://music.163.com/', 'User-Agent': headers['User-Agent'] }
       });
       const ld = JSON.parse(lr.text || '{}');
       const tr = String(ld.tlyric?.lyric || '').trim();
-      if (tr && parseLRC(tr).length) return { lrc: tr, song: s };
+      const roma = String(ld.romalrc?.lyric || '').trim();
+      if ((tr && parseLRC(tr).length) || (roma && parseLRC(roma).length)) {
+        return { lrc: tr && parseLRC(tr).length ? tr : null, romaLrc: roma && parseLRC(roma).length ? roma : null, song: s };
+      }
     } catch (e) { /* 继续试下一首 */ }
   }
   return null;
@@ -3398,16 +3543,56 @@ async function toggleLyricTranslation() {
       toast('没有匹配到中文翻译；也可以导入带双语行的 .lrc', true, 4200);
       return;
     }
-    t.transLrc = found.lrc;
-    t.transSource = `网易云翻译 · ${found.song.name || ''}`.trim();
+    if (found.lrc) {
+      t.transLrc = found.lrc;
+      t.transSource = `网易云翻译 · ${found.song.name || ''}`.trim();
+    }
+    if (found.romaLrc && !t.romaLrc) {
+      t.romaLrc = found.romaLrc;
+      t.romaSource = `网易云音译 · ${found.song.name || ''}`.trim();
+    }
     await dbPut('tracks', t);
     if (currentTrack()?.id === t.id) {
       state.lyrics = buildLyricRows(t);
-      setLyricTrans(true);
+      if (found.lrc) setLyricTrans(true);
+      else if (found.romaLrc) setLyricRoma(true);
     }
-    toast(`已添加歌词翻译：${found.song.name || t.title}`);
+    toast(found.lrc ? `已添加歌词翻译：${found.song.name || t.title}` : `已添加音译歌词：${found.song.name || t.title}`);
   } catch (e) {
     toast('翻译匹配失败：' + (e.message || '网络错误'), true, 4200);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function toggleLyricRoma() {
+  const t = currentTrack();
+  if (!t) { toast('先选一首歌', true); return; }
+  if (!state.lyrics.length) { toast('这首歌还没有歌词，先导入或匹配歌词', true); return; }
+  if (lyricRomaOn) { setLyricRoma(false); return; }
+  if (state.lyrics.some(l => l.roma) || (t.romaLrc && parseLRC(t.romaLrc).length)) {
+    setLyricRoma(true);
+    return;
+  }
+  const btn = $('btnLyricRoma');
+  if (btn) btn.disabled = true;
+  toast('正在匹配音译歌词…', false, 0);
+  try {
+    const found = await neteaseTranslationFor(t);
+    if (!found?.romaLrc) {
+      toast('没有匹配到音译 / 罗马音；也可以导入带音译行的 .lrc', true, 4200);
+      return;
+    }
+    t.romaLrc = found.romaLrc;
+    t.romaSource = `网易云音译 · ${found.song.name || ''}`.trim();
+    await dbPut('tracks', t);
+    if (currentTrack()?.id === t.id) {
+      state.lyrics = buildLyricRows(t);
+      setLyricRoma(true);
+    }
+    toast(`已添加音译歌词：${found.song.name || t.title}`);
+  } catch (e) {
+    toast('音译匹配失败：' + (e.message || '网络错误'), true, 4200);
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -3491,6 +3676,8 @@ async function fetchOnlineLyrics(t = currentTrack()) {
     t.lrcOffset = 0;
     t.transLrc = null;
     t.transSource = '';
+    t.romaLrc = null;
+    t.romaSource = '';
     t.lrcSource = `LRCLIB · ${best.artistName || ''}`.trim();
     await dbPut('tracks', t);
     if (currentTrack()?.id === t.id) {
@@ -3600,6 +3787,8 @@ function openLyricsEditor(t = currentTrack()) {
     t.lrcOffset = 0;
     t.transLrc = null;
     t.transSource = '';
+    t.romaLrc = null;
+    t.romaSource = '';
     t.lrcSource = picked || (text ? '手动编辑' : '');
     try {
       await dbPut('tracks', t);
@@ -4469,16 +4658,20 @@ function mfLyricPayload(raw) {
   if (lines?.length) {
     const lrc = lines.map(line => mfStructuredLineLrc(line, 'original')).filter(Boolean).join('\n');
     const trans = lines.map(line => mfStructuredLineLrc(line, 'translation')).filter(Boolean).join('\n');
+    const roma = lines.map(line => mfStructuredLineLrc(line, 'romaji')).filter(Boolean).join('\n');
     if (lrc) {
       const topTranslation = typeof raw.translation === 'string' ? raw.translation : null;
-      return { lrc, transLrc: trans || topTranslation };
+      const topRoma = typeof raw.romalrc === 'string' ? raw.romalrc : (typeof raw.roma === 'string' ? raw.roma : null);
+      return { lrc, transLrc: trans || topTranslation, romaLrc: roma || topRoma };
     }
   }
   const lrc = typeof raw.rawLrc === 'string' ? raw.rawLrc
     : (typeof raw.lyric === 'string' ? raw.lyric : (typeof raw.lrc === 'string' ? raw.lrc : null));
   const transLrc = typeof raw.translation === 'string' ? raw.translation
     : (typeof raw.transLrc === 'string' ? raw.transLrc : (typeof raw.tlyric === 'string' ? raw.tlyric : null));
-  return { lrc, transLrc };
+  const romaLrc = typeof raw.romalrc === 'string' ? raw.romalrc
+    : (typeof raw.roma === 'string' ? raw.roma : (typeof raw.romaji === 'string' ? raw.romaji : (typeof raw.romaLrc === 'string' ? raw.romaLrc : null)));
+  return { lrc, transLrc, romaLrc };
 }
 
 function mfPluginMethod(plugin, ...names) {
@@ -4664,6 +4857,7 @@ function musicFreeSource(def, plugin) {
       if (!media?.url) throw new Error('音源没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
       let lrc = lrcHasLyrics(t.lrc) ? t.lrc : null;
       let transLrc = t.transLrc || null;
+      let romaLrc = t.romaLrc || null;
       if (!lrc) {
         // 新插件把 KRC / QRC 这类逐字歌词放在 getWordByWordLyric 或 lines 里；
         // 先取逐字版，失败再退回普通 LRC，避免多打一次取词请求。
@@ -4678,6 +4872,7 @@ function musicFreeSource(def, plugin) {
             if (lrcHasLyrics(payload.lrc)) {
               lrc = payload.lrc;
               transLrc = payload.transLrc || transLrc;
+              romaLrc = payload.romaLrc || romaLrc;
               break;
             }
           } catch (e) { /* 换下一个歌词方法，失败不影响播放 */ }
@@ -4691,6 +4886,7 @@ function musicFreeSource(def, plugin) {
         url: playUrl,
         lrc,
         transLrc,
+        romaLrc,
         quality: media.quality || '',
         format: extOf(String(media.url).split('?')[0]).toUpperCase() || t.format || ''
       };
@@ -6164,6 +6360,7 @@ function lyricsPayload() {
     offset: lrcOffsetSec(),
     style: lyricsStyle,
     trans: lyricTransOn,
+    roma: lyricRomaOn,
     hasTrack: !!t
   };
 }
@@ -6393,16 +6590,18 @@ function renderLyrics() {
   }
   box.innerHTML = state.lyrics.map((l, i) => {
     const tr = lyricTransOn && l.tr ? `<span class="lyr-tr">${esc(l.tr)}</span>` : '';
+    const roma = lyricRomaOn && l.roma ? `<span class="lyr-roma">${esc(l.roma)}</span>` : '';
     if (l.words?.length) {
       const inner = l.words.map(w => `<span class="word" data-wt="${Number(w.t).toFixed(3)}">${esc(w.text)}</span>`).join('');
-      return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke words">${inner}</span>${tr}</div>`;
+      return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke words">${inner}</span>${roma}${tr}</div>`;
     }
-    return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span>${tr}</div>`;
+    return `<div class="lyr-line" data-t="${l.t}" data-i="${i}"><span class="karaoke">${esc(l.text)}</span>${roma}${tr}</div>`;
   }).join('');
   state.lyricEls = [...box.querySelectorAll('.lyr-line')];
   state.lyricIndex = -1;
   box.scrollTop = 0;
   syncLyricTransButton();
+  syncLyricRomaButton();
   updateLyric(0);
 }
 
@@ -9933,6 +10132,10 @@ function backupPayload(opts = {}) {
       lastPlayed: o.stats ? t.lastPlayed : 0,
       lrcOffset: o.lyrics ? t.lrcOffset : 0,
       lrc: o.lyrics ? t.lrc : null,
+      transLrc: o.lyrics ? (t.transLrc || null) : null,
+      transSource: o.lyrics ? (t.transSource || '') : '',
+      romaLrc: o.lyrics ? (t.romaLrc || null) : null,
+      romaSource: o.lyrics ? (t.romaSource || '') : '',
       builtin: !!t.builtin,
       rgTrack: t.rgTrack ?? null, rgAlbum: t.rgAlbum ?? null, rgPeak: t.rgPeak ?? null
     })) : [],
@@ -10105,6 +10308,10 @@ async function applyLibraryBackup(data, opts = {}) {
       if (o.lyrics) {
         hit.lrc = old.lrc || null;
         hit.lrcOffset = Number(old.lrcOffset) || 0;
+        hit.transLrc = old.transLrc || null;
+        hit.transSource = old.transSource || '';
+        hit.romaLrc = old.romaLrc || null;
+        hit.romaSource = old.romaSource || '';
         changed = true;
       }
       if (o.stats) {
@@ -10125,6 +10332,8 @@ async function applyLibraryBackup(data, opts = {}) {
       format: old.format || (extOf(old.name || '').toUpperCase()), addedAt: Number(old.addedAt) || Date.now(),
       fav: o.stats ? !!old.fav : false, plays: o.stats ? Number(old.plays) || 0 : 0, lastPlayed: o.stats ? Number(old.lastPlayed) || 0 : 0,
       lrcOffset: o.lyrics ? Number(old.lrcOffset) || 0 : 0, lrc: o.lyrics ? old.lrc || null : null,
+      transLrc: o.lyrics ? (old.transLrc || null) : null, transSource: o.lyrics ? (old.transSource || '') : '',
+      romaLrc: o.lyrics ? (old.romaLrc || null) : null, romaSource: o.lyrics ? (old.romaSource || '') : '',
       rgTrack: old.rgTrack ?? null, rgAlbum: old.rgAlbum ?? null, rgPeak: old.rgPeak ?? null,
       colors: hashPalette(old.title || old.name || ''),
       cover: null, file: null, builtin: false, needsFile: true
@@ -11159,6 +11368,8 @@ function bindEvents() {
     t.lrc = await f.text();
     t.transLrc = null;
     t.transSource = '';
+    t.romaLrc = null;
+    t.romaSource = '';
     await dbPut('tracks', t);
     state.lyrics = buildLyricRows(t);
     renderLyrics();
@@ -11173,6 +11384,7 @@ function bindEvents() {
   if ($('btnLyricSearch')) $('btnLyricSearch').onclick = () => openLyricsEditor(currentTrack());
   if ($('btnLyricEdit')) $('btnLyricEdit').onclick = () => openLyricsEditor(currentTrack());
   if ($('btnLyricTrans')) $('btnLyricTrans').onclick = () => toggleLyricTranslation();
+  if ($('btnLyricRoma')) $('btnLyricRoma').onclick = () => toggleLyricRoma();
   syncLyricTransButton();
   if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => checkForUpdates(true);
   $('lrcMinus').onclick = () => stepLrcOffset(-0.5);
@@ -12296,13 +12508,13 @@ async function boot() {
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, toggleSceneMode, applySceneState,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
-    lrclibBestLyrics, queueRemoteLyricsFallback, openLyricsEditor, cycleTrackQuality,
+    lrclibBestLyrics, queueRemoteLyricsFallback, openLyricsEditor, cycleTrackQuality, toggleLyricRoma, setLyricRoma, buildLyricRows,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
     installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
     optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, mfRequire, readTags, ensurePluginDeps,
-    importPluginLine, installPluginSubscription, pluginSecurityScan, jellyfinLogin, jellyfinRecentSongs, jellyfinSearchSongs,
+    importPluginLine, installPluginSubscription, pluginSecurityScan, jellyfinLogin, jellyfinRecentSongs, jellyfinSearchSongs, plexLogin: plexPing, plexRecentSongs, plexSearchSongs, plexTrack,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openServerModal, serverPing, registerAllServers,
     openListeningReport, statTick, statFlush, downloadReportCard,
