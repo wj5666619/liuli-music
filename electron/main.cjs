@@ -74,6 +74,50 @@ let lyricsWin = null;
 let sceneWin = null;
 let sceneMode = '';
 let sceneDisplayId = '';
+const SCENE_DEFAULT = {
+  game: { align: 'top', offset: 9, width: 90, scale: 1, glass: .65, lines: 2, meta: 1, cover: 0, progress: 0, stroke: 1 },
+  listen: { align: 'bottom', offset: 6, width: 88, scale: 1, glass: .8, lines: 3, meta: 1, cover: 1, progress: 1, stroke: .65 }
+};
+let scenePrefs = {
+  game: { ...SCENE_DEFAULT.game },
+  listen: { ...SCENE_DEFAULT.listen }
+};
+function normalizeSceneConfig(mode, raw) {
+  const d = SCENE_DEFAULT[mode] || SCENE_DEFAULT.game;
+  const s = raw && typeof raw === 'object' ? raw : {};
+  const num = (key, fallback, min, max) => {
+    const n = Number(s[key]);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+  };
+  return {
+    align: ['top', 'center', 'bottom'].includes(s.align) ? s.align : d.align,
+    offset: Math.round(num('offset', d.offset, 2, 24)),
+    width: Math.round(num('width', d.width, 56, 100)),
+    scale: Math.round(num('scale', d.scale, .8, 1.5) * 100) / 100,
+    glass: Math.round(num('glass', d.glass, 0, 1) * 100) / 100,
+    lines: Math.round(num('lines', d.lines, 1, 3)),
+    meta: s.meta === undefined ? d.meta : (s.meta ? 1 : 0),
+    cover: s.cover === undefined ? d.cover : (s.cover ? 1 : 0),
+    progress: s.progress === undefined ? d.progress : (s.progress ? 1 : 0),
+    stroke: Math.round(num('stroke', d.stroke, 0, 3) * 100) / 100
+  };
+}
+function sceneURL(mode, cfg) {
+  const q = new URLSearchParams({
+    scene: mode,
+    align: cfg.align,
+    off: String(cfg.offset),
+    width: String(cfg.width),
+    scale: String(cfg.scale),
+    glass: String(cfg.glass),
+    lines: String(cfg.lines),
+    meta: String(cfg.meta),
+    cover: String(cfg.cover),
+    progress: String(cfg.progress),
+    stroke: String(cfg.stroke)
+  });
+  return `${baseURL}/lyrics-win.html?${q.toString()}`;
+}
 let tray = null;
 let baseURL = '';
 let quitting = false;
@@ -335,8 +379,10 @@ function closeSceneWindow() {
   notifySceneState();
 }
 
-function createSceneWindow(mode) {
+function createSceneWindow(mode, config) {
   if (!baseURL || !['game', 'listen'].includes(mode)) return false;
+  const cfg = normalizeSceneConfig(mode, config || scenePrefs[mode]);
+  scenePrefs[mode] = cfg;
 
   // 普通桌面歌词和全屏场景不要叠在一起，只保留用户刚打开的那一个。
   if (lyricsWin && !lyricsWin.isDestroyed()) lyricsWin.close();
@@ -387,7 +433,7 @@ function createSceneWindow(mode) {
   try { sceneWin.setIgnoreMouseEvents(true, { forward: true }); } catch (e) { /* ignore */ }
   try { sceneWin.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
 
-  sceneWin.loadURL(`${baseURL}/lyrics-win.html?scene=${encodeURIComponent(mode)}`);
+  sceneWin.loadURL(sceneURL(mode, cfg));
   sceneWin.once('ready-to-show', () => {
     if (!sceneWin || sceneWin.isDestroyed()) return;
     sceneWin.showInactive();
@@ -402,13 +448,13 @@ function createSceneWindow(mode) {
   return true;
 }
 
-function toggleSceneWindow(mode) {
+function toggleSceneWindow(mode, config) {
   if (!['game', 'listen'].includes(mode)) return sceneState();
   if (sceneWin && !sceneWin.isDestroyed() && sceneMode === mode) {
     closeSceneWindow();
     return sceneState();
   }
-  if (createSceneWindow(mode)) return sceneState();
+  if (createSceneWindow(mode, config)) return sceneState();
   return { active: false, mode: '', displayId: '' };
 }
 
@@ -969,9 +1015,22 @@ ipcMain.handle('lyrics:lock', (_e, v) => {
   return lyricsLocked;
 });
 
-ipcMain.handle('scene:toggle', (_e, mode) => toggleSceneWindow(String(mode || '')));
+ipcMain.handle('scene:toggle', (_e, mode, config) => toggleSceneWindow(String(mode || ''), config));
 ipcMain.handle('scene:close', () => { closeSceneWindow(); return sceneState(); });
 ipcMain.handle('scene:state', () => sceneState());
+ipcMain.handle('scene:prefs', (_e, prefs = {}) => {
+  scenePrefs.game = normalizeSceneConfig('game', prefs.game);
+  scenePrefs.listen = normalizeSceneConfig('listen', prefs.listen);
+  return scenePrefs;
+});
+ipcMain.handle('scene:config', (_e, mode, config) => {
+  const m = ['game', 'listen'].includes(String(mode)) ? String(mode) : 'game';
+  scenePrefs[m] = normalizeSceneConfig(m, config);
+  if (sceneWin && !sceneWin.isDestroyed() && sceneMode === m) {
+    sceneWin.webContents.send('scene:config', scenePrefs[m]);
+  }
+  return scenePrefs[m];
+});
 
 ipcMain.handle('tags:write', (_e, payload = {}) => {
   try {

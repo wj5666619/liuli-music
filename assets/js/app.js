@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.34.1';
+const APP_VERSION = '0.35.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -145,7 +145,7 @@ const EQ_BANDS = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
 const LYRIC_TRANS_KEY = 'liuli-lyric-trans';
 const LYRIC_ROMA_KEY = 'liuli-lyric-roma';
-const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple', mode: 'panel', stroke: false, strokeColor: '#0b0d12' };
+const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple', mode: 'panel', align: 'center', stroke: false, strokeWidth: .65, strokeColor: '#0b0d12' };
 const LYRICS_COLORS = {
   accent: null,
   white: '#f4f6fb',
@@ -164,7 +164,9 @@ function normalizeLyricsStyle(raw) {
     color: Object.prototype.hasOwnProperty.call(LYRICS_COLORS, s.color) ? s.color : 'accent',
     lines: ['triple', 'double', 'single'].includes(s.lines) ? s.lines : 'triple',
     mode: s.mode === 'text' ? 'text' : 'panel',
+    align: ['center', 'left'].includes(s.align) ? s.align : 'center',
     stroke: s.stroke === true,
+    strokeWidth: clamp(Number(s.strokeWidth) || DEFAULT_LYRICS_STYLE.strokeWidth, .5, 3),
     strokeColor: /^#[0-9a-f]{6}$/i.test(String(s.strokeColor || '')) ? String(s.strokeColor) : DEFAULT_LYRICS_STYLE.strokeColor
   };
 }
@@ -281,6 +283,41 @@ let lyricsWin = null;
 let lyricsActive = false;
 let lyricsTimer = null;
 let sceneMode = '';
+
+/* 游戏 / 听歌悬浮层的可调外观。数值越小越克制，默认值偏向“不挡视野”。 */
+const SCENE_DEFAULT = {
+  game: { align: 'top', offset: 9, width: 90, scale: 1, glass: .65, lines: 2, meta: 1, cover: 0, progress: 0, stroke: 1 },
+  listen: { align: 'bottom', offset: 6, width: 88, scale: 1, glass: .8, lines: 3, meta: 1, cover: 1, progress: 1, stroke: .65 }
+};
+const SCENE_LIMITS = {
+  offset: [2, 24], width: [56, 100], scale: [.8, 1.5], glass: [0, 1], lines: [1, 3], stroke: [0, 3]
+};
+function normalizeSceneSettings(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const one = mode => {
+    const d = SCENE_DEFAULT[mode];
+    const s = source[mode] && typeof source[mode] === 'object' ? source[mode] : {};
+    const pick = (key, fallback) => {
+      const n = Number(s[key]);
+      return Number.isFinite(n) ? clamp(n, SCENE_LIMITS[key][0], SCENE_LIMITS[key][1]) : fallback;
+    };
+    return {
+      align: ['top', 'center', 'bottom'].includes(s.align) ? s.align : d.align,
+      offset: Math.round(pick('offset', d.offset)),
+      width: Math.round(pick('width', d.width)),
+      scale: Math.round(pick('scale', d.scale) * 100) / 100,
+      glass: Math.round(pick('glass', d.glass) * 100) / 100,
+      lines: Math.round(pick('lines', d.lines)),
+      meta: s.meta === undefined ? d.meta : (s.meta ? 1 : 0),
+      cover: s.cover === undefined ? d.cover : (s.cover ? 1 : 0),
+      progress: s.progress === undefined ? d.progress : (s.progress ? 1 : 0),
+      stroke: Math.round(pick('stroke', d.stroke) * 100) / 100
+    };
+  };
+  return { game: one('game'), listen: one('listen') };
+}
+let sceneSettings = normalizeSceneSettings(null);
+let sceneTuneMode = '';
 
 /* ---------------- 小工具 ---------------- */
 const icon = (name, cls = 'ic') => `<svg class="${cls}"><use href="#i-${name}"/></svg>`;
@@ -6704,7 +6741,7 @@ function coverDataURL(t) {
 function openDesktopLyrics() {
   if (window.liuliDesktop && window.liuliDesktop.openLyrics) {
     window.liuliDesktop.openLyrics();
-    toast(lyricsStyle.mode === 'text' ? '纯文字桌面歌词已开启：只有文字，透明度 100%' : '桌面歌词已开启（可拖动、置顶）');
+    toast(lyricsStyle.mode === 'text' ? '纯文字桌面歌词已开启：只显示歌词，可在外观里调透明度与对齐' : '桌面歌词已开启（可拖动、置顶）');
     return;
   }
   if (lyricsWin && !lyricsWin.closed) { lyricsWin.focus(); return; }
@@ -6713,11 +6750,11 @@ function openDesktopLyrics() {
   const top = Math.max(0, Math.round(window.screenY + window.outerHeight - h - 60));
   lyricsWin = window.open('lyrics-win.html', 'liuli-lyrics', `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,resizable=yes`);
   if (!lyricsWin) { toast('浏览器拦截了弹窗，请允许这个站点弹出窗口', true, 3500); return; }
-  toast(lyricsStyle.mode === 'text' ? '纯文字桌面歌词已开启：只有文字，透明度 100%' : '桌面歌词已开启，拖动窗口边缘可调整');
+  toast(lyricsStyle.mode === 'text' ? '纯文字桌面歌词已开启：只显示歌词，可在外观里调透明度与对齐' : '桌面歌词已开启，拖动窗口边缘可调整');
 }
 
 function openTextDesktopLyrics() {
-  updateLyricsStyle({ mode: 'text', opacity: 1 });
+  updateLyricsStyle({ mode: 'text' });
   openDesktopLyrics();
 }
 
@@ -6766,7 +6803,7 @@ async function toggleSceneMode(mode) {
     return;
   }
   try {
-    const st = await window.liuliDesktop.sceneToggle(mode);
+    const st = await window.liuliDesktop.sceneToggle(mode, sceneSettings[mode]);
     applySceneState(st || {});
     if (st?.active && st.mode === mode) {
       toast(mode === 'game'
@@ -6780,11 +6817,143 @@ async function toggleSceneMode(mode) {
   }
 }
 
+function saveSceneSetting(mode, key, value) {
+  sceneSettings = normalizeSceneSettings({
+    ...sceneSettings,
+    [mode]: { ...sceneSettings[mode], [key]: value }
+  });
+  saveSetting('sceneSettings', sceneSettings);
+  if (sceneMode === mode && window.liuliDesktop?.sceneConfig) {
+    window.liuliDesktop.sceneConfig(mode, sceneSettings[mode]).catch(() => {});
+  }
+}
+
+function sceneSettingLabel(mode, key, value) {
+  const suffix = { offset: '%', width: '%', scale: '×', glass: '%', stroke: 'px' }[key] || '';
+  if (key === 'scale') return `${Math.round(Number(value) * 100)}${suffix}`;
+  if (key === 'glass') return `${Math.round(Number(value) * 100)}${suffix}`;
+  if (key === 'stroke') return Number(value) ? `${Number(value)}${suffix}` : '关闭';
+  return `${value}${suffix}`;
+}
+
+function sceneTuneForm(mode) {
+  const c = sceneSettings[mode];
+  const label = mode === 'game' ? '游戏模式' : '听歌模式';
+  const alignLabel = { top: '顶部', center: '居中', bottom: '底部' }[c.align] || '顶部';
+  return `
+    <div class="scene-head scene-tune-head">
+      <div>
+        <span class="scene-kicker">SCENE TUNING · ${label}</span>
+        <h3>${label}外观</h3>
+      </div>
+      <span class="scene-state ${sceneMode === mode ? 'on' : ''}">${sceneMode === mode ? '正在运行 · 改动实时生效' : '未开启 · 改动会保存'}</span>
+    </div>
+    <p class="scene-lead">这里只调悬浮歌词的排版和可读性，不改动播放器本身。拖动滑杆就会立刻保存；${mode === 'game' ? '游戏里优先保证不挡视野。' : '桌面背景较亮时，建议提高背景浓度或保留描边。'}</p>
+    <div class="scene-tune-grid">
+      <section class="scene-tune-block">
+        <div class="scene-tune-title"><strong>位置与尺寸</strong><em>${alignLabel} · 宽度 ${c.width}%</em></div>
+        <div class="scene-tune-row"><span>停在屏幕</span><div class="scene-tune-seg" data-scene-seg="align">
+          <button data-val="top" class="${c.align === 'top' ? 'active' : ''}">顶部</button>
+          <button data-val="center" class="${c.align === 'center' ? 'active' : ''}">居中</button>
+          <button data-val="bottom" class="${c.align === 'bottom' ? 'active' : ''}">底部</button>
+        </div></div>
+        <label class="scene-tune-range"><span>距边缘 <b>${c.offset}%</b></span><input type="range" min="2" max="24" step="1" value="${c.offset}" data-scene-range="offset" aria-label="距屏幕边缘"></label>
+        <label class="scene-tune-range"><span>最大宽度 <b>${c.width}%</b></span><input type="range" min="56" max="100" step="2" value="${c.width}" data-scene-range="width" aria-label="最大宽度"></label>
+        <label class="scene-tune-range"><span>字号 <b>${Math.round(c.scale * 100)}%</b></span><input type="range" min="0.8" max="1.5" step="0.05" value="${c.scale}" data-scene-range="scale" aria-label="字号"></label>
+      </section>
+      <section class="scene-tune-block">
+        <div class="scene-tune-title"><strong>显示内容</strong><em>${c.lines} 行歌词</em></div>
+        <div class="scene-tune-row"><span>歌词行数</span><div class="scene-tune-seg" data-scene-seg="lines">
+          <button data-val="1" class="${c.lines === 1 ? 'active' : ''}">单行</button>
+          <button data-val="2" class="${c.lines === 2 ? 'active' : ''}">双行</button>
+          <button data-val="3" class="${c.lines === 3 ? 'active' : ''}">三行</button>
+        </div></div>
+        <div class="scene-tune-switches">
+          <label class="switch-line"><input type="checkbox" data-scene-check="meta" ${c.meta ? 'checked' : ''}><span>歌曲信息</span><em>歌名、歌手和模式标签</em></label>
+          <label class="switch-line"><input type="checkbox" data-scene-check="cover" ${c.cover ? 'checked' : ''}><span>封面</span><em>游戏模式默认隐藏</em></label>
+          <label class="switch-line"><input type="checkbox" data-scene-check="progress" ${c.progress ? 'checked' : ''}><span>进度与时间</span><em>底部细进度条</em></label>
+        </div>
+      </section>
+      <section class="scene-tune-block">
+        <div class="scene-tune-title"><strong>可读性</strong><em>背景越花，参数越高</em></div>
+        <label class="scene-tune-range"><span>背景浓度 <b>${Math.round(c.glass * 100)}%</b></span><input type="range" min="0" max="1" step="0.05" value="${c.glass}" data-scene-range="glass" aria-label="背景浓度"></label>
+        <label class="scene-tune-range"><span>文字描边 <b>${c.stroke ? c.stroke + 'px' : '关闭'}</b></span><input type="range" min="0" max="3" step="0.25" value="${c.stroke}" data-scene-range="stroke" aria-label="文字描边"></label>
+        <div class="scene-note scene-tune-note"><span>鼠标始终穿透，不会挡住游戏操作；快捷键 Ctrl+Alt+${mode === 'game' ? 'G' : 'M'} 可随时关闭。</span></div>
+      </section>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" data-scene-back>返回模式选择</button>
+      <button class="btn" data-scene-reset>恢复此模式默认</button>
+      <button class="btn primary" data-close>完成</button>
+    </div>`;
+}
+
+function bindSceneTune(card, mode) {
+  const titles = card.querySelectorAll('.scene-tune-title em');
+  const posTitle = titles[0];
+  const lineTitle = titles[1];
+  const alignText = c => ({ top: '顶部', center: '居中', bottom: '底部' }[c.align] || '顶部');
+  const refresh = () => {
+    const c = sceneSettings[mode];
+    card.querySelectorAll('[data-scene-range]').forEach(input => {
+      const key = input.dataset.sceneRange;
+      const b = input.parentElement.querySelector('b');
+      input.value = c[key];
+      if (b) b.textContent = sceneSettingLabel(mode, key, c[key]);
+    });
+    if (posTitle) posTitle.textContent = `${alignText(c)} · 宽度 ${c.width}%`;
+    if (lineTitle) lineTitle.textContent = `${c.lines} 行歌词`;
+  };
+  card.querySelectorAll('[data-scene-seg]').forEach(seg => {
+    seg.onclick = e => {
+      const b = e.target.closest('[data-val]');
+      if (!b) return;
+      const key = seg.dataset.sceneSeg;
+      saveSceneSetting(mode, key, key === 'lines' ? Number(b.dataset.val) : b.dataset.val);
+      seg.querySelectorAll('[data-val]').forEach(x => x.classList.toggle('active', x === b));
+      refresh();
+    };
+  });
+  card.querySelectorAll('[data-scene-range]').forEach(input => {
+    input.oninput = () => {
+      const key = input.dataset.sceneRange;
+      saveSceneSetting(mode, key, Number(input.value));
+      const b = input.parentElement.querySelector('b');
+      if (b) b.textContent = sceneSettingLabel(mode, key, sceneSettings[mode][key]);
+      if (key === 'width' && posTitle) posTitle.textContent = `${alignText(sceneSettings[mode])} · 宽度 ${sceneSettings[mode].width}%`;
+    };
+  });
+  card.querySelectorAll('[data-scene-check]').forEach(input => {
+    input.onchange = () => saveSceneSetting(mode, input.dataset.sceneCheck, input.checked ? 1 : 0);
+  });
+  card.querySelector('[data-scene-reset]').onclick = () => {
+    sceneSettings = normalizeSceneSettings({ ...sceneSettings, [mode]: SCENE_DEFAULT[mode] });
+    saveSetting('sceneSettings', sceneSettings);
+    if (sceneMode === mode && window.liuliDesktop?.sceneConfig) window.liuliDesktop.sceneConfig(mode, sceneSettings[mode]).catch(() => {});
+    openSceneTune(mode);
+    toast(`${mode === 'game' ? '游戏' : '听歌'}模式外观已恢复默认`);
+  };
+  card.querySelector('[data-scene-back]').onclick = () => openSceneModal();
+  card.querySelector('[data-close]').onclick = closeSceneModal;
+}
+
+function openSceneTune(mode) {
+  if (!['game', 'listen'].includes(mode)) return;
+  sceneTuneMode = mode;
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card scene-card';
+  $('modal').onclick = e => { if (e.target === $('modal')) closeSceneModal(); };
+  card.innerHTML = sceneTuneForm(mode);
+  bindSceneTune(card, mode);
+}
+
 function openSceneModal() {
+  sceneTuneMode = '';
   const canUse = !!window.liuliDesktop?.sceneToggle;
   const card = $('modalCard');
   $('modal').hidden = false;
-  card.classList.add('scene-card');
+  card.className = 'modal-card scene-card';
   $('modal').onclick = e => { if (e.target === $('modal')) closeSceneModal(); };
   card.innerHTML = `
     <div class="scene-head">
@@ -6798,26 +6967,28 @@ function openSceneModal() {
           ? '听歌模式正在运行：歌词沉在屏幕底部，浏览其他应用时也能看到。'
           : '当前没有运行悬浮场景。'}</span>
     </div>
-    <p class="scene-lead">把歌词铺在正在运行的游戏或其他应用上层。窗口全屏透明、不抢焦点、鼠标直接穿透，操作游戏不会被挡住；用快捷键或这里随时关闭。</p>
+    <p class="scene-lead">把歌词铺在正在运行的游戏或其他应用上层。窗口全屏透明、不抢焦点、鼠标直接穿透，操作游戏不会被挡住；每个模式都可以单独调位置、字号、行数和背景浓度。</p>
     <div class="scene-grid">
-      <button class="scene-mode-card" id="sceneCard_game" data-mode="game" ${canUse ? '' : 'disabled'}>
+      <div class="scene-mode-card ${canUse ? '' : 'is-disabled'}" id="sceneCard_game" data-mode="game" role="button" tabindex="0" aria-disabled="${canUse ? 'false' : 'true'}">
         <span class="scene-ico game">${icon('game')}</span>
         <span class="scene-copy">
           <strong>游戏模式</strong>
-          <em>顶部双行歌词，强描边，尽量不挡视野</em>
+          <em>双行歌词，强描边，尽量不挡视野</em>
           <small>建议游戏用「无边框全屏」或「窗口化」 · Ctrl+Alt+G</small>
+          <button class="scene-edit" data-edit="game">调校外观</button>
         </span>
         <span class="scene-go" data-go>${canUse ? (sceneMode === 'game' ? '关闭' : sceneMode ? '切换' : '开启') : '桌面版可用'}</span>
-      </button>
-      <button class="scene-mode-card" id="sceneCard_listen" data-mode="listen" ${canUse ? '' : 'disabled'}>
+      </div>
+      <div class="scene-mode-card ${canUse ? '' : 'is-disabled'}" id="sceneCard_listen" data-mode="listen" role="button" tabindex="0" aria-disabled="${canUse ? 'false' : 'true'}">
         <span class="scene-ico listen">${icon('headphones')}</span>
         <span class="scene-copy">
           <strong>听歌模式</strong>
-          <em>底部液态玻璃歌词卡，带歌曲信息和进度</em>
+          <em>液态玻璃歌词卡，可带歌曲信息和进度</em>
           <small>看网页、视频或桌面时也能沉浸跟唱 · Ctrl+Alt+M</small>
+          <button class="scene-edit" data-edit="listen">调校外观</button>
         </span>
         <span class="scene-go" data-go>${canUse ? (sceneMode === 'listen' ? '关闭' : sceneMode ? '切换' : '开启') : '桌面版可用'}</span>
-      </button>
+      </div>
     </div>
     <div class="scene-note">
       <span>${canUse ? '悬浮层默认覆盖鼠标所在的那块屏幕。' : '当前是网页版，安装桌面客户端后才能跨应用置顶。'}</span>
@@ -6829,7 +7000,19 @@ function openSceneModal() {
     </div>`;
   paintSceneUi();
   card.querySelectorAll('[data-mode]').forEach(el => {
-    el.onclick = () => toggleSceneMode(el.dataset.mode);
+    el.onclick = e => {
+      if (e.target.closest('[data-edit]') || el.getAttribute('aria-disabled') === 'true') return;
+      toggleSceneMode(el.dataset.mode);
+    };
+    el.onkeydown = e => {
+      if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('[data-edit]')) {
+        e.preventDefault();
+        toggleSceneMode(el.dataset.mode);
+      }
+    };
+  });
+  card.querySelectorAll('[data-edit]').forEach(el => {
+    el.onclick = e => { e.stopPropagation(); openSceneTune(el.dataset.edit); };
   });
   const stop = card.querySelector('[data-stop]');
   if (stop) stop.onclick = async () => {
@@ -6987,8 +7170,7 @@ function lyricsColorValue(color) {
 }
 
 function updateLyricsStyle(patch) {
-  const next = patch?.mode === 'text' ? { ...patch, opacity: 1 } : patch;
-  lyricsStyle = normalizeLyricsStyle({ ...lyricsStyle, ...next });
+  lyricsStyle = normalizeLyricsStyle({ ...lyricsStyle, ...patch });
   try { localStorage.setItem(LYRICS_STYLE_KEY, JSON.stringify(lyricsStyle)); } catch (e) { /* ignore */ }
   renderLyricsStyleForm();
   pushLyricsState(false);
@@ -7015,13 +7197,23 @@ function renderLyricsStyleForm() {
     stroke.checked = lyricsStyle.stroke;
     $('lsStrokeColor').disabled = !lyricsStyle.stroke;
     $('lsStrokeColor').value = lyricsStyle.strokeColor;
+    const width = $('lsStrokeWidth');
+    if (width) {
+      width.value = lyricsStyle.strokeWidth;
+      width.disabled = !lyricsStyle.stroke;
+      $('lsStrokeWidthVal').textContent = lyricsStyle.stroke ? `${lyricsStyle.strokeWidth.toFixed(2).replace(/0$/, '')}px` : '关闭';
+    }
   }
+  document.querySelectorAll('#lsAlign button').forEach(b => {
+    b.classList.toggle('active', b.dataset.align === lyricsStyle.align);
+  });
   const pv = $('lsPreview');
   if (pv) {
     pv.style.fontSize = `${Math.max(14, Math.round(lyricsStyle.fontSize * 0.58))}px`;
     pv.style.opacity = lyricsStyle.opacity;
     pv.style.color = lyricsColorValue(lyricsStyle.color);
-    pv.style.webkitTextStroke = lyricsStyle.stroke ? `0.65px ${lyricsStyle.strokeColor}` : '';
+    pv.style.textAlign = lyricsStyle.align;
+    pv.style.webkitTextStroke = lyricsStyle.stroke ? `${lyricsStyle.strokeWidth}px ${lyricsStyle.strokeColor}` : '';
   }
 }
 
@@ -7041,7 +7233,7 @@ function openLyricsStyleModal() {
   card.classList.add('lyr-style-card');
   card.innerHTML = `
     <h3>桌面歌词外观</h3>
-    <p>设置会实时同步到桌面歌词窗，只影响歌词显示，不改动音频和 LRC 文件。「纯文字」会隐藏封面、歌名和面板背景，并把文字透明度滑杆拉到 100%。</p>
+    <p>设置会实时同步到桌面歌词窗，只影响歌词显示，不改动音频和 LRC 文件。「纯文字」会隐藏封面、歌名和面板背景，但仍保留你设置的透明度、颜色、行数与对齐；背景越花，建议保留一点描边。</p>
     <div class="lyr-style-form">
       <div class="lyr-style-row"><span>显示方式</span><div class="lyr-style-seg" id="lsModes">
         <button data-mode="panel">完整面板</button>
@@ -7054,7 +7246,14 @@ function openLyricsStyleModal() {
         <input id="lsOpacity" type="range" min="0.35" max="1" step="0.01" aria-label="桌面歌词透明度">
       </label>
       <div class="lyr-style-row"><span>颜色</span><div class="lyr-style-colors" id="lsColors">${colorButtons}</div></div>
-      <label class="lyr-style-row lyr-stroke-row"><span>文字描边</span><span class="lyr-stroke-tools"><input id="lsStroke" type="checkbox" aria-label="桌面歌词文字描边"><input id="lsStrokeColor" type="color" aria-label="描边颜色"></span></label>
+      <div class="lyr-style-row"><span>对齐</span><div class="lyr-style-seg" id="lsAlign">
+        <button data-align="center">居中</button>
+        <button data-align="left">左对齐</button>
+      </div></div>
+      <div class="lyr-style-row lyr-stroke-row"><span>文字描边</span><span class="lyr-stroke-tools"><input id="lsStroke" type="checkbox" aria-label="桌面歌词文字描边"><input id="lsStrokeColor" type="color" aria-label="描边颜色"></span></label>
+      <label class="lyr-style-row"><span class="row-top"><span>描边粗细</span><output id="lsStrokeWidthVal"></output></span>
+        <input id="lsStrokeWidth" type="range" min="0.5" max="3" step="0.25" aria-label="描边粗细">
+      </label>
       <div class="lyr-style-row"><span>行数</span><div class="lyr-style-seg" id="lsLines">
         <button data-lines="triple">三行</button>
         <button data-lines="double">双行</button>
@@ -7079,6 +7278,11 @@ function openLyricsStyleModal() {
   };
   $('lsStroke').onchange = e => updateLyricsStyle({ stroke: e.target.checked });
   $('lsStrokeColor').oninput = e => updateLyricsStyle({ strokeColor: e.target.value });
+  $('lsStrokeWidth').oninput = e => updateLyricsStyle({ strokeWidth: Number(e.target.value) });
+  $('lsAlign').onclick = e => {
+    const b = e.target.closest('[data-align]');
+    if (b) updateLyricsStyle({ align: b.dataset.align });
+  };
   $('lsModes').onclick = e => {
     const b = e.target.closest('[data-mode]');
     if (b) updateLyricsStyle({ mode: b.dataset.mode });
@@ -13396,6 +13600,7 @@ function openOptionsModal() {
       </div>
       <label class="options-range"><span>播放速度</span><input id="optRate" type="range" min="0.5" max="2" step="0.05" value="${state.rate}" aria-label="播放速度"><b id="optRateVal">${state.rate}×</b></label>
       <label class="options-range"><span>音量</span><input id="optVolume" type="range" min="0" max="1" step="0.01" value="${state.muted ? 0 : state.volume}" aria-label="音量"><b id="optVolumeVal">${Math.round((state.muted ? 0 : state.volume) * 100)}%</b></label>
+      <div class="options-hint">列表循环按顺序播完再回到第一首；单曲循环只重复当前这首；随机播放会打乱队列，适合长时间背景听歌。</div>
       <div class="options-switches">
         <label class="switch-line"><input type="checkbox" id="optCrossfade" ${state.crossfade ? 'checked' : ''}><span>切歌淡入淡出</span><em>换歌时交叉过渡，减少突兀</em></label>
         <label class="switch-line"><input type="checkbox" id="optGapless" ${state.gapless ? 'checked' : ''}><span>本地无缝播放</span><em>提前解码下一首，接缝更小</em></label>
@@ -13412,13 +13617,18 @@ function openOptionsModal() {
     </section>
 
     <section class="options-section">
-      <div class="options-section-head"><strong>歌词</strong><em>${lyricRomaOn ? '音译已开' : '音译关闭'}</em></div>
+      <div class="options-section-head"><strong>歌词</strong><em>${lyricsStyle.mode === 'text' ? '纯文字' : '完整面板'} · ${lyricRomaOn ? '音译已开' : '音译关闭'}</em></div>
+      <div class="options-seg" role="group" aria-label="桌面歌词显示方式">
+        <button class="${lyricsStyle.mode === 'panel' ? 'active' : ''}" data-opt-lyr="panel">完整面板</button>
+        <button class="${lyricsStyle.mode === 'text' ? 'active' : ''}" data-opt-lyr="text">纯文字</button>
+      </div>
+      <div class="options-hint">${lyricsStyle.mode === 'text' ? '纯文字只显示歌词，透明度、颜色、行数和左右对齐仍可单独调。' : '完整面板会显示封面、歌名和控制条，适合放在桌面角落。'}</div>
       <div class="options-switches">
         <label class="switch-line"><input type="checkbox" id="optRoma" ${lyricRomaOn ? 'checked' : ''}><span>音译 / 罗马音</span><em>有音译歌词时自动显示</em></label>
       </div>
       <div class="options-shortcuts">
         <button data-opt-open="desktop">${icon('desktop')}<span>桌面歌词</span></button>
-        <button data-opt-open="lyrics">${icon('lyrics')}<span>歌词外观</span></button>
+        <button data-opt-open="lyrics">${icon('lyrics')}<span>歌词外观 / 纯文字</span></button>
       </div>
     </section>
 
@@ -13486,6 +13696,13 @@ function openOptionsModal() {
     toast(`在线播放音质：${qLabels[state.mfQuality]}，下一首生效`);
   };
   card.querySelector('#optRoma').onchange = e => setLyricRoma(e.target.checked);
+  card.querySelectorAll('[data-opt-lyr]').forEach(btn => {
+    btn.onclick = () => {
+      updateLyricsStyle({ mode: btn.dataset.optLyr });
+      openOptionsModal();
+      toast(btn.dataset.optLyr === 'text' ? '桌面歌词已切到纯文字：设置项仍可单独调整' : '桌面歌词已切回完整面板');
+    };
+  });
   card.querySelector('#optLowMemory').onchange = e => {
     state.lowMemory = !!e.target.checked;
     applyPerformanceMode();
@@ -13941,6 +14158,8 @@ async function boot() {
       }));
     }
     if (settings[STATS_KEY]) state.stats = normalizeStats(settings[STATS_KEY]);
+    sceneSettings = normalizeSceneSettings(settings.sceneSettings);
+    if (window.liuliDesktop?.scenePrefs) window.liuliDesktop.scenePrefs(sceneSettings).catch(() => {});
   } catch (e) {
     console.error(e);
   }
@@ -14083,7 +14302,7 @@ async function boot() {
     state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
-    openSceneModal, toggleSceneMode, applySceneState,
+    openSceneModal, openSceneTune, toggleSceneMode, applySceneState, sceneSettings: () => sceneSettings, lyricsStyle: () => lyricsStyle,
     fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
     lrclibBestLyrics, queueRemoteLyricsFallback, openLyricsEditor, cycleTrackQuality, toggleLyricRoma, setLyricRoma, buildLyricRows,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,

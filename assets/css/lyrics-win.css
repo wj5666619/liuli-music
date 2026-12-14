@@ -50,6 +50,7 @@ body{
 .dl-tr{display:block;margin-top:1px;font-size:.48em;line-height:1.35;font-weight:400;letter-spacing:0;opacity:.72;color:rgba(244,246,251,.9)}
 [data-theme="light"] .dl-tr{color:rgba(19,22,32,.8)}
 #dl[data-lines="double"] .dl-line.prev{display:none}
+#dl[data-align="left"] .dl-line{text-align:left}
 #dl[data-lines="single"] .dl-line.prev,#dl[data-lines="single"] .dl-line.next{display:none}
 .kara{
   background:linear-gradient(90deg, var(--lyr-accent) var(--p,0%), rgba(244,246,251,.72) var(--p,0%));
@@ -84,7 +85,7 @@ body{
 .dl[data-mode="text"]:hover .dl-top,.dl[data-mode="text"].locked .dl-top{opacity:1;pointer-events:auto}
 .dl[data-mode="text"] .dl-actions{opacity:1;margin-left:0}
 .dl[data-mode="text"] .dl-hint{display:none}
-.dl[data-mode="text"] .dl-lines{opacity:1}
+.dl[data-mode="text"] .dl-lines{opacity:var(--lyr-opacity)}
 .dl[data-mode="text"] .dl-line.cur{font-weight:700;filter:drop-shadow(0 2px 4px rgba(0,0,0,.85)) drop-shadow(0 0 12px rgba(0,0,0,.45))}
 .dl[data-mode="text"] .dl-line.prev,.dl[data-mode="text"] .dl-line.next{opacity:.55;text-shadow:0 1px 8px rgba(0,0,0,.55)}
 .dl[data-mode="text"] .kara:not(.words){background:linear-gradient(90deg,var(--lyr-accent) var(--p,0%),#f4f6fb var(--p,0%));-webkit-background-clip:text;background-clip:text}
@@ -205,12 +206,43 @@ body[data-scene="listen"] .scene-progress{flex:1}
 body[data-scene="listen"] .scene.no-lyrics .scene-current{font-size:clamp(20px,1.9vw,32px);opacity:.78}
 
 @media (max-width:700px){
-  body[data-scene="game"] .scene-stage{width:94vw;margin-top:8vh}
-  body[data-scene="listen"] .scene-stage{width:94vw;padding:15px 18px 13px;border-radius:22px}
+  body[data-scene="game"] .scene-stage{width:94vw;margin-top:max(var(--scene-offset, 8vh), 18px)}
+  body[data-scene="listen"] .scene-stage{width:94vw;margin-bottom:max(var(--scene-offset, 5vh), 14px);padding:15px 18px 13px;border-radius:22px}
   body[data-scene="listen"] .scene-meta{padding-right:0;flex-wrap:wrap}
   body[data-scene="listen"] .scene-badge{position:static;margin-left:auto}
 }
 
+
+/* 场景外观设置：位置 / 宽度 / 字号 / 行数 / 信息 / 背景浓度 */
+body[data-scene-align="top"] .scene{align-items:flex-start}
+body[data-scene-align="center"] .scene{align-items:center}
+body[data-scene-align="bottom"] .scene{align-items:flex-end}
+body[data-scene] .scene-stage{width:min(calc(var(--scene-width, 90) * 1vw), 96vw)}
+body[data-scene-align="top"] .scene-stage{margin-top:max(var(--scene-offset, 9vh), 24px);margin-bottom:0}
+body[data-scene-align="bottom"] .scene-stage{margin-bottom:max(var(--scene-offset, 6vh), 16px);margin-top:0}
+body[data-scene-align="center"] .scene-stage{margin-top:0;margin-bottom:0}
+body[data-scene="game"] .scene-glow{opacity:calc(var(--scene-glass, .65) * .9)}
+body[data-scene="listen"] .scene-stage{
+  background:linear-gradient(135deg,rgba(18,20,32,var(--scene-stage-alpha,.72)),rgba(10,12,20,var(--scene-stage-alpha-2,.5)));
+  backdrop-filter:blur(calc(14px + var(--scene-glass, .8) * 16px)) saturate(145%);
+  -webkit-backdrop-filter:blur(calc(14px + var(--scene-glass, .8) * 16px)) saturate(145%);
+}
+body[data-scene="game"] .scene-current{font-size:calc(clamp(30px,3.1vw,54px) * var(--scene-scale,1))}
+body[data-scene="game"] .scene-next{font-size:calc(clamp(15px,1.45vw,25px) * var(--scene-scale,1))}
+body[data-scene="listen"] .scene-current{font-size:calc(clamp(27px,2.7vw,46px) * var(--scene-scale,1))}
+body[data-scene="listen"] .scene-prev{font-size:calc(clamp(12px,1.15vw,18px) * var(--scene-scale,1))}
+body[data-scene="listen"] .scene-next{font-size:calc(clamp(13px,1.2vw,19px) * var(--scene-scale,1))}
+body[data-scene="game"] .scene-names strong{font-size:calc(13px * var(--scene-scale,1))}
+body[data-scene="game"] .scene-names em{font-size:calc(10.5px * var(--scene-scale,1))}
+body[data-scene-lines="1"] .scene-prev,body[data-scene-lines="1"] .scene-next{display:none}
+body[data-scene-lines="2"] .scene-prev{display:none}
+body[data-scene="game"][data-scene-lines="3"] .scene-prev{display:block}
+body[data-scene-meta="0"] .scene-meta{display:none}
+body[data-scene-cover="0"] .scene-cover{display:none}
+body[data-scene="game"][data-scene-cover="1"] .scene-cover{display:grid}
+body[data-scene-progress="0"] .scene-foot{display:none}
+body[data-scene="game"][data-scene-progress="1"] .scene-foot{display:flex}
+body[data-scene-meta="0"] .scene-stage{gap:6px}
 
 /* MusicFree 同款桌面歌词描边（默认关闭，避免改变原有通透观感） */
 .dl-line.cur,.scene-current{

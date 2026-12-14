@@ -22,6 +22,67 @@ if (SCENE_MODE) {
   document.title = SCENE_MODE === 'game' ? '游戏歌词 · 琉音' : '听歌歌词 · 琉音';
 }
 
+function sceneNumber(value, fallback, min, max) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+function sceneFlag(value, fallback) {
+  if (value === undefined || value === null || value === '') return fallback ? 1 : 0;
+  return String(value) === '1' || String(value) === 'true' ? 1 : 0;
+}
+
+function readSceneConfig() {
+  const q = new URLSearchParams(location.search);
+  const d = SCENE_MODE === 'game'
+    ? { align: 'top', offset: 9, width: 90, scale: 1, glass: .65, lines: 2, meta: 1, cover: 0, progress: 0, stroke: 1 }
+    : { align: 'bottom', offset: 6, width: 88, scale: 1, glass: .8, lines: 3, meta: 1, cover: 1, progress: 1, stroke: .65 };
+  return {
+    align: ['top', 'center', 'bottom'].includes(q.get('align')) ? q.get('align') : d.align,
+    offset: sceneNumber(q.get('off'), d.offset, 2, 24),
+    width: sceneNumber(q.get('width'), d.width, 56, 100),
+    scale: sceneNumber(q.get('scale'), d.scale, .8, 1.5),
+    glass: sceneNumber(q.get('glass'), d.glass, 0, 1),
+    lines: sceneNumber(q.get('lines'), d.lines, 1, 3),
+    meta: sceneFlag(q.get('meta'), d.meta),
+    cover: sceneFlag(q.get('cover'), d.cover),
+    progress: sceneFlag(q.get('progress'), d.progress),
+    stroke: sceneNumber(q.get('stroke'), d.stroke, 0, 3)
+  };
+}
+
+function applySceneConfig(cfg) {
+  if (!SCENE_MODE) return;
+  const c = {
+    ...readSceneConfig(),
+    ...(cfg && typeof cfg === 'object' ? cfg : {})
+  };
+  const root = document.body.style;
+  root.setProperty('--scene-offset', `${sceneNumber(c.offset, 9, 2, 24)}vh`);
+  root.setProperty('--scene-width', String(sceneNumber(c.width, 90, 56, 100)));
+  root.setProperty('--scene-scale', String(sceneNumber(c.scale, 1, .8, 1.5)));
+  const glass = sceneNumber(c.glass, .8, 0, 1);
+  root.setProperty('--scene-glass', String(glass));
+  root.setProperty('--scene-stage-alpha', String(.42 + glass * .44));
+  root.setProperty('--scene-stage-alpha-2', String(.28 + glass * .38));
+  const stroke = sceneNumber(c.stroke, 1, 0, 3);
+  document.body.dataset.sceneAlign = ['top', 'center', 'bottom'].includes(c.align) ? c.align : 'top';
+  document.body.dataset.sceneLines = String(Math.round(sceneNumber(c.lines, 2, 1, 3)));
+  document.body.dataset.sceneMeta = sceneFlag(c.meta, 1) ? '1' : '0';
+  document.body.dataset.sceneCover = sceneFlag(c.cover, 0) ? '1' : '0';
+  document.body.dataset.sceneProgress = sceneFlag(c.progress, 0) ? '1' : '0';
+  root.setProperty('--lyr-stroke-width', stroke > 0 ? `${stroke}px` : '0px');
+  root.setProperty('--lyr-stroke-color', '#05070c');
+  document.body.dataset.lyrStroke = stroke > 0 ? '1' : '0';
+}
+
+if (SCENE_MODE) {
+  applySceneConfig();
+  if (window.liuliDesktop?.onSceneConfig) {
+    window.liuliDesktop.onSceneConfig(cfg => applySceneConfig(cfg));
+  }
+}
+
 function fmtAccent(a) {
   return `hsl(${a[0]} ${a[1]}% ${a[2]}%)`;
 }
@@ -46,11 +107,15 @@ function applyLyricsStyle(p) {
   root.setProperty('--lyr-opacity', opacity);
   root.setProperty('--lyr-accent', s.color && s.color !== 'accent' ? (LYRICS_COLORS[s.color] || '#f4f6fb') : 'var(--accent)');
   const strokeColor = /^#[0-9a-f]{6}$/i.test(String(s.strokeColor || '')) ? String(s.strokeColor) : '#0b0d12';
-  root.setProperty('--lyr-stroke-width', s.stroke === true ? '0.65px' : '0px');
-  root.setProperty('--lyr-stroke-color', strokeColor);
-  document.body.dataset.lyrStroke = s.stroke === true ? '1' : '0';
+  const strokeWidth = Math.min(3, Math.max(.5, Number(s.strokeWidth) || .65));
+  if (!SCENE_MODE) {
+    root.setProperty('--lyr-stroke-width', s.stroke === true ? `${strokeWidth}px` : '0px');
+    root.setProperty('--lyr-stroke-color', strokeColor);
+    document.body.dataset.lyrStroke = s.stroke === true ? '1' : '0';
+  }
   $('dl').dataset.lines = ['triple', 'double', 'single'].includes(s.lines) ? s.lines : 'triple';
   $('dl').dataset.mode = s.mode === 'text' ? 'text' : 'panel';
+  $('dl').dataset.align = s.align === 'left' ? 'left' : 'center';
 }
 
 function setCoverHost(host, src) {
