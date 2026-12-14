@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.36.0';
+const APP_VERSION = '0.37.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -274,9 +274,13 @@ let pluginErrors = [];
 let lastPluginError = '';
 const PLUGIN_MARKET = PLUGIN_CATALOG;
 const DEFAULT_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => !entry.extended);
-const EXTENDED_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => entry.extended);
+const GLOBAL_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => entry.region === 'global');
+const CORE_GLOBAL_IDS = ['audius', 'itunes', 'radio-browser'];
+const CORE_GLOBAL_PLUGIN_MARKET = GLOBAL_PLUGIN_MARKET.filter(entry => CORE_GLOBAL_IDS.includes(entry.id));
+const EXTENDED_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => entry.extended && entry.region !== 'global');
 let pluginCatalogTask = null;
 let pluginExtraTask = null;
+let pluginGlobalTask = null;
 
 const lyricsChan = 'BroadcastChannel' in window ? new BroadcastChannel('liuli-lyrics') : null;
 let lyricsWin = null;
@@ -5718,6 +5722,7 @@ async function clearAllPlugins() {
 async function installCatalogGroup(entries, { quiet = false, force = false, label = '音源', trackVersion = false } = {}) {
   let ok = 0, skip = 0, fail = 0;
   const errors = [];
+  const failedEntries = [];
   await mapLimit(entries, 3, async entry => {
     const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
     if (!force && installed && !installed.error) {
@@ -5727,12 +5732,19 @@ async function installCatalogGroup(entries, { quiet = false, force = false, labe
     if (installed) await removePluginDef(installed);
     const result = await installCatalogEntry(entry, { quiet: true });
     if (result.ok) ok++;
-    else { fail++; errors.push(`${entry.name}：${result.error}`); }
+    else { fail++; failedEntries.push(entry); errors.push(`${entry.name}：${result.error}`); }
     if (!quiet) {
       const done = ok + skip + fail;
       toast(`正在安装${label} ${done}/${entries.length} · ${entry.name}`, fail > 0, 2400);
     }
   });
+  if (failedEntries.length) {
+    // 网络抖动很常见，失败项在整组结束后再补一轮，避免“一键安装”只差一两个。
+    await mapLimit(failedEntries, 2, async entry => {
+      const result = await installCatalogEntry(entry, { quiet: true });
+      if (result.ok) { ok++; fail--; }
+    });
+  }
   if (trackVersion) {
     await dbSetSetting('pluginCatalogVersion', PLUGIN_CATALOG_VERSION).catch(() => {});
     await dbSetSetting('pluginCatalogFailures', errors).catch(() => {});
@@ -5761,16 +5773,38 @@ async function installExtendedPlugins({ quiet = false, force = false } = {}) {
   return pluginExtraTask;
 }
 
+async function installGlobalPlugins({ quiet = false, force = false } = {}) {
+  if (pluginGlobalTask) return pluginGlobalTask;
+  pluginGlobalTask = installCatalogGroup(GLOBAL_PLUGIN_MARKET, {
+    quiet, force, label: '海外音源'
+  }).finally(() => { pluginGlobalTask = null; });
+  return pluginGlobalTask;
+}
+
+async function installEveryPlugin({ quiet = false, force = false } = {}) {
+  const result = await installCatalogGroup(PLUGIN_MARKET, {
+    quiet, force, label: '全部音源'
+  });
+  await dbSetSetting('pluginCatalogVersion', PLUGIN_CATALOG_VERSION).catch(() => {});
+  return result;
+}
+
 async function ensureDomesticPlugins(savedSettings = {}) {
   const version = Number(savedSettings.pluginCatalogVersion) || 0;
-  if (version >= PLUGIN_CATALOG_VERSION) return;
+  const coreReady = CORE_GLOBAL_PLUGIN_MARKET.every(entry => state.plugins.some(p => p.catalogId === entry.id || p.marketId === entry.id));
+  if (version >= PLUGIN_CATALOG_VERSION) {
+    // 已有用户的版本号可能已是 3，但仍要保证海外基础三个内置音源存在。
+    if (!coreReady) await installCatalogGroup(CORE_GLOBAL_PLUGIN_MARKET, { quiet: true, label: '海外基础音源' });
+    return;
+  }
   // 只替换默认目录里的旧条目，保留用户自己导入的插件和可选扩展音源。
   const defaultIds = new Set(DEFAULT_PLUGIN_MARKET.map(entry => entry.id));
   const oldCatalog = state.plugins.filter(p => defaultIds.has(p.catalogId) || defaultIds.has(p.marketId));
   for (const def of oldCatalog) await removePluginDef(def);
   const result = await installAllDomesticPlugins({ quiet: true, force: true });
+  await installCatalogGroup(CORE_GLOBAL_PLUGIN_MARKET, { quiet: true, label: '海外基础音源' });
   if (oldCatalog.length && result.ok) {
-    toast(`已更新 ${oldCatalog.length} 个音源，保留其他插件；新增 ${result.ok} 个`, false, 4800);
+    toast(`已更新 ${oldCatalog.length} 个音源，保留其他插件；新增 ${result.ok} 个国内源 + 3 个海外基础源`, false, 4800);
   } else if (result.fail) {
     toast(`有 ${result.fail} 个国内平台音源安装失败，可在「音源插件」里重试`, true, 5200);
   }
@@ -6460,21 +6494,27 @@ function openPluginManager() {
       </div>`;
   }).join('');
   const market = renderMarketRows(DEFAULT_PLUGIN_MARKET);
+  const globalMarket = renderMarketRows(GLOBAL_PLUGIN_MARKET);
   const extraMarket = renderMarketRows(EXTENDED_PLUGIN_MARKET);
   const installedDefault = state.plugins.filter(p => DEFAULT_PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
+  const installedGlobal = state.plugins.filter(p => GLOBAL_PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
   const installedExtra = state.plugins.filter(p => EXTENDED_PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
+  const installedAll = state.plugins.filter(p => PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
 
   card.innerHTML = `
     <h3>音源插件</h3>
-    <p>已内置 <strong>MusicFree 单文件插件兼容层</strong>，支持打包 / 混淆后的 CommonJS 模块。插件从网络下载后保存在本机，只在你安装并开启后执行，请只安装你信任的作者。</p>
+    <p>已内置 <strong>MusicFree 单文件插件兼容层</strong>，当前目录 <strong>${PLUGIN_MARKET.length} 个音源</strong>：国内 ${DEFAULT_PLUGIN_MARKET.length + EXTENDED_PLUGIN_MARKET.length} 个、海外 ${GLOBAL_PLUGIN_MARKET.length} 个。插件从网络下载后保存在本机，只在你安装并开启后执行，请只安装你信任的作者。</p>
     <div class="market-head">一行导入 <em>插件 / 订阅 / MusicFree 链接</em></div>
     <div class="market-url">
       <input type="text" id="pluginLine" placeholder="粘贴 MusicFree 插件 .js 地址、订阅 JSON 或琉璃插件地址">
       <button class="mini-link" data-line-install>导入</button>
     </div>
-    <p class="market-tip">依赖 axios / cheerio / crypto-js / dayjs / he 已内置；插件优先从 jsDelivr 下载，失败自动切 GitHub Pages。VIP、付费、DRM 曲目仍可能无法播放。</p>
-    <div class="market-head">国内平台音源 <em>${installedDefault}/${DEFAULT_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-all>${pluginCatalogTask ? '安装中…' : '一键补装全部'}</button></div>
+    <p class="market-tip">依赖 axios / cheerio / crypto-js / dayjs / he 已内置；插件优先从 jsDelivr 下载，失败自动切 GitHub Pages。VIP、付费、DRM 曲目仍可能无法播放；Audius / Apple 目录 / 全球电台是随包内置的公开接口。</p>
+    <div class="market-head">全部音源 <em>${installedAll}/${PLUGIN_MARKET.length} 已安装 · 国内 + 海外</em><button class="mini-link" data-market-every>${pluginGlobalTask || pluginCatalogTask || pluginExtraTask ? '安装中…' : '一键安装全部'}</button></div>
+    <div class="market-head">国内平台音源 <em>${installedDefault}/${DEFAULT_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-all>${pluginCatalogTask ? '安装中…' : '补装国内全部'}</button></div>
     <div class="plugin-list market-list">${market}</div>
+    <div class="market-head">海外 / 全球音源 <em>${installedGlobal}/${GLOBAL_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-global>${pluginGlobalTask ? '安装中…' : '一键安装海外'}</button></div>
+    <div class="plugin-list market-list">${globalMarket}</div>
     <div class="market-head">可选扩展音源 <em>${installedExtra}/${EXTENDED_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-extra>${pluginExtraTask ? '安装中…' : '一键安装扩展'}</button></div>
     <div class="plugin-list market-list">${extraMarket}</div>
     <div class="market-head">已安装 <em>${state.plugins.length} 个</em></div>
@@ -6491,6 +6531,18 @@ function openPluginManager() {
     if (e.target.closest('[data-market-all]') || e.target.closest('[data-market-all-bottom]')) {
       close();
       await installAllDomesticPlugins({ quiet: false });
+      openPluginManager();
+      return;
+    }
+    if (e.target.closest('[data-market-global]')) {
+      close();
+      await installGlobalPlugins({ quiet: false });
+      openPluginManager();
+      return;
+    }
+    if (e.target.closest('[data-market-every]')) {
+      close();
+      await installEveryPlugin({ quiet: false });
       openPluginManager();
       return;
     }
@@ -14413,7 +14465,7 @@ async function boot() {
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openOptionsModal, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
-    installAllDomesticPlugins, installExtendedPlugins, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET,
+    installAllDomesticPlugins, installExtendedPlugins, installGlobalPlugins, installEveryPlugin, clearAllPlugins, ensureDomesticPlugins, EXTENDED_PLUGIN_MARKET, GLOBAL_PLUGIN_MARKET, CORE_GLOBAL_PLUGIN_MARKET,
     optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, trimMemory, mfRequire, readTags, ensurePluginDeps,
     importPluginLine, installPluginSubscription, pluginSecurityScan, jellyfinLogin, jellyfinRecentSongs, jellyfinSearchSongs, plexLogin: plexPing, plexRecentSongs, plexSearchSongs, plexTrack,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,

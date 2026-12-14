@@ -2,12 +2,12 @@
 
 本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化、本地无缝播放、Last.fm / ListenBrainz 记录与 Discord Presence，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内平台音源；0.18.2 起另有可选扩展音源，0.18.3 增至 15 个，需在「音源插件」里手动安装。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
+这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 17 个国内平台音源和 3 个海外公开音源；另有 11 个国内扩展、6 个海外插件，可在「音源插件」里一键装齐。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.36.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.36.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.37.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.37.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -64,8 +64,8 @@
 | 睡眠定时 | museeks / MusicPlayer2 | 15 / 30 / 60 分钟或「播完当前歌」暂停，最后 15 秒音量渐弱；到点自动停，不打断手动调音量 |
 | 随机不重复 | LX Music / foobar2000 | 随机播放改为洗牌池：一轮内每首只出现一次，播完再重新洗牌，避免连续抽到同一首 |
 | A-B 循环 | museeks / foobar2000 | 沉浸页按当前时间设 A、B 两点，循环播放这一小段；再点一次关闭 |
-| 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS / 网络地址安装、可启停删除；首次启动自动装好国内平台音源 |
-| 国内平台音源目录 | MusicFree / 社区插件 | 内置 15 个国内平台音源：网易云、QQ、酷狗、酷我、咪咕、汽水、千千、华为、5sing、B 站、喜马拉雅、蜻蜓、荔枝、番茄、猫耳；首次升级自动清理旧示例 / 电台插件并逐个从镜像下载 |
+| 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS / 网络地址安装、可启停删除；首次启动自动装好国内平台音源与 3 个海外基础源 |
+| 国内平台音源目录 | MusicFree / 社区插件 | 默认 17 个国内平台音源：网易云、QQ、酷狗、酷我、咪咕、汽水、千千、华为、5sing、B 站、喜马拉雅、蜻蜓、荔枝、番茄、猫耳、快手、音悦台；另 11 个扩展 |
 | 跨平台自动换源 | MusicFree / Musicdl | 热歌榜只带元数据；播放时先试原平台，失败后按「歌名 + 歌手」在其它已装平台搜索同曲并解析，命中后自动切源；会员 / 下架 / 同名不同版本会给出简短原因，完整诊断收进「详情」，不把插件原始日志铺满主界面 |
 | 在线歌词匹配 | YesPlayMusic / MusicFree | 一键从 LRCLIB 搜索同步 LRC，按标题、歌手与时长打分，只采用带时间轴的结果；写入曲目并即时刷新沉浸歌词页 |
 | 自动封面 / 元数据 | YesPlayMusic / MusicFree | 右键「补封面 / 专辑」从 iTunes Search API 匹配封面、专辑与年份，封面转 data URL 存进曲库，离线也能显示 |
@@ -74,7 +74,7 @@
 | ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
 | 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
-| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」弹窗列出 15 个国内平台音源，显示安装进度与失败原因，可单个安装、批量补装；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接，一次装齐多个音源，安装前二次确认 |
+| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」按国内 / 海外 / 扩展分组，共 37 个目录条目；支持单个安装、一键安装全部，失败项自动补装一轮；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接 |
 | MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
 | 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC / QRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
@@ -105,14 +105,22 @@
 
 ## 国内平台音源
 
-0.14.0 起，应用不再内置开源音频源、示例电台和 SomaFM / Radio Paradise 电台。第一次启动会自动清空这些旧插件，然后从网络安装 15 个国内平台音源：
+0.14.0 起，应用不再内置开源音频源、示例电台和 SomaFM / Radio Paradise 电台。第一次启动会自动清空这些旧插件，然后从网络安装 17 个国内平台音源：
 
 - 网易云音乐、QQ 音乐、酷狗音乐、酷我音乐、咪咕音乐、汽水音乐、千千音乐、华为音乐、5sing 原创音乐。
-- B 站音频、喜马拉雅、蜻蜓 FM、荔枝 FM、番茄畅听、猫耳 FM。
-- 插件由 MusicFree 社区维护，琉璃只负责下载、执行和把结果映射到播放器；插件源码不随安装包分发。
-- 下载线路依次为 jsDelivr、jsDelivr Fastly、GitHub Pages；某一条失败会自动换下一条。
-- 可以在「在线音源」里看到每个平台的安装状态；失败的会保留具体错误，点「一键补装全部」重试。
+- B 站音频、喜马拉雅、蜻蜓 FM、荔枝 FM、番茄畅听、猫耳 FM、快手、音悦台。
+- 另有一听、街声、快音、聚合音源、好听轻音乐、番茄有声书、懒人听书、博看听书、网易云电台、CCTV 听音、相声评书 11 个扩展。
+- 插件由 MusicFree 社区 / 官方维护，琉璃只负责下载、执行和把结果映射到播放器；远程插件源码不随安装包分发。
+- 下载线路依次为 jsDelivr、jsDelivr Fastly、GitHub Pages；某一条失败会自动换下一条，整组失败项再补装一轮。
+- 可以在「在线音源」里看到每个平台的安装状态；失败的会保留具体错误，点「补装国内全部」重试。
 - 播放热歌榜或在线曲目时，原平台没有播放地址会自动到其它平台按「歌名 + 歌手」找同曲，命中后换源播放。
+
+## 海外 / 全球音源
+
+- 随包内置 3 个公开接口音源：**Audius**（完整曲目）、**Apple Music 目录**（iTunes 官方 30 秒试听）、**全球网络电台**（Radio Browser 直播流）。它们不依赖第三方插件站点，断网时插件代码仍在本地。
+- 插件目录可一键安装 Apple Music、Jamendo、YouTube Music、JOOX、Audiomack、YouTube。
+- Spotify / Tidal / Amazon Music 需要会员登录或 DRM，不提供免费直链，因此没有加入“假音源”。
+- 海外平台受地区网络影响，YouTube / YouTube Music 在部分地区需要代理。
 
 ![国内平台音源](docs/preview-plugin-catalog.png)
 

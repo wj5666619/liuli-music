@@ -1,13 +1,13 @@
 /* ============================================================
  * 琉音 · plugin-catalog.js
- * MusicFree 音源目录：默认国内平台 + 可选扩展音源。
+ * MusicFree 音源目录：国内主流平台 + 海外公开音源 + 可选扩展。
  *
- * 这里只保存插件地址与元数据，不保存插件代码，也不随包分发
- * 任何录音。插件由 MusicFree 社区维护，安装后下载到本地
- * IndexedDB；所有代码都在本机执行，请只安装你信任的来源。
+ * 远程插件只保存地址与元数据，不随包分发录音；Audius / Apple 目录 /
+ * 全球电台这三个是琉音内置公开接口插件，随包分发。插件都在本机
+ * IndexedDB 中执行，请只安装你信任的来源。
  * ============================================================ */
 
-export const PLUGIN_CATALOG_VERSION = 2;
+export const PLUGIN_CATALOG_VERSION = 3;
 
 const GH = 'hebijunge/musicfree-plugins';
 const FILE_ROOT = {
@@ -16,14 +16,29 @@ const FILE_ROOT = {
   pages: `https://hebijunge.github.io/musicfree-plugins/plugins/`
 };
 
-const entry = (id, name, version, file, badge, desc, extended = false) => ({
-  id, name, version, file, badge, desc, extended,
+const entry = (id, name, version, file, badge, desc, extended = false, region = 'cn') => ({
+  id, name, version, file, badge, desc, extended, region,
   author: 'MusicFree 社区',
   mirrors: [
     FILE_ROOT.jsdelivr + file,
     FILE_ROOT.fastly + file,
     FILE_ROOT.pages + file
   ]
+});
+
+/* MusicFree 官方插件（Gitee 发布产物）。 */
+const GITEE_ROOT = 'https://gitee.com/maotoumao/MusicFreePlugins/raw/v0.1/dist/';
+const official = (id, name, version, path, badge, desc, extended = false, region = 'cn') => ({
+  id, name, version, file: path, badge, desc, extended, region,
+  author: 'MusicFree 官方插件',
+  mirrors: [GITEE_ROOT + path]
+});
+
+/* 琉音随包内置的公开接口插件：不需要账号，不绕过会员 / DRM。 */
+const builtin = (id, name, version, file, badge, desc, region = 'global') => ({
+  id, name, version, file, badge, desc, extended: true, region,
+  author: '琉音内置',
+  mirrors: [file]
 });
 
 /* 默认安装：国内主流音乐 + 有声平台。启动时只保证这一组可用。 */
@@ -58,6 +73,10 @@ export const PLUGIN_CATALOG = [
     '小说、评书与有声内容；版权曲目 / 付费章节会受限。'),
   entry('missevan', '猫耳 FM', '1.2.0', 'missevan-source.plugin.js', '有声',
     '广播剧、有声漫画与配音内容；DRM 内容无法播放。'),
+  official('kuaishou', '快手', '0.0.2', 'kuaishou/index.js', '音乐 · 短视频',
+    '快手短视频热门音乐、翻唱与片段搜索；部分作品只提供视频音轨。'),
+  official('yinyuetai', '音悦台', '0.0.1', 'yinyuetai/index.js', '音乐 · MV',
+    'MV、现场与华语歌曲目录；老接口稳定性有限，部分曲目可能失效。'),
 
   /* 可选扩展：不随默认启动安装，用户自己按需点。 */
   entry('1ting', '一听音乐', '1.1.0', '1ting-source.plugin.js', '扩展 · 音乐',
@@ -67,15 +86,15 @@ export const PLUGIN_CATALOG = [
   entry('kuaiyin', '快音', '1.0.4', 'kuaiyin-source.plugin.js', '扩展 · 短视频音频',
     '短视频热门音频与伴奏搜索；部分内容版权受限。', true),
   entry('apple', 'Apple Music', '1.0.3', 'apple-music.plugin.js', '扩展 · 音乐',
-    '苹果音乐目录与试听预览；无登录态时通常只能拿到试听片段。', true),
+    '苹果音乐目录与试听预览；无登录态时通常只能拿到试听片段。', true, 'global'),
   entry('jamendo', 'Jamendo', '1.0.4', 'jamendo-source.plugin.js', '扩展 · CC 音乐',
-    'CC 授权独立音乐，免登录；曲库与华语流行差异较大。', true),
+    'CC 授权独立音乐，免登录；曲库与华语流行差异较大。', true, 'global'),
   entry('ytmusic', 'YouTube Music', '0.1.0', 'ytmusic-source.plugin.js', '扩展 · 海外音乐',
-    'YouTube Music 搜索、播放与歌词；0.1.0 早期版本，部分地区需要代理，版权曲目可能只给片段。', true),
+    'YouTube Music 搜索、播放与歌词；0.1.0 早期版本，部分地区需要代理，版权曲目可能只给片段。', true, 'global'),
   entry('agg', '聚合音源', '1.9.22', 'agg-source.plugin.js', '扩展 · 聚合',
     '聚合多个平台的搜索结果与取链；单个平台失败时会尝试其他源。', true),
   entry('joox', 'JOOX 音乐', '1.1.6', 'joox-source.plugin.js', '扩展 · 音乐',
-    '东南亚曲库，搜索与歌单；部分版权曲目需要登录或会员。', true),
+    '东南亚曲库，搜索与歌单；部分版权曲目需要登录或会员。', true, 'global'),
   entry('htqyy', '好听轻音乐', '1.2.3', 'htqyy-source.plugin.js', '扩展 · 轻音乐',
     '轻音乐、纯音乐与放松歌单；适合作为背景音乐补充。', true),
   entry('fanqie-audio', '番茄畅听·有声书', '1.2.0', 'fanqie-audio-source.plugin.js', '扩展 · 有声',
@@ -89,7 +108,19 @@ export const PLUGIN_CATALOG = [
   entry('cctv', 'CCTV 听音', '1.0.4', 'cctv-source.plugin.js', '扩展 · 电台',
     '央视节目音频与回听；内容以新闻、纪录片为主。', true),
   entry('xiangsheng', '相声评书', '1.0.3', 'xiangsheng-pingshu-source.plugin.js', '扩展 · 曲艺',
-    '相声、评书与曲艺专辑；适合单独作为听书源。', true)
+    '相声、评书与曲艺专辑；适合单独作为听书源。', true),
+
+  // 海外公开音源：内置的是官方公开接口，不破解会员 / DRM。
+  builtin('audius', 'Audius', '0.1.0', 'assets/plugins/audius.plugin.js', '海外 · 完整曲目',
+    '去中心化独立音乐平台，公开 API，可直接播放完整曲目；华语流行较少。'),
+  builtin('itunes', 'Apple Music 目录', '0.1.0', 'assets/plugins/itunes.plugin.js', '海外 · 官方试听',
+    'iTunes 公开目录，搜索全球曲库；只播放官方 30 秒试听，不绕过会员。'),
+  builtin('radio-browser', '全球网络电台', '0.1.0', 'assets/plugins/radio-browser.plugin.js', '海外 · 电台',
+    '全球公开电台直播流，按名称搜索；没有固定时长，适合背景收听。'),
+  official('audiomack', 'Audiomack', '0.0.2', 'audiomack/index.js', '海外 · 独立音乐',
+    '非洲与全球独立音乐、Mixtape 与排行；公开曲目可直接播放。', true, 'global'),
+  official('youtube', 'YouTube', '0.0.1', 'youtube/index.js', '海外 · 视频音频',
+    'YouTube 视频与音乐搜索；部分地区需要代理，版权视频可能只给片段。', true, 'global')
 ];
 
 export function pluginMirrors(item) {
