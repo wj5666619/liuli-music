@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.34.0';
+const APP_VERSION = '0.34.1';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -290,8 +290,61 @@ async function copyText(text, okMsg = '已复制') {
 }
 const trackById = id => state.tracks.find(t => t.id === id) || onlineMap.get(id) || null;
 let lastLoadedTrack = null;
+let pendingLastTrack = null;
 function currentTrack() {
   return trackById(state.currentId);
+}
+
+function normalizeLastTrack(raw) {
+  if (!raw || !raw.id || !/^on:/.test(String(raw.id))) return null;
+  const title = String(raw.title || '').trim();
+  if (!title) return null;
+  return {
+    id: String(raw.id),
+    remote: true,
+    title,
+    artist: String(raw.artist || ''),
+    album: String(raw.album || ''),
+    year: String(raw.year || ''),
+    duration: Number(raw.duration) || 0,
+    format: String(raw.format || 'STREAM'),
+    cover: typeof raw.cover === 'string' ? raw.cover : '',
+    url: '',
+    lrc: null,
+    pageUrl: String(raw.pageUrl || ''),
+    colors: raw.colors || hashPalette(title),
+    variants: null,
+    quality: String(raw.quality || ''),
+    platform: String(raw.platform || ''),
+    needsResolve: true,
+    mfItem: raw.mfItem || null,
+    fav: false, plays: 0, lastPlayed: 0,
+    sourceId: String(raw.sourceId || ''),
+    sourceName: String(raw.sourceName || '')
+  };
+}
+
+function lastTrackSnapshot(t) {
+  if (!t || t.file) return null;
+  const snap = {
+    id: t.id, title: t.title, artist: t.artist, album: t.album, year: t.year,
+    duration: Number(t.duration) || 0, format: t.format, cover: typeof t.cover === 'string' ? t.cover : '',
+    pageUrl: t.pageUrl || '', colors: t.colors || null, quality: t.quality || '',
+    platform: t.platform || '', sourceId: t.sourceId || '', sourceName: t.sourceName || '',
+    mfItem: t.mfItem || null
+  };
+  try {
+    if (JSON.stringify(snap).length > 200 * 1024) snap.mfItem = null;
+  } catch (e) {
+    snap.mfItem = null;
+  }
+  return snap;
+}
+
+function persistLastTrack(t) {
+  dbSetSetting('lastTrack', lastTrackSnapshot(t)).catch(err => {
+    console.warn('[琉音] 上次播放曲目写入失败', err);
+  });
 }
 
 function coverURL(t) {
@@ -482,8 +535,14 @@ function toast(msg, isError = false, ms = 2200, detail = '') {
   if (ms > 0) toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
+let settingWriteWarned = false;
 function saveSetting(k, v) {
-  dbSetSetting(k, v).catch(() => {});
+  dbSetSetting(k, v).catch(err => {
+    console.warn(`[琉音] 设置写入失败 ${k}`, err);
+    if (settingWriteWarned) return;
+    settingWriteWarned = true;
+    toast(`设置保存失败：${err?.message || '本机数据库暂时不可写'}。本次修改重启后可能丢失`, true, 6200);
+  });
 }
 
 /* ---------------- 听歌统计 ---------------- */
@@ -7315,6 +7374,7 @@ function swapGapless() {
 
 async function loadTrack(t, autoplay = true, skipFade = false) {
   if (!t) return;
+  if (pendingLastTrack && t.id === pendingLastTrack.id) pendingLastTrack = null;
   const loadSeq = ++loadTrackSeq;
   clearTimeout(remotePrefetchTimer);
   // 预取 URL 有有效期，超过 8 分钟就重新解析，避免一按播放就报资源失效。
@@ -7380,6 +7440,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
 
   state.currentId = t.id;
   lastLoadedTrack = t;
+  persistLastTrack(t);
   resetAB();
   pendingSeek = 0;
   if (!isRemote && t.file) {
@@ -10911,7 +10972,7 @@ function readDownloadFields() {
     quality: ['lossless', 'high', 'medium', 'low'].includes(pick('#dlQuality')) ? pick('#dlQuality') : (state.downloads.quality || 'lossless'),
     embedCover: !!card.querySelector('#dlEmbedCover')?.checked,
     embedLyrics: !!card.querySelector('#dlEmbedLyrics')?.checked,
-    autoWebdav: !!card.querySelector('#dlAutoWebdav')?.checked,
+    autoWebdav: !!downloadWebdavBase() && !!card.querySelector('#dlAutoWebdav')?.checked,
     webdavDir: pick('#dlWebdavDir').trim() || 'liuli-music'
   };
   saveSetting('downloads', state.downloads);
@@ -10998,6 +11059,7 @@ function openDownloadsModal() {
   $('modal').hidden = false;
   card.className = 'modal-card dl-card';
   const cfg = state.downloads;
+  const webdavReady = !!downloadWebdavBase();
   card.innerHTML = `
     <h3>下载队列 <span class="ai-pill" id="dlActive">${state.downloadRunning || 0} 路运行</span></h3>
     <p>批量下载在线音源，文件按模板命名；桌面版可把封面与歌词写进 MP3 / FLAC，并可自动同步到 WebDAV。</p>
@@ -11020,7 +11082,7 @@ function openDownloadsModal() {
     <div class="dl-checks">
       <label><input type="checkbox" id="dlEmbedCover" ${cfg.embedCover ? 'checked' : ''}> 内嵌封面</label>
       <label><input type="checkbox" id="dlEmbedLyrics" ${cfg.embedLyrics ? 'checked' : ''}> 内嵌歌词</label>
-      <label><input type="checkbox" id="dlAutoWebdav" ${cfg.autoWebdav ? 'checked' : ''}> 完成后同步 WebDAV</label>
+      <label><input type="checkbox" id="dlAutoWebdav" ${cfg.autoWebdav && webdavReady ? 'checked' : ''} ${webdavReady ? '' : 'disabled'}> 完成后同步 WebDAV</label>
     </div>
     <div class="dl-toolbar">
       <button class="mini-link" data-dl-save>保存设置</button>
@@ -11031,7 +11093,7 @@ function openDownloadsModal() {
       <button class="mini-link danger" data-dl-clear>清除已完成</button>
     </div>
     <div class="dl-list" id="dlList"></div>
-    <div class="dl-hint">命名变量：{title} {artist} {album} {year} {source} {index} {ext}。WebDAV 使用「备份 / 恢复」里的服务器与账号。</div>
+    <div class="dl-hint">命名变量：{title} {artist} {album} {year} {source} {index} {ext}。WebDAV 使用「备份 / 恢复」里的服务器与账号。${webdavReady ? '' : ' 当前未配置 WebDAV，自动同步已禁用。'}</div>
     <div class="modal-actions">
       <button class="btn" data-close>关闭</button>
       <button class="btn primary" data-dl-batch>把当前搜索结果加入队列</button>
@@ -13270,7 +13332,7 @@ function appearancePackCard(id) {
       <span class="pack-sheen"></span>
       ${themeEqMarkup()}
     </span>
-    <span class="pack-copy"><strong>${esc(pack.name)}</strong><em>${esc(pack.desc)}</em>${pack.vars ? '<span class="pack-imported">导入主题</span>' : ''}</span>
+    <span class="pack-copy"><strong>${esc(pack.name)}</strong><em>${esc(pack.desc)}${pack.scheme === 'light' || pack.scheme === 'dark' ? ` · 固定${pack.scheme === 'light' ? '浅色' : '深色'}` : ''}</em>${pack.vars ? '<span class="pack-imported">导入主题</span>' : ''}</span>
     <span class="pack-tick">${active ? icon('check') : ''}</span>
   </button>`;
 }
@@ -13316,6 +13378,7 @@ function openOptionsModal() {
   card.className = 'modal-card options-card';
   const pack = themePack(state.appearance.pack);
   const perf = perfSnapshot();
+  const webdavReady = !!downloadWebdavBase();
   const qLabels = { auto: '自动 · 推荐', lossless: '无损优先', high: '高音质', medium: '标准', low: '省流' };
   const dlLabels = { lossless: '无损优先', high: '高音质 320K', medium: '标准 128K', low: '省空间' };
   card.innerHTML = `
@@ -13366,7 +13429,7 @@ function openOptionsModal() {
         <label class="switch-line"><input type="checkbox" id="optThemeMotion" ${state.themeMotion !== false ? 'checked' : ''}><span>动态主题动画</span><em>关闭后用静态预览；最小化自动暂停</em></label>
         <label class="switch-line"><input type="checkbox" id="optAggregate" ${state.aggregateOnline ? 'checked' : ''}><span>聚合在线搜索</span><em>一次查询全部已安装音源</em></label>
       </div>
-      <div class="options-stat" id="optPerf">${perf.cover}/${perf.coverLimit} 封面 · ${perf.online}/${perf.onlineLimit} 在线结果 · ${perf.heap}</div>
+      <div class="options-stat" id="optPerf">${perf.cover}/${perf.coverLimit} 封面缓存 · ${perf.online}/${perf.onlineLimit} 在线结果 · ${perf.heap}</div>
       <div class="options-actions"><button class="mini-link" data-opt-trim>立即回收内存</button><button class="mini-link" data-opt-open="scene">${icon('game')}游戏 / 听歌模式</button></div>
     </section>
 
@@ -13376,7 +13439,7 @@ function openOptionsModal() {
         <label class="options-field"><span>下载音质</span><select id="optDlQuality">${Object.entries(dlLabels).map(([v, label]) => `<option value="${v}" ${state.downloads.quality === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
         <label class="options-field"><span>并发任务</span><select id="optDlConcurrency">${[1, 2, 3].map(n => `<option value="${n}" ${Number(state.downloads.concurrency) === n ? 'selected' : ''}>${n} 路</option>`).join('')}</select></label>
       </div>
-      <label class="switch-line"><input type="checkbox" id="optAutoWebdav" ${state.downloads.autoWebdav ? 'checked' : ''}><span>完成后同步 WebDAV</span><em>使用备份里配置的服务器</em></label>
+      <label class="switch-line"><input type="checkbox" id="optAutoWebdav" ${state.downloads.autoWebdav && webdavReady ? 'checked' : ''} ${webdavReady ? '' : 'disabled'}><span>完成后同步 WebDAV</span><em>${webdavReady ? '使用备份里配置的服务器' : '未配置 WebDAV，先到“备份 / 恢复”填写地址'}</em></label>
     </section>
 
     <section class="options-section">
@@ -13448,7 +13511,7 @@ function openOptionsModal() {
       ...state.downloads,
       quality: ['lossless', 'high', 'medium', 'low'].includes(card.querySelector('#optDlQuality').value) ? card.querySelector('#optDlQuality').value : 'lossless',
       concurrency: clamp(Number(card.querySelector('#optDlConcurrency').value) || 2, 1, 3),
-      autoWebdav: !!card.querySelector('#optAutoWebdav').checked
+      autoWebdav: webdavReady && !!card.querySelector('#optAutoWebdav').checked
     };
     saveSetting('downloads', state.downloads);
   };
@@ -13477,7 +13540,7 @@ function openOptionsModal() {
     const el = card.querySelector('#optPerf');
     if (!el) return;
     const snap = perfSnapshot();
-    el.textContent = `${snap.cover}/${snap.coverLimit} 封面 · ${snap.online}/${snap.onlineLimit} 在线结果 · ${snap.heap}`;
+    el.textContent = `${snap.cover}/${snap.coverLimit} 封面缓存 · ${snap.online}/${snap.onlineLimit} 在线结果 · ${snap.heap}`;
   }
 }
 
@@ -13549,10 +13612,14 @@ function importedThemeManageMarkup() {
 function renderAppearanceModal(card = $('modalCard')) {
   if (!card) return;
   const ap = state.appearance;
+  const activePack = themePack(ap.pack) || THEME_PACKS.liuli;
+  const schemeHint = activePack.scheme === 'light' || activePack.scheme === 'dark'
+    ? `当前主题固定${activePack.scheme === 'light' ? '浅色' : '深色'}，顶部明暗切换会以主题包为准。`
+    : '';
   card.className = 'modal-card appearance-card';
   card.innerHTML = `
     <div class="appearance-head">
-      <div><h3>外观主题</h3><p>先看实时预览，再选主题；主题包会固定主色与氛围背景，动态频谱会跟着主题呼吸。</p></div>
+      <div><h3>外观主题</h3><p>先看实时预览，再选主题；主题包会固定主色与氛围背景，动态频谱会跟着主题呼吸。${schemeHint ? ` ${schemeHint}` : ''}</p></div>
       <span class="appearance-preview" style="--pv-a:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())};--pv-b:${esc(getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim())}"></span>
     </div>
     ${appearanceHeroMarkup()}
@@ -13792,6 +13859,8 @@ async function boot() {
     if (typeof settings.volume === 'number') state.volume = settings.volume;
     if (settings.rate) state.rate = settings.rate;
     if (settings.lastId) state.currentId = settings.lastId;
+    pendingLastTrack = normalizeLastTrack(settings.lastTrack);
+    if (pendingLastTrack && pendingLastTrack.id !== state.currentId) pendingLastTrack = null;
     if (Array.isArray(settings.eqGains) && settings.eqGains.length === EQ_BANDS.length) state.eqGains = settings.eqGains.slice();
     else if (Array.isArray(settings.eqGains) && settings.eqGains.length === 8) state.eqGains = [0, ...settings.eqGains, 0];
     if (settings.eqPreset) state.eqPreset = settings.eqPreset;
@@ -13927,16 +13996,30 @@ async function boot() {
     try { await ensureDomesticPlugins(savedSettings); } catch (e) { console.warn('国内平台音源初始化失败', e); }
     renderNav();
     if (state.view.type === 'online') renderMain();
+    // 音源插件就绪后，静默恢复上次的在线曲目；只解析 URL，不自动播放。
+    if (pendingLastTrack && state.currentId === pendingLastTrack.id) {
+      const t = pendingLastTrack;
+      loadTrack(t, false).catch(() => {});
+    }
   }).catch(() => {});
 
   // 桌面歌词：把播放状态按固定节拍推给独立窗口
   setInterval(pushLyricsState, 240);
 
   // 恢复上次播放的曲目（不自动播放）
-  if (state.currentId && trackById(state.currentId)) {
-    const t = trackById(state.currentId);
+  const localLast = state.currentId ? state.tracks.find(t => t.id === state.currentId) || null : null;
+  if (localLast) {
     state.queue = visibleTracks().map(x => x.id);
-    loadTrack(t, false);
+    loadTrack(localLast, false);
+  } else if (pendingLastTrack) {
+    // 在线曲目的 URL 会过期，先恢复标题/歌手占位，等音源插件加载完再静默解析一次。
+    onlineMap.set(pendingLastTrack.id, pendingLastTrack);
+    state.queue = [pendingLastTrack.id];
+    state.qIndex = 0;
+  } else if (state.currentId && (trackById(state.currentId) || lastLoadedTrack?.id === state.currentId)) {
+    // 插件加载回调可能已经先把在线曲目接回来了，不要再用品牌色覆盖它的封面色。
+    state.queue = [state.currentId];
+    state.qIndex = 0;
   } else {
     applyPalette(BRAND_PALETTE);
   }
@@ -14048,6 +14131,7 @@ window.addEventListener('beforeunload', () => {
     state.stats.updatedAt = Date.now();
     dbSetSetting(STATS_KEY, state.stats).catch(() => {});
     dbSetSetting('lastId', state.currentId || '').catch(() => {});
+    dbSetSetting('lastTrack', lastTrackSnapshot(currentTrack())).catch(() => {});
     dbSetSetting('volume', state.volume).catch(() => {});
     if (lyricsChan) lyricsChan.postMessage({ type: 'closed' });
   } catch (e) { /* ignore */ }
