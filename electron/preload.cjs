@@ -74,5 +74,15 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   },
   onLyricsLock: cb => {
     ipcRenderer.on('lyrics:lock-state', (_e, v) => cb(!!v));
+  },
+  quickToggle: () => ipcRenderer.invoke('quick:toggle'),
+  onQuickRequest: cb => {
+    ipcRenderer.removeAllListeners('quick:request-main');
+    ipcRenderer.on('quick:request-main', (_e, msg) => cb(msg || {}));
+  },
+  quickReply: (id, result) => ipcRenderer.send('quick:reply', { id, result }),
+  onQuickPlay: cb => {
+    ipcRenderer.removeAllListeners('quick:play-main');
+    ipcRenderer.on('quick:play-main', (_e, payload) => cb(payload || {}));
   }
 });

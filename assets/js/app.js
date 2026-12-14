@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.35.0';
+const APP_VERSION = '0.36.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -6758,6 +6758,109 @@ function openTextDesktopLyrics() {
   openDesktopLyrics();
 }
 
+async function openQuickPanel() {
+  if (!window.liuliDesktop?.quickToggle) {
+    toast('快速切歌小窗只在桌面版可用', true);
+    return;
+  }
+  try { await window.liuliDesktop.quickToggle(); }
+  catch (e) { toast('快速切歌小窗打开失败', true); }
+}
+
+async function quickCoverData(t) {
+  let src = '';
+  try { src = await coverDataURL(t); } catch (e) { return ''; }
+  if (!src) return '';
+  return new Promise(resolve => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const side = 64;
+        const canvas = document.createElement('canvas');
+        canvas.width = side;
+        canvas.height = side;
+        const ctx = canvas.getContext('2d');
+        const sw = img.naturalWidth || side;
+        const sh = img.naturalHeight || side;
+        const cut = Math.min(sw, sh);
+        ctx.drawImage(img, (sw - cut) / 2, (sh - cut) / 2, cut, cut, 0, 0, side, side);
+        resolve(canvas.toDataURL('image/jpeg', .58));
+      } catch (e) {
+        resolve(src);
+      }
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
+
+async function quickTrackData(t, index) {
+  let cover = '';
+  try { cover = await quickCoverData(t); } catch (e) { cover = ''; }
+  return {
+    id: String(t.id || ''),
+    index: Number(index) || 0,
+    title: String(t.title || ''),
+    artist: String(t.artist || ''),
+    album: String(t.album || ''),
+    duration: Number(t.duration) || 0,
+    cover: cover || '',
+    remote: !!t.remote
+  };
+}
+
+async function handleQuickRequest(msg) {
+  const type = String(msg?.type || '');
+  if (type === 'snapshot') {
+    const t = currentTrack();
+    return {
+      total: state.queue.length,
+      index: state.qIndex,
+      mode: state.mode,
+      playing: !!state.playing,
+      current: t ? await quickTrackData(t, state.qIndex) : null
+    };
+  }
+  if (type === 'batch') {
+    const total = state.queue.length;
+    const start = clamp(Number(msg?.payload?.start) || 0, 0, total);
+    const limit = clamp(Number(msg?.payload?.limit) || 10, 1, 20);
+    const ids = state.queue.slice(start, start + limit);
+    const items = await Promise.all(ids.map((id, i) => {
+      const t = trackById(id);
+      return t ? quickTrackData(t, start + i) : null;
+    }));
+    return { start, total, items: items.filter(Boolean) };
+  }
+  return null;
+}
+
+function initQuickBridge() {
+  if (!window.liuliDesktop?.onQuickRequest) return;
+  window.liuliDesktop.onQuickRequest(msg => {
+    const id = msg?.id;
+    handleQuickRequest(msg)
+      .then(result => window.liuliDesktop.quickReply(id, result))
+      .catch(err => {
+        console.warn('[琉音] 快速切歌读取失败', err);
+        window.liuliDesktop.quickReply(id, null);
+      });
+  });
+  if (window.liuliDesktop.onQuickPlay) {
+    window.liuliDesktop.onQuickPlay(({ id, index }) => {
+      let i = id ? state.queue.indexOf(id) : -1;
+      if (i < 0 && Number(index) >= 0 && Number(index) < state.queue.length) i = Number(index);
+      const t = (i >= 0 && trackById(state.queue[i])) || trackById(id);
+      if (!t) { toast('这首歌已经不在当前队列里', true); return; }
+      if (i < 0) i = state.queue.indexOf(t.id);
+      if (i < 0) { toast('这首歌已经不在当前队列里', true); return; }
+      playQueue(state.queue.slice(), i);
+      toast(`已切到「${t.title}」`);
+    });
+  }
+}
+
 /* ---------------- 游戏 / 听歌悬浮场景 ---------------- */
 function paintSceneUi() {
   const btn = $('btnSceneMode');
@@ -12015,6 +12118,7 @@ function bindEvents() {
   if ($('btnSceneMode')) $('btnSceneMode').onclick = openSceneModal;
   $('btnLyricsStyle').onclick = openLyricsStyleModal;
   initSceneBridge();
+  initQuickBridge();
 
   $('fileInput').onchange = async e => {
     const files = [...e.target.files];
@@ -13605,7 +13709,8 @@ function openOptionsModal() {
         <label class="switch-line"><input type="checkbox" id="optCrossfade" ${state.crossfade ? 'checked' : ''}><span>切歌淡入淡出</span><em>换歌时交叉过渡，减少突兀</em></label>
         <label class="switch-line"><input type="checkbox" id="optGapless" ${state.gapless ? 'checked' : ''}><span>本地无缝播放</span><em>提前解码下一首，接缝更小</em></label>
       </div>
-      <div class="options-actions"><button class="mini-link" data-opt-reset>恢复播放默认</button></div>
+      <div class="options-hint">按 Ctrl+Alt+Q 呼出快速切歌小窗：显示当前歌名与封面，往下滑每次多加载 10 首，点击就直接切歌。</div>
+      <div class="options-actions"><button class="mini-link" data-opt-open="quick">${icon('queue')}快速切歌 · Ctrl+Alt+Q</button><button class="mini-link" data-opt-reset>恢复播放默认</button></div>
     </section>
 
     <section class="options-section">
@@ -13742,7 +13847,7 @@ function openOptionsModal() {
     openOptionsModal();
     toast('播放选项已恢复默认：列表循环 · 1× · 淡入淡出 · 无缝');
   };
-  const go = { appearance: openAppearanceModal, lyrics: openLyricsStyleModal, desktop: openDesktopLyrics, scene: openSceneModal, connections: openConnectionsModal, downloads: openDownloadsModal };
+  const go = { appearance: openAppearanceModal, lyrics: openLyricsStyleModal, desktop: openDesktopLyrics, quick: openQuickPanel, scene: openSceneModal, connections: openConnectionsModal, downloads: openDownloadsModal };
   card.querySelectorAll('[data-opt-open]').forEach(btn => {
     btn.onclick = () => {
       const fn = go[btn.dataset.optOpen];

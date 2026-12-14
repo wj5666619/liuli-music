@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "private": true,
   "type": "module",
   "description": "琉音 · 本地优先的全平台音乐播放器",
@@ -32,6 +32,7 @@
     },
     "files": [
       "index.html",
+      "quick-win.html",
       "lyrics-win.html",
       "manifest.webmanifest",
       "sw.js",
@@ -44,6 +45,7 @@
       "!assets/js/hot.js",
       "!assets/js/plugin-catalog.js",
       "!assets/js/lyrics-win.js",
+      "!assets/js/quick-win.js",
       "!assets/vendor/README.md",
       "electron/**/*",
       "!scripts/**",

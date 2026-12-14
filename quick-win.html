@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>快速切歌 · 琉音</title>
+<link rel="stylesheet" href="assets/css/quick-win.css">
+</head>
+<body>
+<div class="quick-shell">
+  <header class="quick-head" id="quickDrag">
+    <div class="quick-now" id="quickNow">
+      <div class="quick-avatar" id="quickAvatar"><span class="quick-note">♪</span></div>
+      <div class="quick-now-meta">
+        <span class="quick-kicker" id="quickKicker">正在播放</span>
+        <strong id="quickTitle">未在播放</strong>
+        <em id="quickArtist">拖入音乐开始</em>
+      </div>
+    </div>
+    <button class="quick-x" id="quickClose" aria-label="关闭">×</button>
+  </header>
+  <div class="quick-sub">
+    <span id="quickStat">队列 0 首</span>
+    <span id="quickMode">列表循环</span>
+  </div>
+  <main class="quick-list" id="quickList" tabindex="0" aria-label="队列列表"></main>
+  <footer class="quick-foot" id="quickFoot">继续下滑加载 10 首</footer>
+</div>
+<script type="module" src="assets/js/quick-win.min.js"></script>
+</body>
+</html>

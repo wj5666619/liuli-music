@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.35.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.35.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.36.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.36.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -27,6 +27,7 @@
 | 播放模式 / 倍速 / 快捷键 / 系统媒体键 | LX Music | MediaSession API + 全局键盘绑定 |
 | 断点续播 / 视图滚动记忆 / 行内进度 | MusicPlayer2 / foobar2000 | 每首单独记录进度，封面底部显示已听比例；重开应用自动落回上次位置，切换视图保留滚动位置 |
 | 迷你播放器 | AlgerMusicPlayer | 独立紧凑窗口态，一键收起 |
+| 快捷键快速切歌 | YesPlayMusic / MusicFree | `Ctrl+Alt+Q` 呼出 336×466 置顶小窗：当前歌名与封面、队列每下滑 10 首分批加载、点行直接切歌并收起，失焦自动隐藏；托盘同入口 |
 | 歌单 / 收藏 / 最近 / 搜索 / 排序 | museeks | IndexedDB 持久化，全部本地 |
 | 首页发现 / 每日推荐 | AlgerMusicPlayer / Rufin | 打开应用先看到今日推荐、继续收听、最近添加与常听歌手；推荐按日期种子、收藏、播放次数和最近播放加权，同歌手最多两首，可一键换一批 |
 | 继续收听 | AlgerMusicPlayer / YesPlayMusic | 从每首独立记录的播放位置里挑出未播完的曲目，卡片底部显示进度，点一下从断点接着放 |

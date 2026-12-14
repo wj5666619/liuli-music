@@ -8,7 +8,8 @@ const jobs = [
   ['assets/js/qrc.js', 'assets/js/qrc.min.js', {}],
   ['assets/js/hot.js', 'assets/js/hot.min.js', {}],
   ['assets/js/plugin-catalog.js', 'assets/js/plugin-catalog.min.js', {}],
-  ['assets/js/lyrics-win.js', 'assets/js/lyrics-win.min.js', {}]
+  ['assets/js/lyrics-win.js', 'assets/js/lyrics-win.min.js', {}],
+  ['assets/js/quick-win.js', 'assets/js/quick-win.min.js', {}]
 ];
 const opts = {
   module: true,

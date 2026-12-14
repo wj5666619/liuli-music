@@ -71,6 +71,9 @@ const MIME = {
 let server = null;
 let win = null;
 let lyricsWin = null;
+let quickWin = null;
+let quickReqSeq = 0;
+const quickPending = new Map();
 let sceneWin = null;
 let sceneMode = '';
 let sceneDisplayId = '';
@@ -509,6 +512,101 @@ function createLyricsWindow() {
   return true;
 }
 
+/* ---------- 快速切歌小窗 ---------- */
+function askMainRenderer(type, payload, timeout = 2600) {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return Promise.resolve(null);
+  return new Promise(resolve => {
+    const id = ++quickReqSeq;
+    const timer = setTimeout(() => {
+      quickPending.delete(id);
+      resolve(null);
+    }, timeout);
+    quickPending.set(id, { resolve, timer });
+    try {
+      win.webContents.send('quick:request-main', { id, type, payload: payload || {} });
+    } catch (e) {
+      clearTimeout(timer);
+      quickPending.delete(id);
+      resolve(null);
+    }
+  });
+}
+
+function closeQuickWindow() {
+  if (quickWin && !quickWin.isDestroyed()) {
+    try { quickWin.close(); } catch (e) { /* ignore */ }
+  }
+  quickWin = null;
+}
+
+function createQuickWindow() {
+  if (!baseURL) return false;
+  if (quickWin && !quickWin.isDestroyed()) {
+    quickWin.show();
+    quickWin.focus();
+    try { quickWin.webContents.send('quick:show'); } catch (e) { /* ignore */ }
+    return true;
+  }
+  const point = screen.getCursorScreenPoint();
+  const display = screen.getDisplayNearestPoint(point);
+  const b = display.bounds;
+  const width = 336;
+  const height = 466;
+  quickWin = new BrowserWindow({
+    x: Math.round(b.x + (b.width - width) / 2),
+    y: Math.round(b.y + (b.height - height) / 2 - 24),
+    width,
+    height,
+    minWidth: 300,
+    minHeight: 380,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: true,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    title: '快速切歌 · 琉音',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-quick.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      spellcheck: false,
+      webgl: false
+    }
+  });
+  quickWin.setAlwaysOnTop(true, 'pop-up-menu');
+  try { quickWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (e) { /* ignore */ }
+  try { quickWin.setMenuBarVisibility(false); } catch (e) { /* ignore */ }
+  quickWin.loadURL(`${baseURL}/quick-win.html`);
+  quickWin.once('ready-to-show', () => {
+    if (!quickWin || quickWin.isDestroyed()) return;
+    quickWin.show();
+    quickWin.focus();
+    try { quickWin.webContents.send('quick:show'); } catch (e) { /* ignore */ }
+  });
+  quickWin.on('blur', () => {
+    // 点击主界面或游戏时会自动收起，避免一直挡在最上面。
+    if (quickWin && !quickWin.isDestroyed()) closeQuickWindow();
+  });
+  quickWin.on('closed', () => { quickWin = null; });
+  return true;
+}
+
+function toggleQuickWindow() {
+  if (quickWin && !quickWin.isDestroyed()) {
+    closeQuickWindow();
+    return false;
+  }
+  return createQuickWindow();
+}
+
 function showMainWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
@@ -757,6 +855,7 @@ function createTray() {
     tray.setToolTip('琉音 · LUCENT');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示主窗口', click: showMainWindow },
+      { label: '快速切歌（Ctrl+Alt+Q）', click: () => toggleQuickWindow() },
       { label: '游戏模式（Ctrl+Alt+G）', click: () => toggleSceneWindow('game') },
       { label: '听歌模式（Ctrl+Alt+M）', click: () => toggleSceneWindow('listen') },
       { label: '关闭悬浮歌词', click: closeSceneWindow },
@@ -787,6 +886,15 @@ function registerMediaKeys() {
     } catch (e) {
       console.warn('MEDIA_KEY_FAIL', accelerator, e.message);
     }
+  }
+}
+
+function registerQuickKey() {
+  try {
+    const ok = globalShortcut.register('CommandOrControl+Alt+Q', () => toggleQuickWindow());
+    if (!ok) console.warn('QUICK_KEY_BUSY', 'CommandOrControl+Alt+Q');
+  } catch (e) {
+    console.warn('QUICK_KEY_FAIL', e.message);
   }
 }
 
@@ -1030,6 +1138,34 @@ ipcMain.handle('scene:config', (_e, mode, config) => {
     sceneWin.webContents.send('scene:config', scenePrefs[m]);
   }
   return scenePrefs[m];
+});
+
+ipcMain.handle('quick:toggle', () => toggleQuickWindow());
+ipcMain.handle('quick:request', (e, req = {}) => {
+  if (!quickWin || quickWin.isDestroyed() || e.sender !== quickWin.webContents) return null;
+  const type = ['snapshot', 'batch'].includes(String(req.type)) ? String(req.type) : '';
+  if (!type) return null;
+  return askMainRenderer(type, req.payload || {});
+});
+ipcMain.on('quick:reply', (e, msg = {}) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+  const pending = quickPending.get(Number(msg.id));
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  quickPending.delete(Number(msg.id));
+  pending.resolve(msg.result == null ? null : msg.result);
+});
+ipcMain.on('quick:play', (e, payload = {}) => {
+  if (!quickWin || quickWin.isDestroyed() || e.sender !== quickWin.webContents) return;
+  if (!win || win.isDestroyed()) return;
+  const id = String(payload.id || '');
+  const index = Number(payload.index);
+  if (!id && !Number.isFinite(index)) return;
+  try { win.webContents.send('quick:play-main', { id, index: Number.isFinite(index) ? index : -1 }); } catch (err) { /* ignore */ }
+  closeQuickWindow();
+});
+ipcMain.on('quick:hide', (e) => {
+  if (quickWin && !quickWin.isDestroyed() && e.sender === quickWin.webContents) closeQuickWindow();
 });
 
 ipcMain.handle('tags:write', (_e, payload = {}) => {
@@ -1728,6 +1864,7 @@ ipcMain.on('media:state', (e, state) => {
 app.whenReady().then(async () => {
   await createWindow();
   registerSceneKeys();
+  registerQuickKey();
   setupAiApi();
   startMprisService();
   macNowPlaying = startMacNowPlaying();
