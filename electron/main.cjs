@@ -1,4 +1,4 @@
-/* 琉璃音乐 · Electron 桌面外壳（Windows / macOS / Linux）
+/* 琉音 · Electron 桌面外壳（Windows / macOS / Linux）
  * 不依赖任何第三方包：内置一个只读的本地静态服务器，
  * 这样 ES 模块 / IndexedDB / MediaSession 都有稳定的 http 源。
  * 运行：npm install electron --save-dev && npm run desktop
@@ -369,7 +369,7 @@ function createSceneWindow(mode) {
     skipTaskbar: true,
     hasShadow: false,
     show: false,
-    title: mode === 'game' ? '游戏歌词 · 琉璃音乐' : '听歌歌词 · 琉璃音乐',
+    title: mode === 'game' ? '游戏歌词 · 琉音' : '听歌歌词 · 琉音',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -439,7 +439,7 @@ function createLyricsWindow() {
     skipTaskbar: true,
     hasShadow: false,
     backgroundColor: '#00000000',
-    title: '桌面歌词 · 琉璃音乐',
+    title: '桌面歌词 · 琉音',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -708,7 +708,7 @@ function createTray() {
     const img = trayIcon();
     if (img.isEmpty()) return;
     tray = new Tray(img);
-    tray.setToolTip('琉璃音乐 · Liquid Music');
+    tray.setToolTip('琉音 · LUCENT');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示主窗口', click: showMainWindow },
       { label: '游戏模式（Ctrl+Alt+G）', click: () => toggleSceneWindow('game') },
@@ -719,7 +719,7 @@ function createTray() {
       { label: '上一首', click: () => sendMediaCommand('prev') },
       { label: '下一首', click: () => sendMediaCommand('next') },
       { type: 'separator' },
-      { label: '退出琉璃音乐', click: () => app.quit() }
+      { label: '退出琉音', click: () => app.quit() }
     ]));
     tray.on('double-click', showMainWindow);
     tray.on('click', () => { if (process.platform === 'win32') showMainWindow(); });
@@ -770,7 +770,7 @@ async function createWindow() {
     backgroundColor: '#0b0d12',
     show: false,
     autoHideMenuBar: true,
-    title: '琉璃音乐 · Liquid Music',
+    title: '琉音 · LUCENT',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -793,7 +793,7 @@ async function createWindow() {
     win.hide();
     try {
       if (process.platform === 'win32' && tray.displayBalloon) {
-        tray.displayBalloon({ title: '琉璃音乐', content: '已最小化到托盘，右键托盘图标可以退出。' });
+        tray.displayBalloon({ title: '琉音', content: '已最小化到托盘，右键托盘图标可以退出。' });
       }
     } catch (err) { /* ignore */ }
   });
@@ -1002,7 +1002,7 @@ ipcMain.handle('downloads:choose-dir', async () => {
 });
 
 ipcMain.handle('downloads:default-dir', () => {
-  try { return { ok: true, dir: path.join(app.getPath('music'), '琉璃音乐') }; }
+  try { return { ok: true, dir: path.join(app.getPath('music'), '琉音') }; }
   catch (e) { return { ok: false, error: e.message || '无法读取音乐目录' }; }
 });
 
@@ -1093,7 +1093,7 @@ ipcMain.handle('downloads:copy', async (_e, payload = {}) => {
     const src = typeof payload.src === 'string' ? payload.src : '';
     let dir = typeof payload.dir === 'string' ? payload.dir : '';
     if (!src || !fs.existsSync(src)) throw new Error('源文件不存在');
-    if (!dir) dir = path.join(app.getPath('music'), '琉璃音乐');
+    if (!dir) dir = path.join(app.getPath('music'), '琉音');
     fs.mkdirSync(dir, { recursive: true });
     let name = String(payload.name || path.basename(src)).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 180) || path.basename(src);
     let dest = path.join(dir, name);
@@ -1121,7 +1121,7 @@ ipcMain.on('tray:state', (_e, s = {}) => {
   if (!tray) return;
   const title = String(s.title || '').trim();
   const artist = String(s.artist || '').trim();
-  let tip = '琉璃音乐 · Liquid Music';
+  let tip = '琉音 · LUCENT';
   if (title) tip = `${title}${artist ? ' — ' + artist : ''}`;
   tray.setToolTip(`${tip}${s.playing ? ' · 正在播放' : ''}`);
 });
@@ -1397,7 +1397,7 @@ ipcMain.handle('app:check-update', async () => {
 ipcMain.handle('app:download-update', async (event, payload = {}) => {
   const url = String(payload.url || '');
   const rawName = path.basename(String(payload.name || 'liuli-update.bin')).replace(/[^\w.\-]/g, '_');
-  if (!safeUpdateUrl(url)) return { ok: false, error: '更新地址不是琉璃音乐的 GitHub Release' };
+  if (!safeUpdateUrl(url)) return { ok: false, error: '更新地址不是琉音的 GitHub Release' };
   const token = { cancelled: false, child: null, children: new Set() };
   activeUpdateDownload = token;
   try {

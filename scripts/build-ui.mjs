@@ -28,6 +28,6 @@ for (const [srcPath, outPath, cfg] of jobs) {
       .replace(/\.\/hot\.js/g, './hot.min.js')
       .replace(/\.\/plugin-catalog\.js/g, './plugin-catalog.min.js');
   }
-  await writeFile(new URL(outPath, root), `/* 琉璃音乐 · 由 ${srcPath} 生成，请修改源文件后运行 npm run build:ui */\n${out}\n`);
+  await writeFile(new URL(outPath, root), `/* 琉音 · 由 ${srcPath} 生成，请修改源文件后运行 npm run build:ui */\n${out}\n`);
   console.log(`${outPath} ${(Buffer.byteLength(out) / 1024).toFixed(1)} KB`);
 }

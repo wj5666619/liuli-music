@@ -1,5 +1,5 @@
 /* ============================================================
- * 琉璃音乐 · app.js
+ * 琉音 · app.js
  * 播放引擎 + 界面编排。功能取向来自参考项目：
  *   LX Music        → 本地优先、快捷键、系统媒体键、播放模式
  *   AlgerMusicPlayer→ 封面取色毛玻璃、迷你播放器、滚动歌词
@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.33.1';
+const APP_VERSION = '0.34.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -238,6 +238,8 @@ let gaplessNextId = '';
 let gaplessUrl = '';
 let gaplessReady = false;
 let gaplessSwap_busy = false;
+let loadTrackSeq = 0;
+let remotePrefetchTimer = null;
 const fadeTimers = new WeakMap();
 function fadeElement(el, to, ms, onDone) {
   if (!el) { if (onDone) onDone(); return; }
@@ -471,7 +473,7 @@ function toast(msg, isError = false, ms = 2200, detail = '') {
     detailBtn.textContent = '详情';
     detailBtn.onclick = ev => { ev.stopPropagation(); openErrorLog(extra || raw); };
     el.append(detailBtn);
-    console.warn('[琉璃音乐] 音源错误详情：', extra || raw);
+    console.warn('[琉音] 音源错误详情：', extra || raw);
   }
   el.classList.toggle('error', !!isError);
   el.classList.toggle('long', long);
@@ -829,7 +831,7 @@ async function listenbrainzSubmit(type, t, listenedAt) {
       track_name: String(t.title || ''),
       release_name: String(t.album || '') || undefined,
       additional_info: {
-        submission_client: '琉璃音乐',
+        submission_client: '琉音',
         duration: Math.round(trackDuration(t) || t.duration || 0) || undefined
       }
     }
@@ -1278,7 +1280,7 @@ function emptyLibraryHTML() {
     <div class="empty-actions">
       <button class="pill-btn primary" data-empty="import">${icon('import')}导入音乐</button>
       <button class="pill-btn" data-empty="folder">${icon('import')}选择文件夹</button>
-      ${hotPlaylist() ? `<button class="pill-btn" data-empty="hot">${icon('play')}打开华语热歌榜（Top 10）</button>` : ''}
+      ${hotPlaylist() ? `<button class="pill-btn" data-empty="hot">${icon('play')}打开华语热歌榜（Top ${HOT_CHART.tracks.length}）</button>` : ''}
     </div>
   </div>`;
 }
@@ -1693,7 +1695,7 @@ function hotHomeHTML(pl) {
       <div class="home-hero-glow"></div>
       <div class="home-hero-copy">
         <span class="hero-eyebrow">LIULI CHART · ${HOT_CHART.updatedAt}</span>
-        <h2>华语热歌榜，<br><em>今天最火的 10 首。</em></h2>
+        <h2>华语热歌榜，<br><em>今天最火的 ${HOT_CHART.tracks.length} 首。</em></h2>
         <p>榜单来自网易云音乐「热歌榜」。琉璃只保存榜单元数据，不随包分发版权录音；国内平台音源会自动安装，播放时自动换到可用平台。</p>
         <div class="home-hero-actions">
           <button class="pill-btn primary" data-home="hot">${icon('play')}播放热歌榜</button>
@@ -1711,7 +1713,7 @@ function hotHomeHTML(pl) {
       </div>
     </section>
 
-    ${homeSection('华语热歌榜 · Top 10', 'NETEASE HOT CHART',
+    ${homeSection(HOT_CHART.name, 'NETEASE HOT CHART',
       `<button class="mini-link" data-home="hotopen">${icon('disc')}查看歌单</button>`,
       `<div class="home-track-grid">${list.map((t, i) => homeTrackCard(t, 'hot', i)).join('')}</div>`)}
   </div>`;
@@ -1989,14 +1991,14 @@ function renderNow() {
     $('nbTitle').textContent = t.title;
     $('nbArtist').textContent = t.artist || '未知歌手';
     $('mpTitle').textContent = t.title;
-    document.title = `${t.title} · 琉璃音乐`;
+    document.title = `${t.title} · 琉音`;
   } else {
     nbCover.innerHTML = icon('music');
     mpCover.innerHTML = icon('music');
     $('nbTitle').textContent = '未在播放';
     $('nbArtist').textContent = '拖入音乐开始';
     $('mpTitle').textContent = '未在播放';
-    document.title = '琉璃音乐 · Liquid Music';
+    document.title = '琉音 · LUCENT';
     $('nbFill').style.width = '0%'; $('nbKnob').style.left = '0%';
     $('ovFill').style.width = '0%'; $('ovKnob').style.left = '0%';
     $('mpFill').style.width = '0%';
@@ -2253,7 +2255,7 @@ async function startPlexAuth(card, setStatus) {
     setStatus('正在创建 Plex 授权…');
     const pin = await plexCloudJSON('/api/v2/pins?strong=true', { method: 'POST' });
     if (!pin?.id || !pin?.code) throw new Error('plex.tv 没有返回授权码');
-    const url = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(plexClientId())}&code=${encodeURIComponent(pin.code)}&context%5Bdevice%5D%5Bproduct%5D=${encodeURIComponent('琉璃音乐')}`;
+    const url = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(plexClientId())}&code=${encodeURIComponent(pin.code)}&context%5Bdevice%5D%5Bproduct%5D=${encodeURIComponent('琉音')}`;
     window.open(url, '_blank');
     setStatus('已打开浏览器，请在 Plex 页面完成登录…');
     const deadline = Date.now() + 180000;
@@ -2849,7 +2851,7 @@ function onlineHTML() {
         <h2>${esc(active.name)}</h2>
         <div class="hero-stats">
           <span><b>${sources.length}</b> 个音源</span>
-          <span>${active.items?.length ? active.items.length + ' 条内容' : (active.loading ? '加载中…' : (active.searchOnly ? '搜索后出结果' : '待加载'))}</span>
+          <span>${state.onlineList?.length ? state.onlineList.length + ' 条内容' : (active.loading ? '加载中…' : (active.searchOnly ? '搜索后出结果' : '待加载'))}</span>
           <span>${esc(active.desc || '本地插件提供')}</span>
         </div>
       </div>
@@ -2864,7 +2866,8 @@ function onlineHTML() {
         <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
       </div>
     </div>
-    <div class="src-chips">${chips}</div>`;
+    <div class="src-chips">${chips}</div>
+    ${active.searchOnly ? `<div class="genre-chips">${ONLINE_GENRES.map(g => `<button class="genre-chip" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}`;
 
   if (state.onlineLoading || active.loading) {
     return `${head}<div class="empty" style="padding:48px 0"><p>正在向音源取内容…</p></div>`;
@@ -2885,6 +2888,7 @@ function onlineHTML() {
 async function loadOnlineSource(sourceId, force = false) {
   const src = sourceById(sourceId);
   if (!src) return;
+  onlineSearchToken += 1;
   if (src.loading) return;
   state.onlineSource = sourceId;
   if (src.items && !force) {
@@ -2925,47 +2929,92 @@ async function loadOnlineSource(sourceId, force = false) {
   }
 }
 
-async function searchAllOnline(q) {
+const ONLINE_LIST_MAX = 200;
+const ONLINE_GENRES = ['华语流行', '摇滚', '民谣', '电子', '说唱', 'R&B', '爵士', '古典', 'ACG', '纯音乐'];
+let onlineSearchToken = 0;
+
+function onlineRowKey(t) {
+  return `${t.id || ''}|${t.title || ''}|${t.artist || ''}|${t.album || ''}|${String(t.url || '').split('?')[0]}`;
+}
+
+function addOnlineRows(rows, src, seen) {
+  let added = 0;
+  for (const item of rows) {
+    const t = normOnline(item, src);
+    if (!t.url) continue;
+    const key = onlineRowKey(t);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    state.onlineList.push(t);
+    added += 1;
+    if (state.onlineList.length >= ONLINE_LIST_MAX) break;
+  }
+  return added;
+}
+
+/* 第 2 页只补“更多版本/翻唱/Live”，首屏先出来，不让人干等。 */
+async function loadMoreOnline(q, token, sources = activeSources()) {
+  const moreSources = sources.filter(src => typeof src.searchType === 'function');
+  if (!moreSources.length) return;
+  const results = await mapLimit(moreSources, 3, async src => {
+    try {
+      const r = await withTimeout(Promise.resolve().then(() => src.searchType.call(src, q, 2, 'music')), Math.min(MF_SEARCH_TIMEOUT, 9000), '读取第 2 页超时');
+      return { src, rows: Array.isArray(r) ? r : (r?.data || []) };
+    } catch (e) { return null; }
+  });
+  if (token !== onlineSearchToken) return;
+  if (state.view.type !== 'online' || String(state.search || '').trim() !== q) return;
+  const seen = new Set((state.onlineList || []).map(onlineRowKey));
+  let added = 0;
+  for (const r of results) {
+    if (!r) continue;
+    added += addOnlineRows(r.rows, r.src, seen);
+  }
+  if (!added) return;
+  renderMain();
+  toast(`又补了 ${added} 个版本 / 翻唱 / Live`, false, 2200);
+}
+
+async function searchAllOnline(q, token = ++onlineSearchToken) {
   const sources = activeSources();
   if (!sources.length) return;
   state.onlineLoading = true;
   renderMain();
-  const results = await Promise.allSettled(sources.map(async src => {
-    let rows = [];
-    if (typeof src.search === 'function') {
-      rows = await src.search.call(src, q);
-    } else if (typeof src.list === 'function') {
-      rows = src.items || await src.list.call(src);
-      const needle = q.toLowerCase();
-      rows = (rows || []).filter(x => `${x.title || ''} ${x.artist || ''} ${x.album || ''}`.toLowerCase().includes(needle));
+  const results = await mapLimit(sources, 4, async src => {
+    try {
+      let rows = [];
+      if (typeof src.search === 'function') {
+        rows = await src.search.call(src, q);
+      } else if (typeof src.list === 'function') {
+        rows = src.items || await src.list.call(src);
+        const needle = q.toLowerCase();
+        rows = (rows || []).filter(x => `${x.title || ''} ${x.artist || ''} ${x.album || ''}`.toLowerCase().includes(needle));
+      }
+      return { src, rows: Array.isArray(rows) ? rows : [] };
+    } catch (e) {
+      return { src, rows: [], error: e };
     }
-    return { src, rows: Array.isArray(rows) ? rows : [] };
-  }));
-  const merged = [];
+  });
+  if (token !== onlineSearchToken) return;
+  state.onlineList = [];
   const seen = new Set();
+  let failed = 0;
   for (const r of results) {
-    if (r.status !== 'fulfilled') continue;
-    const { src, rows } = r.value;
-    for (const item of rows) {
-      const key = String(item.url || `${src.sourceId}|${item.title || ''}|${item.artist || ''}`).split('?')[0];
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const t = normOnline(item, src);
-      if (t.url) merged.push(t);
-    }
+    if (!r || r.error) { failed += 1; continue; }
+    addOnlineRows(r.rows, r.src, seen);
   }
-  state.onlineList = merged.slice(0, 80);
   state.onlineLoading = false;
   renderMain();
-  const failed = results.filter(r => r.status === 'rejected').length;
   toast(`聚合 ${sources.length} 个音源，找到 ${state.onlineList.length} 条${failed ? `，${failed} 个源失败` : ''}`, !state.onlineList.length, 3000);
+  loadMoreOnline(q, token, sources);
 }
 
 async function searchOnline(q) {
   const src = sourceById(state.onlineSource) || activeSources()[0];
   if (!src) return;
   if (!q) { loadOnlineSource(src.sourceId, true); return; }
-  if (state.aggregateOnline && activeSources().length) { await searchAllOnline(q); return; }
+  const token = ++onlineSearchToken;
+  if (state.aggregateOnline && activeSources().length) { await searchAllOnline(q, token); return; }
   if (typeof src.search !== 'function') {
     const items = (src.items || []).filter(t => `${t.title} ${t.artist}`.toLowerCase().includes(q.toLowerCase()));
     state.onlineList = items;
@@ -2976,6 +3025,7 @@ async function searchOnline(q) {
   renderMain();
   try {
     const res = await src.search.call(src, q);
+    if (token !== onlineSearchToken) return;
     state.onlineList = (Array.isArray(res) ? res : []).map(x => normOnline(x, src));
     src.items = state.onlineList;
     src.error = null;
@@ -2985,6 +3035,7 @@ async function searchOnline(q) {
   } finally {
     state.onlineLoading = false;
     renderMain();
+    if (token === onlineSearchToken) loadMoreOnline(q, token, [src]);
   }
 }
 
@@ -5236,7 +5287,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     } catch (e) {
       const raw = e.message || String(e);
       addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
-      console.warn(`[琉璃音乐] ${label} 取源失败：`, e);
+      console.warn(`[琉音] ${label} 取源失败：`, e);
       return null;
     }
   })();
@@ -5259,7 +5310,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     if (wake) wake();
   };
 
-  const searchAll = (async () => {
+  const runSearchAll = async () => {
     await mapLimit(searchSources, 5, async src => {
       if (stopped) return null;
       const label = src.pluginName || src.name || '音源';
@@ -5284,7 +5335,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
         if (stopped) return null;
         const raw = e.message || String(e);
         addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
-        console.warn(`[琉璃音乐] ${label} 搜索失败：`, e);
+        console.warn(`[琉音] ${label} 搜索失败：`, e);
         return null;
       }
     });
@@ -5292,7 +5343,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     const wake = wakeResolver;
     wakeResolver = null;
     if (wake) wake();
-  })().catch(() => {});
+  };
 
   const runner = (async () => {
     while (!stopped) {
@@ -5320,12 +5371,24 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
       } catch (e) {
         const raw = e.message || String(e);
         addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
-        console.warn(`[琉璃音乐] ${label} 取源失败：`, e);
+        console.warn(`[琉音] ${label} 取源失败：`, e);
       }
     }
     return null;
   })();
 
+  // 正常播放优先只问“这首歌原来的音源”，最多等 7 秒；失败才去全网搜其它版本。
+  // 之前一上来就同时搜 15 个音源，慢源会拖住原本能秒开的原平台地址。
+  const fastWin = await Promise.race([
+    direct,
+    new Promise(resolve => setTimeout(() => resolve(null), opts.directTimeout || 6000))
+  ]);
+  if (fastWin?.r) {
+    stopped = true;
+    return applySuccess(fastWin.attempt, fastWin.r);
+  }
+
+  const searchAll = runSearchAll().catch(() => {});
   const first = await Promise.race([direct, runner]);
   if (first?.r) {
     stopped = true;
@@ -7252,9 +7315,26 @@ function swapGapless() {
 
 async function loadTrack(t, autoplay = true, skipFade = false) {
   if (!t) return;
+  const loadSeq = ++loadTrackSeq;
+  clearTimeout(remotePrefetchTimer);
+  // 预取 URL 有有效期，超过 8 分钟就重新解析，避免一按播放就报资源失效。
+  if (!t.file && t.url && t._prefetchedAt && Date.now() - t._prefetchedAt > 8 * 60 * 1000) {
+    t.needsResolve = true;
+    t.url = '';
+  }
   if (t.needsResolve) {
+    const nt = $('nbTitle'), na = $('nbArtist');
+    if (nt) nt.textContent = t.title || '正在打开';
+    if (na) na.textContent = '正在连接音源…';
     try { await hydrateMusicFreeTrack(t); }
-    catch (e) { toast(e.message || '这个音源暂时无法播放', true, 5200, e.detail || ''); return; }
+    catch (e) {
+      if (loadSeq === loadTrackSeq) {
+        renderNow();
+        toast(e.message || '这个音源暂时无法播放', true, 5200, e.detail || '');
+      }
+      return;
+    }
+    if (loadSeq !== loadTrackSeq) return;
   }
   if (!t.file && !t.url) { toast('这个条目的文件引用已失效，请重新导入', true); return; }
   if (state.currentId && state.currentId !== t.id) scrobbleFinalize();
@@ -7330,6 +7410,49 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   publishDesktopMedia(true);
   schedulePresence(0);
   if (autoplay && !isRemote) scheduleGaplessPreload(2200);
+  if (autoplay && isRemote) scheduleRemotePrefetch(2600);
+}
+
+function nextTrackForPrefetch() {
+  if (!state.queue.length || state.mode === 'one') return null;
+  let id = '';
+  if (state.mode === 'shuffle') {
+    const pool = (state.shufflePool || []).filter(x => x !== state.currentId);
+    if (!pool.length) return null;
+    id = pool[Math.floor(Math.random() * pool.length)];
+  } else {
+    if (state.qIndex < 0) return null;
+    id = state.queue[(state.qIndex + 1) % state.queue.length];
+  }
+  const t = trackById(id);
+  if (!t || t.file || !t.needsResolve) return null;
+  if (t._prefetching) return null;
+  if (t._prefetchedAt && Date.now() - t._prefetchedAt < 8 * 60 * 1000 && t.url) return null;
+  return t;
+}
+
+async function prefetchRemoteTrack() {
+  const t = nextTrackForPrefetch();
+  if (!t) return;
+  t._prefetching = true;
+  try {
+    await hydrateMusicFreeTrack(t);
+    t._prefetchedAt = Date.now();
+  } catch (e) {
+    /* 预取失败不影响当前播放，真正切过去时再重试 */
+  } finally {
+    t._prefetching = false;
+  }
+}
+
+function scheduleRemotePrefetch(delay = 2600) {
+  clearTimeout(remotePrefetchTimer);
+  const cur = currentTrack();
+  if (!cur || !state.playing || cur.file) return;
+  remotePrefetchTimer = setTimeout(() => {
+    if (state.currentId !== cur.id || !state.playing) return;
+    prefetchRemoteTrack();
+  }, delay);
 }
 
 function playQueue(queue, index) {
@@ -10326,7 +10449,7 @@ async function downloadReportCard() {
 
   ctx.fillStyle = 'rgba(255,255,255,.38)';
   ctx.font = '400 21px "Segoe UI","Microsoft YaHei",sans-serif';
-  ctx.fillText('琉璃音乐 · LIQUID MUSIC', 128, 1376);
+  ctx.fillText('琉音 · LUCENT', 128, 1376);
   ctx.textAlign = 'right';
   ctx.fillText(new Date().toLocaleDateString('zh-CN'), 932, 1376);
   ctx.textAlign = 'left';
@@ -10544,7 +10667,7 @@ function openBackupExportModal() {
 async function importLibraryBackup(fileOrData, opts = {}) {
   const data = await readBackupData(fileOrData);
   if (!data || data.app !== 'liuli-music' || !Array.isArray(data.tracks)) {
-    toast('这不是琉璃音乐的曲库备份', true);
+    toast('这不是琉音的曲库备份', true);
     return;
   }
   if (opts.preview !== false) return openBackupImportPreview(data, opts);
@@ -10879,7 +11002,7 @@ function openDownloadsModal() {
     <h3>下载队列 <span class="ai-pill" id="dlActive">${state.downloadRunning || 0} 路运行</span></h3>
     <p>批量下载在线音源，文件按模板命名；桌面版可把封面与歌词写进 MP3 / FLAC，并可自动同步到 WebDAV。</p>
     <div class="dl-fields">
-      <label class="wide">下载目录 <input type="text" id="dlDir" placeholder="留空使用系统音乐目录 / 琉璃音乐" value="${esc(cfg.dir)}"></label>
+      <label class="wide">下载目录 <input type="text" id="dlDir" placeholder="留空使用系统音乐目录 / 琉音" value="${esc(cfg.dir)}"></label>
       <button class="mini-link dl-choose" data-dl-choose>选择目录</button>
       <label class="wide">文件命名模板 <input type="text" id="dlTemplate" placeholder="{artist} - {title}" value="${esc(cfg.template)}"></label>
       <label>并发下载
@@ -11012,7 +11135,7 @@ async function openAiApiModal() {
   };
   card.querySelector('[data-ai-copy]').onclick = () => copyText(token, 'token 已复制');
   card.querySelector('[data-ai-copy-all]').onclick = () => copyText(
-    `琉璃音乐 AI 控制接口\n地址：${base}\ntoken：${token}\n状态：${base}/v1/state\nSSE：${base}/v1/events\n文档：${base}/v1`,
+    `琉音 AI 控制接口\n地址：${base}\ntoken：${token}\n状态：${base}/v1/state\nSSE：${base}/v1/events\n文档：${base}/v1`,
     '接入信息已复制'
   );
   card.querySelector('[data-ai-reset]').onclick = async () => {
@@ -11050,7 +11173,7 @@ async function openConnectionsModal() {
   const dcState = () => !window.liuliDesktop ? '仅桌面版支持' : (presenceConnected ? `已连接 · ${dc.clientId ? 'Discord' : ''}` : (!dc.clientId ? '未配置 Client ID' : '等待 Discord 客户端'));
   card.innerHTML = `
     <h3>连接与记录 <span class="ai-pill">Last.fm · ListenBrainz · Discord</span></h3>
-    <p>把正在播放和听歌记录同步到外部服务。密钥只保存在本机设置里，不会上传到琉璃音乐的服务器；所有请求由桌面主进程发出，避开浏览器跨域限制。</p>
+    <p>把正在播放和听歌记录同步到外部服务。密钥只保存在本机设置里，不会上传到琉音的服务器；所有请求由桌面主进程发出，避开浏览器跨域限制。</p>
 
     <section class="conn-sec">
       <div class="conn-head"><strong>Last.fm</strong><span class="conn-state" id="lfStatus">${esc(lfState())}</span></div>
@@ -11795,6 +11918,17 @@ function bindEvents() {
   $('trackList').addEventListener('click', async e => {
     const homeBtn = e.target.closest('[data-home]');
     if (homeBtn) { handleHomeAction(homeBtn); return; }
+    const genreBtn = e.target.closest('[data-genre]');
+    if (genreBtn) {
+      const q = genreBtn.dataset.genre || '';
+      const input = $('search');
+      if (input) { input.value = q; input.parentElement.classList.add('has-value'); }
+      state.search = q;
+      state.aggregateOnline = true;
+      saveSetting('aggregateOnline', true);
+      searchOnline(q);
+      return;
+    }
     const onlineBtn = e.target.closest('[data-online]');
     if (onlineBtn) {
       const kind = onlineBtn.dataset.online;
@@ -13766,7 +13900,7 @@ async function boot() {
   }
 
   // 0.13.0 起不再随包内置版权录音：清掉旧的 10 首内置器乐，
-  // 换成「华语热歌榜 · Top 10」在线歌单（元数据随包，音频由音源插件解析）。
+  // 换成「${HOT_CHART.name}」在线歌单（元数据随包，音频由音源插件解析）。
   const firstHotRun = (Number(savedSettings.hotChartVersion) || 0) < HOT_CHART.version;
   const hadBuiltin = state.tracks.some(t => t.builtin || t.demo);
   try {
@@ -13775,7 +13909,7 @@ async function boot() {
       state.view = { type: 'playlist', id: hot.id };
       renderNav();
       renderMain();
-      if (hadBuiltin) toast('已移除内置的 10 首器乐，换成华语热歌榜 Top 10；国内平台音源正在自动安装', false, 5200);
+      if (hadBuiltin) toast(`已移除内置的 10 首器乐，换成${HOT_CHART.name}；国内平台音源正在自动安装`, false, 5200);
     }
   } catch (e) {
     console.error(e);

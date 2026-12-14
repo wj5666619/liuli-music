@@ -90,8 +90,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: 琉璃音乐 ${{ github.ref_name }}
-          body_path: docs/release-0.33.1.md
+          name: 琉音 ${{ github.ref_name }}
+          body_path: docs/release-0.34.0.md
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage

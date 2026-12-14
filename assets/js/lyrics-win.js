@@ -1,5 +1,5 @@
 /* ============================================================
- * 琉璃音乐 · 桌面歌词窗口
+ * 琉音 · 桌面歌词窗口
  * 通过 BroadcastChannel 与主窗口同步（同一源，Electron 与浏览器都可用）
  * ============================================================ */
 
@@ -19,7 +19,7 @@ if (SCENE_MODE) {
   $('scene').hidden = false;
   $('sceneBadge').textContent = SCENE_MODE === 'game' ? '游戏模式' : '听歌模式';
   $('sceneHint').textContent = SCENE_MODE === 'game' ? 'Ctrl+Alt+G 退出游戏模式' : 'Ctrl+Alt+M 退出听歌模式';
-  document.title = SCENE_MODE === 'game' ? '游戏歌词 · 琉璃音乐' : '听歌歌词 · 琉璃音乐';
+  document.title = SCENE_MODE === 'game' ? '游戏歌词 · 琉音' : '听歌歌词 · 琉音';
 }
 
 function fmtAccent(a) {
@@ -74,7 +74,7 @@ function applyStatic() {
   if (p.title !== lastTitle) {
     lastTitle = p.title;
     const suffix = SCENE_MODE === 'game' ? '游戏歌词' : SCENE_MODE === 'listen' ? '听歌歌词' : '桌面歌词';
-    document.title = p.title ? `${p.title} · ${suffix}` : `${suffix} · 琉璃音乐`;
+    document.title = p.title ? `${p.title} · ${suffix}` : `${suffix} · 琉音`;
   }
 
   if (typeof p.cover === 'string') {

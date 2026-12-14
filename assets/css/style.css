@@ -1,4 +1,4 @@
-/* ============ 琉璃音乐 · Liquid Music ============ */
+/* ============ 琉音 · LUCENT ============ */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow-x:hidden}
 body{
@@ -143,11 +143,11 @@ html.has-theme-art .bg-noise{opacity:.22}
 [data-theme="light"] .sidebar{background:linear-gradient(180deg, rgba(255,255,255,.56), rgba(255,255,255,.32))}
 .brand{display:flex;align-items:center;gap:11px;padding:4px 8px 14px}
 .brand-mark{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;
-  background:linear-gradient(145deg,var(--accent),var(--accent-2));
-  box-shadow:0 8px 24px -8px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.45)}
+  background:#070b13;
+  box-shadow:0 8px 24px -9px var(--accent-glow), inset 0 0 0 1px rgba(255,255,255,.10)}
+.brand-mark img{width:100%;height:100%;display:block;border-radius:12px}
 .brand-mark svg{width:26px;height:26px;fill:none;stroke:rgba(255,255,255,.92);stroke-width:1.5}
-.brand-mark svg path:first-child{fill:rgba(255,255,255,.14)}
-.brand-mark .wave{stroke-width:1.4;opacity:.9}
+.brand-mark .wave{stroke-width:1.4;opacity:.96}
 .brand-text{display:flex;flex-direction:column;line-height:1.15}
 .brand-text strong{font-size:19px;letter-spacing:.06em;font-weight:600}
 .brand-text span{font-size:9px;letter-spacing:.26em;color:var(--faint);font-weight:500}
@@ -799,6 +799,10 @@ body.mini-mode .sidebar,body.mini-mode .topbar,body.mini-mode .main,body.mini-mo
 .src-chip em{font-style:normal;font-size:10px;color:var(--faint);font-variant-numeric:tabular-nums}
 .src-chip.active{color:var(--text);background:var(--glass-2);border-color:var(--stroke-strong);box-shadow:0 0 0 3px var(--accent-soft)}
 .src-chip.active .ic{color:var(--accent)}
+.genre-chips{display:flex;gap:6px;flex-wrap:wrap;margin:-6px 0 14px;padding:0 2px}
+.genre-chip{padding:6px 11px;border-radius:999px;border:1px solid var(--stroke);background:var(--glass-1);
+  color:var(--muted);font-size:11.5px;letter-spacing:.02em;transition:all .18s}
+.genre-chip:hover{color:var(--text);border-color:var(--stroke-strong);background:var(--glass-2);transform:translateY(-1px)}
 .online-row .row-num .ic{width:13px;height:13px;color:var(--accent)}
 .online-row .row-tools{opacity:.55}
 .online-row:hover .row-tools{opacity:1}

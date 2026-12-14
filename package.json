@@ -1,9 +1,9 @@
 {
   "name": "liuli-music",
-  "version": "0.33.1",
+  "version": "0.34.0",
   "private": true,
   "type": "module",
-  "description": "琉璃音乐 · 本地优先的全平台音乐播放器",
+  "description": "琉音 · 本地优先的全平台音乐播放器",
   "author": "Liuli Music <liuli-music@users.noreply.github.com>",
   "main": "electron/main.cjs",
   "license": "MIT",
@@ -65,7 +65,8 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "LiuliMusic-${version}-win-${arch}-setup.${ext}"
+      "artifactName": "LiuliMusic-${version}-win-${arch}-setup.${ext}",
+      "shortcutName": "琉音"
     },
     "portable": {
       "artifactName": "LiuliMusic-${version}-win-${arch}-portable.${ext}"
