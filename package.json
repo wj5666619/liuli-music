@@ -85,7 +85,8 @@
       ],
       "binaries": [
         "Contents/Resources/native/nowplaying"
-      ]
+      ],
+      "icon": "assets/icon-512.png"
     },
     "linux": {
       "target": [
@@ -93,7 +94,8 @@
         "deb"
       ],
       "category": "AudioVideo",
-      "artifactName": "liuli-music-${version}.${ext}"
+      "artifactName": "liuli-music-${version}.${ext}",
+      "icon": "assets/icon-512.png"
     }
   },
   "dependencies": {
