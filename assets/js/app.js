@@ -97,7 +97,6 @@ const state = {
   watchSyncing: false,
   plugins: [],
   accounts: [],
-  servers: [],
   eqEnabled: true,
   eqPreset: 'flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -1437,11 +1436,6 @@ function renderNav() {
     $('dupBadge').classList.toggle('warn', dup > 0);
   }
   $('cntOnline').textContent = pluginSources.size;
-  const serverBadge = $('serverBadge');
-  if (serverBadge) {
-    serverBadge.textContent = state.servers.length ? `${state.servers.length} 台` : '未连接';
-    serverBadge.classList.toggle('on', state.servers.length > 0);
-  }
   const cntQueue = $('cntQueue');
   if (cntQueue) cntQueue.textContent = state.queue.length;
   const badge = $('pluginBadge');
@@ -2396,655 +2390,6 @@ function sourceForTrack(t) {
   return activeSources().find(s => s.platform && String(s.platform).toLowerCase() === platform) || null;
 }
 
-/* ---------------- 自建音乐服务器（Navidrome / Subsonic / OpenSubsonic） ---------------- */
-const SERVER_SETTING = 'musicServers';
-const SERVER_VERSION = '1.16.1';
-
-function normalizeServerUrl(raw) {
-  let u = String(raw || '').trim().replace(/\/+$/, '');
-  if (!u) return '';
-  if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
-  u = u.replace(/\/rest$/i, '').replace(/\/rest\/$/i, '');
-  return u;
-}
-
-function serverHost(cfg) {
-  try { return new URL(normalizeServerUrl(cfg.url)).host; } catch (e) { return String(cfg.url || '').replace(/^https?:\/\//, '').split('/')[0]; }
-}
-
-function serverAuth(cfg, json) {
-  return `u=${encodeURIComponent(cfg.user || '')}&p=${encodeURIComponent(cfg.pass || '')}`
-    + `&v=${SERVER_VERSION}&c=LiuliMusic${json ? '&f=json' : ''}`;
-}
-
-function serverUrl(cfg, method, params = {}, json = true) {
-  const qs = Object.entries(params)
-    .filter(([, v]) => v != null && v !== '')
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-  return `${normalizeServerUrl(cfg.url)}/rest/${method}?${serverAuth(cfg, json)}${qs ? '&' + qs : ''}`;
-}
-
-function serverErrorText(err) {
-  const code = Number(err?.code);
-  const map = {
-    10: '缺少必需参数', 20: '客户端版本不支持', 30: '服务器内部错误',
-    40: '账号或密码不正确', 41: '服务器不支持令牌认证', 42: '服务器不支持该认证方式',
-    43: '认证方式冲突', 44: '试用期已结束', 50: '没有访问权限',
-    60: '服务器试用期已结束', 70: '找不到请求的内容'
-  };
-  return `${map[code] || (err?.message || '服务器返回失败')}${code ? `（Subsonic ${code}）` : ''}`;
-}
-
-async function serverJson(cfg, method, params = {}) {
-  if (!cfg?.url || !cfg?.user) throw new Error('请先填写服务器地址和用户名');
-  const url = serverUrl(cfg, method, params, true);
-  let text;
-  if (window.liuliDesktop?.fetchText) {
-    const r = await window.liuliDesktop.fetchText(url);
-    if (!r?.ok) throw new Error(r?.error || '连不上音乐服务器');
-    if (r.status >= 400) throw new Error(`音乐服务器返回 HTTP ${r.status}`);
-    text = r.text;
-  } else {
-    let res;
-    try {
-      res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
-    } catch (e) {
-      throw new Error('浏览器直连失败，可能是跨域限制；桌面版可绕过，或让服务器允许 CORS');
-    }
-    if (!res.ok) throw new Error(`音乐服务器返回 HTTP ${res.status}`);
-    text = await res.text();
-  }
-  let data;
-  try { data = JSON.parse(text); } catch (e) {
-    throw new Error('服务器没有返回 Subsonic JSON，请确认地址填的是服务器根地址');
-  }
-  const sr = data['subsonic-response'] || data['openSubsonic-response'];
-  if (!sr) throw new Error('不是有效的 Subsonic / OpenSubsonic 响应');
-  if (sr.status === 'failed' || sr.error) throw new Error(serverErrorText(sr.error));
-  return sr;
-}
-
-function serverKind(cfg) {
-  const t = String(cfg?.serverType || cfg?.type || '').toLowerCase();
-  return t.includes('plex') ? 'plex' : t.includes('jellyfin') ? 'jellyfin' : t.includes('emby') ? 'emby' : 'subsonic';
-}
-
-function plexBase(cfg) {
-  return normalizeServerUrl(cfg.url).replace(/\/web(\/index\.html)?$/i, '').replace(/\/+$/, '');
-}
-
-function plexToken(cfg) {
-  return String(cfg?.token || cfg?.pass || '');
-}
-
-const PLEX_CLIENT_KEY = 'liuli-plex-client-id';
-
-function plexClientId() {
-  let id = '';
-  try { id = localStorage.getItem(PLEX_CLIENT_KEY) || ''; } catch (e) { id = ''; }
-  if (!/^[a-z0-9-]{12,64}$/i.test(id)) {
-    id = (crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^a-z0-9-]/gi, '').slice(0, 64);
-    try { localStorage.setItem(PLEX_CLIENT_KEY, id); } catch (e) { /* ignore */ }
-  }
-  return id;
-}
-
-function plexAuthHeaders(token = '') {
-  const h = {
-    'Accept': 'application/json',
-    'X-Plex-Product': 'LiuliMusic',
-    'X-Plex-Version': APP_VERSION,
-    'X-Plex-Client-Identifier': plexClientId(),
-    'X-Plex-Platform': window.liuliDesktop ? 'Windows' : 'Web',
-    'X-Plex-Device': 'PC',
-    'X-Plex-Device-Name': 'LiuliMusic'
-  };
-  if (token) h['X-Plex-Token'] = token;
-  return h;
-}
-
-async function plexCloudJSON(path, options = {}) {
-  const r = await netText(`https://plex.tv${path}`, {
-    method: options.method || 'GET',
-    headers: { ...plexAuthHeaders(options.token || ''), ...(options.headers || {}) },
-    timeout: options.timeout || 20000
-  });
-  if (!r?.ok) throw new Error(r?.error || '连不上 plex.tv');
-  if (r.status >= 400) throw new Error(r.status === 401 ? 'Plex 授权已失效' : `plex.tv 返回 HTTP ${r.status}`);
-  try { return JSON.parse(r.text); } catch (e) { throw new Error('plex.tv 返回了无法解析的数据'); }
-}
-
-async function plexCloudXML(path, token) {
-  const r = await netText(`https://plex.tv${path}`, {
-    method: 'GET',
-    headers: { ...plexAuthHeaders(token), 'Accept': 'application/xml' },
-    timeout: 20000
-  });
-  if (!r?.ok) throw new Error(r?.error || '连不上 plex.tv');
-  if (r.status >= 400) throw new Error(`plex.tv 返回 HTTP ${r.status}`);
-  return plexParse(r.text);
-}
-
-async function plexServerFromToken(token) {
-  const doc = await plexCloudXML('/api/resources?includeHttps=1&includeRelay=1', token);
-  const devices = [...doc.querySelectorAll('Device')].filter(d => {
-    const provides = String(d.getAttribute('provides') || '').toLowerCase();
-    return provides.includes('server') && !provides.includes('player');
-  });
-  for (const d of devices) {
-    const conns = [...d.querySelectorAll('Connection')]
-      .map(c => ({ uri: String(c.getAttribute('uri') || ''), local: c.getAttribute('local') === '1', relay: c.getAttribute('relay') === '1', protocol: String(c.getAttribute('protocol') || '') }))
-      .filter(c => /^https?:/i.test(c.uri))
-      .sort((a, b) => (Number(b.local) - Number(a.local)) || (Number(a.relay) - Number(b.relay)));
-    for (const c of conns) {
-      const base = normalizeServerUrl(c.uri).replace(/\/web(\/index\.html)?$/i, '').replace(/\/+$/, '');
-      try {
-        const ping = await plexPing({ url: base, token });
-        return { url: base, name: d.getAttribute('name') || d.getAttribute('product') || '', version: ping.serverVersion || '' };
-      } catch (e) { /* 换下一条连接 */ }
-    }
-  }
-  return null;
-}
-
-async function startPlexAuth(card, setStatus) {
-  const btn = card.querySelector('[data-plex-auth]');
-  if (btn) btn.disabled = true;
-  try {
-    setStatus('正在创建 Plex 授权…');
-    const pin = await plexCloudJSON('/api/v2/pins?strong=true', { method: 'POST' });
-    if (!pin?.id || !pin?.code) throw new Error('plex.tv 没有返回授权码');
-    const url = `https://app.plex.tv/auth#?clientID=${encodeURIComponent(plexClientId())}&code=${encodeURIComponent(pin.code)}&context%5Bdevice%5D%5Bproduct%5D=${encodeURIComponent('琉音')}`;
-    window.open(url, '_blank');
-    setStatus('已打开浏览器，请在 Plex 页面完成登录…');
-    const deadline = Date.now() + 180000;
-    let token = '';
-    while (Date.now() < deadline && card.isConnected) {
-      await new Promise(r => setTimeout(r, 2000));
-      if (!card.isConnected) throw new Error('窗口已关闭，授权已取消');
-      let info = null;
-      try { info = await plexCloudJSON(`/api/v2/pins/${encodeURIComponent(pin.id)}`); } catch (e) { continue; }
-      if (info?.authToken) { token = String(info.authToken); break; }
-    }
-    if (!token) throw new Error('授权超时，请重新点一次并在浏览器里完成登录');
-    const pass = card.querySelector('#srvPass');
-    if (pass) pass.value = token;
-    setStatus('授权成功，正在查找你的 Plex 服务器…');
-    let server = null;
-    try { server = await plexServerFromToken(token); } catch (e) { server = null; }
-    if (server) {
-      const urlInput = card.querySelector('#srvUrl');
-      if (urlInput) urlInput.value = server.url;
-      if (server.name) {
-        const nameInput = card.querySelector('#srvName');
-        if (nameInput && !nameInput.value.trim()) nameInput.value = server.name;
-      }
-      setStatus(`授权成功 · 已填入 ${server.name || server.url}${server.version ? ' · ' + server.version : ''}`);
-    } else {
-      setStatus('授权成功，Token 已填入；请再填 Plex 服务器地址后测试连接');
-    }
-  } catch (e) {
-    setStatus(e.message || 'Plex 授权失败', true);
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-function plexUrl(cfg, path, params = {}) {
-  const token = plexToken(cfg);
-  const q = Object.entries({ ...params, 'X-Plex-Token': token }).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-  const base = plexBase(cfg);
-  return `${base}${path.startsWith('/') ? path : '/' + path}${q ? (path.includes('?') ? '&' : '?') + q : ''}`;
-}
-
-function plexParse(text) {
-  const doc = new DOMParser().parseFromString(String(text || ''), 'application/xml');
-  const err = doc.querySelector('parsererror');
-  if (err) throw new Error('Plex 返回的 XML 无法解析');
-  return doc;
-}
-
-async function plexRequest(cfg, path, params = {}) {
-  const url = plexUrl(cfg, path, params);
-  const headers = { 'Accept': 'application/xml', 'X-Plex-Token': plexToken(cfg) };
-  let text = '';
-  if (window.liuliDesktop?.fetchText) {
-    const r = await window.liuliDesktop.fetchText({ url, method: 'GET', headers, timeout: 30000 });
-    if (!r?.ok) throw new Error(r?.error || '连不上 Plex');
-    if (r.status === 401) throw new Error('Plex Token 无效或已过期');
-    if (r.status >= 400) throw new Error(`Plex 返回 HTTP ${r.status}`);
-    text = r.text;
-  } else {
-    const res = await fetch(url, { headers, cache: 'no-store', signal: AbortSignal.timeout(30000) });
-    if (res.status === 401) throw new Error('Plex Token 无效或已过期');
-    if (!res.ok) throw new Error(`Plex 返回 HTTP ${res.status}（浏览器可能被 CORS 拦住，桌面版更稳）`);
-    text = await res.text();
-  }
-  return plexParse(text);
-}
-
-function plexPing(cfg) {
-  return (async () => {
-    if (!plexToken(cfg)) throw new Error('Plex 需要填写 X-Plex-Token');
-    const doc = await plexRequest(cfg, '/identity');
-    const root = doc.documentElement;
-    return {
-      ok: true,
-      type: 'Plex',
-      version: 'token',
-      serverVersion: root.getAttribute('version') || '',
-      token: plexToken(cfg),
-      userId: ''
-    };
-  })();
-}
-
-function plexNodes(doc) {
-  return [...doc.querySelectorAll('Metadata')].filter(n => {
-    const type = String(n.getAttribute('type') || '').toLowerCase();
-    return type === 'track' || (!type && (n.querySelector('Media') || n.getAttribute('key')));
-  });
-}
-
-async function plexRecentSongs(cfg) {
-  const doc = await plexRequest(cfg, '/library/recentlyAdded', { 'X-Plex-Container-Size': 120 });
-  return plexNodes(doc);
-}
-
-async function plexSearchSongs(cfg, q) {
-  const query = String(q || '').trim();
-  if (!query) return plexRecentSongs(cfg);
-  const doc = await plexRequest(cfg, '/search', { query, 'X-Plex-Container-Size': 60 });
-  return plexNodes(doc);
-}
-
-function plexTrack(cfg, node) {
-  const media = node.querySelector('Media');
-  const part = node.querySelector('Part');
-  const key = part?.getAttribute('key') || node.getAttribute('key') || '';
-  if (!key) return null;
-  const base = plexBase(cfg);
-  const token = plexToken(cfg);
-  const thumb = node.getAttribute('thumb') || node.getAttribute('grandparentThumb') || '';
-  const duration = Number(node.getAttribute('duration')) || 0;
-  const url = `${base}${key.startsWith('/') ? key : '/' + key}${key.includes('?') ? '&' : '?'}X-Plex-Token=${encodeURIComponent(token)}`;
-  const cover = thumb ? `${base}${thumb.startsWith('/') ? thumb : '/' + thumb}${thumb.includes('?') ? '&' : '?'}X-Plex-Token=${encodeURIComponent(token)}` : '';
-  return {
-    id: `srv-plex-${node.getAttribute('ratingKey') || key}`,
-    title: node.getAttribute('title') || '未命名',
-    artist: node.getAttribute('grandparentTitle') || node.getAttribute('originalTitle') || '未知歌手',
-    album: node.getAttribute('parentTitle') || '',
-    year: node.getAttribute('year') || '',
-    duration: duration > 0 ? duration / 1000 : 0,
-    format: String(media?.getAttribute('container') || node.getAttribute('container') || 'STREAM').toUpperCase(),
-    cover,
-    url,
-    license: 'Plex',
-    pageUrl: base,
-    colors: hashPalette(`${node.getAttribute('title') || ''} ${node.getAttribute('grandparentTitle') || ''}`)
-  };
-}
-
-function jellyfinBase(cfg) {
-  let base = normalizeServerUrl(cfg.url);
-  if (serverKind(cfg) === 'emby' && !/\/emby(\/|$)/i.test(base)) base += '/emby';
-  return base.replace(/\/+$/, '');
-}
-
-function jellyfinUrl(cfg, path, params = {}) {
-  const base = jellyfinBase(cfg);
-  const q = Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
-  return `${base}${path.startsWith('/') ? path : '/' + path}${q ? '?' + q : ''}`;
-}
-
-function jellyfinAuthHeaders(cfg) {
-  const token = String(cfg?.token || '');
-  const h = {
-    'X-Emby-Authorization': `MediaBrowser Client="LiuliMusic", Device="Desktop", DeviceId="liuli-music", Version="1.0.0"`,
-    'X-Emby-Token': token,
-    'Accept': 'application/json'
-  };
-  if (token) h.Authorization = `MediaBrowser Token="${token}"`;
-  return h;
-}
-
-async function jellyfinRequest(cfg, path, params = {}, opts = {}) {
-  const url = jellyfinUrl(cfg, path, params);
-  const headers = { ...jellyfinAuthHeaders(cfg), ...(opts.headers || {}) };
-  let text = '';
-  if (window.liuliDesktop?.fetchText) {
-    const r = await window.liuliDesktop.fetchText({ url, method: opts.method || 'GET', headers, body: opts.body, timeout: 30000 });
-    if (!r?.ok) throw new Error(r?.error || '连不上媒体服务器');
-    if (r.status >= 400) throw new Error(`媒体服务器返回 HTTP ${r.status}`);
-    text = r.text;
-  } else {
-    const res = await fetch(url, { method: opts.method || 'GET', headers, body: opts.body, cache: 'no-store', signal: AbortSignal.timeout(30000) });
-    if (!res.ok) throw new Error(`媒体服务器返回 HTTP ${res.status}（浏览器可能被 CORS 拦住，桌面版更稳）`);
-    text = await res.text();
-  }
-  let data;
-  try { data = JSON.parse(text || '{}'); } catch (e) { throw new Error('媒体服务器没有返回 JSON'); }
-  return data;
-}
-
-async function jellyfinLogin(cfg) {
-  const base = jellyfinBase(cfg);
-  const body = JSON.stringify({ Username: cfg.user || '', Pw: cfg.pass || '' });
-  const headers = {
-    'X-Emby-Authorization': `MediaBrowser Client="LiuliMusic", Device="Desktop", DeviceId="liuli-music", Version="1.0.0"`,
-    'Content-Type': 'application/json',
-    'Accept': 'application/json'
-  };
-  let text = '';
-  if (window.liuliDesktop?.fetchText) {
-    const r = await window.liuliDesktop.fetchText({ url: `${base}/Users/AuthenticateByName`, method: 'POST', headers, body, timeout: 30000 });
-    if (!r?.ok) throw new Error(r?.error || '登录媒体服务器失败');
-    if (r.status >= 400) throw new Error(`账号或密码不正确（HTTP ${r.status}）`);
-    text = r.text;
-  } else {
-    const res = await fetch(`${base}/Users/AuthenticateByName`, { method: 'POST', headers, body, signal: AbortSignal.timeout(30000) });
-    if (!res.ok) throw new Error(`账号或密码不正确（HTTP ${res.status}）`);
-    text = await res.text();
-  }
-  let data;
-  try { data = JSON.parse(text || '{}'); } catch (e) { throw new Error('登录返回不是 JSON'); }
-  const token = String(data.AccessToken || '');
-  const userId = String(data.User?.Id || data.UserId || '');
-  if (!token || !userId) throw new Error('媒体服务器没有返回访问令牌');
-  cfg.token = token;
-  cfg.userId = userId;
-  return { token, userId };
-}
-
-async function ensureJellyfinAuth(cfg) {
-  if (cfg.token && cfg.userId) return { token: cfg.token, userId: cfg.userId };
-  return jellyfinLogin(cfg);
-}
-
-function serverPing(cfg) {
-  return (async () => {
-    if (serverKind(cfg) === 'subsonic') {
-      const sr = await serverJson(cfg, 'ping');
-      return { ok: true, version: sr.version || '', type: sr.type || '', serverVersion: sr.serverVersion || '' };
-    }
-    if (serverKind(cfg) === 'plex') return plexPing(cfg);
-    const auth = await ensureJellyfinAuth(cfg);
-    const info = await jellyfinRequest(cfg, '/System/Info/Public', {}, {}).catch(() => ({}));
-    return {
-      ok: true,
-      version: auth.token ? 'token' : '',
-      type: serverKind(cfg) === 'emby' ? 'Emby' : 'Jellyfin',
-      serverVersion: info.Version || '',
-      token: auth.token,
-      userId: auth.userId
-    };
-  })();
-}
-
-function jellyfinTrack(cfg, item) {
-  const base = jellyfinBase(cfg);
-  const token = cfg.token || '';
-  const imgTag = item.ImageTags?.Primary ? `&tag=${encodeURIComponent(item.ImageTags.Primary)}` : '';
-  const cover = item.Id && token ? `${base}/Items/${encodeURIComponent(item.Id)}/Images/Primary?maxHeight=320${imgTag}&api_key=${encodeURIComponent(token)}` : '';
-  const runtime = Number(item.RunTimeTicks) || 0;
-  return {
-    id: `srv-jf-${item.Id}`,
-    title: item.Name || '未命名',
-    artist: item.Artists?.[0] || item.AlbumArtist || '未知歌手',
-    album: item.Album || '',
-    year: item.ProductionYear || '',
-    duration: runtime > 0 ? runtime / 10000000 : 0,
-    format: String(item.MediaSources?.[0]?.Container || item.Container || 'STREAM').toUpperCase(),
-    cover,
-    url: `${base}/Audio/${encodeURIComponent(item.Id)}/stream?static=true&api_key=${encodeURIComponent(token)}`,
-    license: serverKind(cfg) === 'emby' ? 'Emby' : 'Jellyfin',
-    pageUrl: base,
-    colors: hashPalette(`${item.Name || ''} ${item.AlbumArtist || ''}`)
-  };
-}
-
-async function jellyfinRecentSongs(cfg) {
-  const { userId } = await ensureJellyfinAuth(cfg);
-  const data = await jellyfinRequest(cfg, `/Users/${encodeURIComponent(userId)}/Items`, {
-    IncludeItemTypes: 'Audio', Recursive: true, SortBy: 'DateCreated', SortOrder: 'Descending',
-    Limit: 120, Fields: 'Artists,AlbumArtist,Album,ProductionYear,RunTimeTicks,MediaSources,ImageTags'
-  });
-  return data.Items || [];
-}
-
-async function jellyfinSearchSongs(cfg, q) {
-  const { userId } = await ensureJellyfinAuth(cfg);
-  const query = String(q || '').trim();
-  if (!query) return jellyfinRecentSongs(cfg);
-  const data = await jellyfinRequest(cfg, `/Users/${encodeURIComponent(userId)}/Items`, {
-    searchTerm: query, IncludeItemTypes: 'Audio', Recursive: true, Limit: 60,
-    Fields: 'Artists,AlbumArtist,Album,ProductionYear,RunTimeTicks,MediaSources,ImageTags'
-  });
-  return data.Items || [];
-}
-
-function serverTrack(cfg, s) {
-  if (serverKind(cfg) === 'plex') return plexTrack(cfg, s);
-  if (serverKind(cfg) !== 'subsonic') return jellyfinTrack(cfg, s);
-  const coverArt = s.coverArt || '';
-  return {
-    id: `srv-${s.id}`,
-    title: s.title || s.name || '未命名',
-    artist: s.artist || '未知歌手',
-    album: s.album || '',
-    year: s.year || '',
-    duration: Number(s.duration) || 0,
-    format: String(s.suffix || s.type || 'STREAM').toUpperCase(),
-    cover: coverArt ? serverUrl(cfg, 'getCoverArt', { id: coverArt, size: 320 }, false) : '',
-    url: serverUrl(cfg, 'stream', { id: s.id }, false),
-    license: '自建服务器',
-    pageUrl: normalizeServerUrl(cfg.url),
-    colors: hashPalette(`${s.title || ''} ${s.artist || ''}`)
-  };
-}
-
-async function serverRecentSongs(cfg) {
-  if (serverKind(cfg) === 'plex') return plexRecentSongs(cfg);
-  if (serverKind(cfg) !== 'subsonic') return jellyfinRecentSongs(cfg);
-  const albumRes = await serverJson(cfg, 'getAlbumList2', { type: 'newest', size: 12 });
-  const albums = albumRes.albumList2?.album || [];
-  if (albums.length) {
-    const details = await Promise.all(albums.slice(0, 12).map(a =>
-      serverJson(cfg, 'getAlbum', { id: a.id }).catch(() => null)));
-    const songs = details.flatMap(d => d?.album?.song || []);
-    if (songs.length) return songs.slice(0, 120);
-  }
-  const random = await serverJson(cfg, 'getRandomSongs', { size: 80 });
-  return random.randomSongs?.song || [];
-}
-
-async function serverSearchSongs(cfg, q) {
-  if (serverKind(cfg) === 'plex') return plexSearchSongs(cfg, q);
-  if (serverKind(cfg) !== 'subsonic') return jellyfinSearchSongs(cfg, q);
-  const query = String(q || '').trim();
-  if (!query) return serverRecentSongs(cfg);
-  const res = await serverJson(cfg, 'search3', {
-    query, songCount: 60, albumCount: 0, artistCount: 0
-  });
-  return res.searchResult3?.song || [];
-}
-
-function registerServerSource(cfg) {
-  if (!cfg?.id || !cfg.url || (!cfg.user && serverKind(cfg) !== 'plex')) return;
-  const sourceId = `srv:${cfg.id}`;
-  const label = cfg.name || `音乐服务器 · ${serverHost(cfg)}`;
-  pluginSources.set(sourceId, {
-    sourceId,
-    server: true,
-    name: label,
-    desc: serverKind(cfg) === 'plex' ? 'Plex · 自建曲库' : serverKind(cfg) === 'jellyfin' ? 'Jellyfin · 自建曲库' : serverKind(cfg) === 'emby' ? 'Emby · 自建曲库' : 'Navidrome / Subsonic · 自建曲库',
-    list() { return serverRecentSongs(cfg).then(list => list.map(s => serverTrack(cfg, s))); },
-    search(q) { return serverSearchSongs(cfg, q).then(list => list.map(s => serverTrack(cfg, s))); }
-  });
-}
-
-function registerAllServers() {
-  for (const key of [...pluginSources.keys()]) {
-    if (key.startsWith('srv:')) pluginSources.delete(key);
-  }
-  state.servers.forEach(registerServerSource);
-}
-
-function serverById(id) {
-  return state.servers.find(s => s.id === id) || null;
-}
-
-function openServerModal(editId = '') {
-  const editing = serverById(editId);
-  const card = $('modalCard');
-  $('modal').hidden = false;
-  card.className = 'modal-card server-card';
-  const rows = state.servers.map(s => `
-    <div class="server-item">
-      <div class="server-orb">${icon('server')}</div>
-      <div class="server-info">
-        <strong>${esc(s.name || `音乐服务器 · ${serverHost(s)}`)}</strong>
-        <span>${esc(serverHost(s))} · ${esc(s.user)}</span>
-      </div>
-      <div class="server-item-actions">
-        <button class="mini-link" data-server-open="${s.id}">打开</button>
-        <button class="mini-link" data-server-edit="${s.id}">编辑</button>
-        <button class="mini-link danger" data-server-del="${s.id}">移除</button>
-      </div>
-    </div>`).join('');
-  card.innerHTML = `
-    <h3>音乐服务器</h3>
-    <p>连接 Navidrome / Subsonic、Jellyfin、Emby 等自建曲库，直接播放 NAS 或服务器上的音乐。账号密码只保存在这台设备。</p>
-    ${rows ? `<div class="server-list">${rows}</div>` : `<div class="server-empty">还没有连接服务器。填好地址、用户名和密码就能接入。</div>`}
-    <div class="server-form">
-      <label class="wide">服务器类型<select id="srvType">
-        <option value="subsonic"${!editing || serverKind(editing) === 'subsonic' ? ' selected' : ''}>Subsonic / Navidrome / Airsonic</option>
-        <option value="jellyfin"${editing && serverKind(editing) === 'jellyfin' ? ' selected' : ''}>Jellyfin</option>
-        <option value="emby"${editing && serverKind(editing) === 'emby' ? ' selected' : ''}>Emby</option>
-        <option value="plex"${editing && serverKind(editing) === 'plex' ? ' selected' : ''}>Plex</option>
-      </select></label>
-      <label class="wide">服务器地址<input type="url" id="srvUrl" placeholder="https://music.example.com 或 http://192.168.1.8:4533" value="${esc(editing?.url || '')}"></label>
-      <label>显示名称<input type="text" id="srvName" placeholder="我的 NAS（可留空）" value="${esc(editing?.name || '')}"></label>
-      <label>用户名<input type="text" id="srvUser" placeholder="服务器账号" value="${esc(editing?.user || '')}"></label>
-      <label>密码 / Token<input type="password" id="srvPass" placeholder="只保存在本机" value="${esc(editing?.pass || '')}"></label>
-      <div class="server-plex-auth wide" id="srvPlexAuth" style="display:none">
-        <button class="btn primary plex-auth-btn" type="button" data-plex-auth>用 Plex 账号授权</button>
-        <span>在浏览器登录后自动回填 Token，并尝试找到你的 Plex 服务器。</span>
-      </div>
-    </div>
-    <p class="server-note">网页 / PWA 版需要服务器允许跨域；桌面版通过主进程请求，不受浏览器跨域限制。Plex 可用账号授权，也可以直接在 Token 框粘贴 X-Plex-Token；Jellyfin / Emby 填账号密码。</p>
-    <p class="server-status" id="srvStatus">${editing ? '正在编辑已有服务器' : '支持 Subsonic API 1.16.1'}</p>
-    <div class="modal-actions">
-      <button class="btn" data-close>关闭</button>
-      <button class="btn" data-srv-test>测试连接</button>
-      <button class="btn primary" data-srv-save>${editing ? '保存修改' : '连接并打开'}</button>
-    </div>`;
-  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
-  const readForm = () => ({
-    id: editing?.id || '',
-    url: normalizeServerUrl(card.querySelector('#srvUrl').value),
-    name: card.querySelector('#srvName').value.trim(),
-    user: card.querySelector('#srvUser').value.trim(),
-    pass: card.querySelector('#srvPass').value,
-    serverType: card.querySelector('#srvType')?.value || 'subsonic'
-  });
-  const setStatus = (msg, bad) => {
-    const el = card.querySelector('#srvStatus');
-    el.textContent = msg;
-    el.classList.toggle('bad', !!bad);
-  };
-  const syncServerType = () => {
-    const plex = card.querySelector('#srvType')?.value === 'plex';
-    const wrap = card.querySelector('#srvPlexAuth');
-    const pass = card.querySelector('#srvPass');
-    const user = card.querySelector('#srvUser');
-    if (wrap) wrap.style.display = plex ? 'flex' : 'none';
-    if (pass) pass.placeholder = plex ? 'X-Plex-Token，可点上方授权' : '只保存在本机';
-    if (user) user.placeholder = plex ? 'Plex 不需要用户名' : '服务器账号';
-  };
-  card.querySelector('#srvType')?.addEventListener('change', syncServerType);
-  syncServerType();
-  card.querySelector('[data-plex-auth]')?.addEventListener('click', () => startPlexAuth(card, setStatus));
-  card.querySelector('[data-close]').onclick = close;
-  card.querySelectorAll('[data-server-open]').forEach(b => b.onclick = () => {
-    const id = b.dataset.serverOpen;
-    state.onlineSource = `srv:${id}`;
-    close();
-    setView('online');
-    loadOnlineSource(state.onlineSource, true);
-  });
-  card.querySelectorAll('[data-server-edit]').forEach(b => b.onclick = () => openServerModal(b.dataset.serverEdit));
-  card.querySelectorAll('[data-server-del]').forEach(b => b.onclick = async () => {
-    const s = serverById(b.dataset.serverDel);
-    if (!s) return;
-    const ok = await confirmModal('移除音乐服务器？', `「${s.name || serverHost(s)}」的配置会从本机删除，服务器上的文件不会被改动。`);
-    if (!ok) return;
-    state.servers = state.servers.filter(x => x.id !== s.id);
-    await dbSetSetting(SERVER_SETTING, state.servers);
-    registerAllServers();
-    renderAll();
-    openServerModal();
-    toast('已移除音乐服务器');
-  });
-  card.querySelector('[data-srv-test]').onclick = async () => {
-    const draft = readForm();
-    const isPlex = draft.serverType === 'plex';
-    if (!draft.url || (!draft.user && !isPlex)) { setStatus(isPlex ? '先填写服务器地址和 Token' : '先填写服务器地址和用户名', true); return; }
-    if (isPlex && !draft.pass) { setStatus('Plex 需要填写 X-Plex-Token', true); return; }
-    const btn = card.querySelector('[data-srv-test]');
-    btn.disabled = true;
-    setStatus('正在连接…');
-    try {
-      const info = await serverPing(draft);
-      setStatus(`连接成功 · ${info.type || 'Subsonic'} ${info.serverVersion || info.version || ''}`.trim());
-    } catch (e) {
-      setStatus(e.message || '连接失败', true);
-    } finally { btn.disabled = false; }
-  };
-  card.querySelector('[data-srv-save]').onclick = async () => {
-    const draft = readForm();
-    if (!draft.url) { setStatus('请填写服务器地址', true); return; }
-    if (!/^http:\/\/|^https:\/\//i.test(draft.url)) { setStatus('地址要以 http:// 或 https:// 开头', true); return; }
-    const isPlex = draft.serverType === 'plex';
-    if (!draft.user && !isPlex) { setStatus('请填写用户名', true); return; }
-    if (isPlex && !draft.pass) { setStatus('Plex 需要填写 X-Plex-Token', true); return; }
-    const btn = card.querySelector('[data-srv-save]');
-    btn.disabled = true;
-    setStatus('正在验证并保存…');
-    try {
-      const info = await serverPing(draft);
-      const item = {
-        id: draft.id || uid(),
-        url: draft.url,
-        name: draft.name || `音乐服务器 · ${serverHost(draft)}`,
-        user: draft.user,
-        pass: draft.pass,
-        addedAt: Date.now(),
-        serverType: draft.serverType,
-        token: info.token || (draft.serverType === 'plex' ? draft.pass : ''),
-        userId: info.userId || ''
-      };
-      if (draft.id) {
-        state.servers = state.servers.map(s => s.id === draft.id ? { ...s, ...item } : s);
-      } else {
-        state.servers.push(item);
-      }
-      await dbSetSetting(SERVER_SETTING, state.servers);
-      registerAllServers();
-      state.onlineSource = `srv:${item.id}`;
-      close();
-      renderAll();
-      setView('online');
-      loadOnlineSource(state.onlineSource, true);
-      toast(`已连接「${item.name}」`);
-    } catch (e) {
-      setStatus(e.message || '连接失败', true);
-      btn.disabled = false;
-    }
-  };
-  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
-}
-
 function normOnline(item, src) {
   const raw = item.id != null ? item.id : (item.url || item.title || Math.random());
   const id = `on:${src.sourceId}:${raw}`;
@@ -3121,10 +2466,9 @@ function onlineHTML() {
     return `<div class="empty">
       <div class="empty-orb">${icon('plug')}</div>
       <h3>还没有音源</h3>
-      <p>国内音乐平台音源正在自动安装。也可以连接自己的 Navidrome / Subsonic 音乐服务器，或粘贴 MusicFree 插件地址手动安装。</p>
+      <p>国内音乐平台音源正在自动安装。也可以粘贴 MusicFree 插件地址手动安装。</p>
       <div class="empty-actions">
         <button class="pill-btn primary" data-online="plugins">${icon('plug')}安装国内平台音源（${PLUGIN_MARKET.length}）</button>
-        <button class="pill-btn" data-online="server">${icon('server')}连接音乐服务器</button>
         <button class="pill-btn" data-online="manage">${icon('plus')}管理插件</button>
       </div>
       ${pluginErrors.length ? `<p class="err-note">有 ${pluginErrors.length} 个插件加载失败，详情见插件管理</p>` : ''}
@@ -3140,7 +2484,7 @@ function onlineHTML() {
 
   const chips = sources.map(s => `
     <button class="src-chip ${s.sourceId === active.sourceId ? 'active' : ''}" data-src="${s.sourceId}">
-      ${icon(s.server ? 'server' : 'globe')}<span>${esc(s.name)}</span>${s.items ? `<em>${s.items.length}</em>` : ''}
+      ${icon('globe')}<span>${esc(s.name)}</span>${s.items ? `<em>${s.items.length}</em>` : ''}
     </button>`).join('');
 
   const head = `
@@ -3159,7 +2503,6 @@ function onlineHTML() {
         ${active.mf ? `<button class="pill-btn" data-online="browse">${icon('chart')}浏览专辑 / 榜单</button>` : ''}
         <button class="pill-btn" data-online="link">${icon('link')}链接解析</button>
         <button class="pill-btn" data-online="account">${icon('user')}账号</button>
-        <button class="pill-btn" data-online="server">${icon('server')}音乐服务器</button>
         <button class="pill-btn" data-online="reload">${icon('import')}刷新</button>
         ${state.onlineList?.length ? `<button class="pill-btn" data-online="downloadall">${icon('import')}下载全部</button>` : ''}
         <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
@@ -8658,187 +8001,7 @@ function pushTrayState() {
     artist: t?.artist || '',
     playing: !!state.playing
   });
-  publishApiState();
 }
-
-/* ---------------- 本地 AI 控制接口（页面侧执行器） ---------------- */
-function apiTrack(t) {
-  if (!t) return null;
-  return {
-    id: t.id,
-    title: t.title || '',
-    artist: t.artist || '',
-    album: t.album || '',
-    year: t.year || '',
-    duration: Number(t.duration || 0) || 0,
-    remote: !!t.remote,
-    source: t.sourceName || (t.remote ? 'online' : 'local'),
-    fav: !!t.fav
-  };
-}
-
-function apiSnapshot() {
-  const t = currentTrack();
-  const el = player();
-  const d = trackDuration();
-  const pos = Number(el.currentTime || 0) || 0;
-  const lyrics = state.lyrics || [];
-  return {
-    ok: true,
-    app: 'liuli-music',
-    version: APP_VERSION,
-    playing: !!state.playing,
-    position: Math.round(pos * 10) / 10,
-    duration: Math.round(d * 10) / 10,
-    volume: Math.round(state.volume * 100) / 100,
-    muted: !!state.muted,
-    mode: state.mode,
-    rate: state.rate,
-    track: apiTrack(t),
-    queue: {
-      index: state.qIndex,
-      length: state.queue.length,
-      items: state.queue.slice(0, 60).map(id => apiTrack(trackById(id))).filter(Boolean)
-    },
-    lyric: lyrics.length ? {
-      count: lyrics.length,
-      index: state.lyricIndex,
-      line: lyrics[Math.max(0, state.lyricIndex)]?.text || ''
-    } : null
-  };
-}
-
-async function apiSearch(query, limit = 20) {
-  const q = String(query || '').trim();
-  const n = Math.min(80, Math.max(1, Number(limit) || 20));
-  if (!q) return [];
-  const local = state.tracks
-    .filter(t => `${t.title || ''} ${t.artist || ''} ${t.album || ''}`.toLowerCase().includes(q.toLowerCase()))
-    .slice(0, n);
-  if (!activeSources().length) return local.map(apiTrack);
-  await searchOnline(q);
-  const online = (state.onlineList || []).slice(0, n).map(apiTrack);
-  return [...local, ...online].slice(0, n);
-}
-
-async function handleApiCommand(action, payload = {}) {
-  const p = payload && typeof payload === 'object' ? payload : {};
-  if (action === 'state') return { state: apiSnapshot() };
-
-  if (action === 'play') {
-    let target = null;
-    if (p.id && trackById(String(p.id))) target = trackById(String(p.id));
-    else if (p.query) {
-      const results = await apiSearch(String(p.query), Math.max(5, Number(p.limit) || 10));
-      target = trackById(results[Number(p.index) || 0]?.id) || results[Number(p.index) || 0] || null;
-      if (!target) throw new Error(`没有找到「${p.query}」`);
-      if (target.remote) {
-        state.queue = (state.onlineList || []).map(x => x.id);
-        state.qIndex = Math.max(0, state.queue.indexOf(target.id));
-      }
-    } else if (Number.isFinite(Number(p.index)) && state.queue.length) {
-      target = trackById(state.queue[clamp(Number(p.index), 0, state.queue.length - 1)]);
-    }
-    if (target) {
-      if (state.queue.indexOf(target.id) < 0) {
-        state.queue = [target.id];
-        state.qIndex = 0;
-      }
-      loadTrack(target, p.autoplay !== false);
-    } else if (state.currentId) {
-      const el = player();
-      if (el.paused) await el.play().catch(err => { throw new Error('播放失败：' + err.message); });
-    } else {
-      throw new Error('当前没有可播放的曲目');
-    }
-    return { state: apiSnapshot(), track: apiTrack(currentTrack()) };
-  }
-
-  if (action === 'pause') {
-    if (!player().paused) player().pause();
-    return { state: apiSnapshot() };
-  }
-
-  if (action === 'resume') {
-    const el = player();
-    if (el.paused) await el.play().catch(err => { throw new Error('播放失败：' + err.message); });
-    return { state: apiSnapshot() };
-  }
-
-  if (action === 'toggle') {
-    togglePlay();
-    return { state: apiSnapshot() };
-  }
-
-  if (action === 'next' || action === 'prev') {
-    step(action === 'next' ? 1 : -1);
-    return { state: apiSnapshot(), track: apiTrack(currentTrack()) };
-  }
-
-  if (action === 'seek') {
-    const el = player();
-    const total = trackDuration();
-    let next = Number(p.seconds);
-    if (!Number.isFinite(next)) next = Number(el.currentTime || 0) + (Number(p.delta) || 0);
-    next = clamp(next, 0, total || 0);
-    try { el.currentTime = next; } catch (e) { /* ignore */ }
-    updateProgress();
-    return { state: apiSnapshot() };
-  }
-
-  if (action === 'volume') {
-    const level = Number(p.level ?? p.volume);
-    if (!Number.isFinite(level)) throw new Error('volume 需要 0–1 的数字');
-    state.muted = false;
-    state.volume = clamp(level, 0, 1);
-    applyVolume();
-    saveSetting('volume', state.volume);
-    pushTrayState();
-    return { state: apiSnapshot() };
-  }
-
-  if (action === 'search') {
-    const results = await apiSearch(String(p.query || ''), Number(p.limit) || 20);
-    return { query: String(p.query || ''), results, state: apiSnapshot() };
-  }
-
-  if (action === 'enqueue') {
-    const ids = Array.isArray(p.ids) ? p.ids : (p.id ? [p.id] : []);
-    const added = [];
-    for (const id of ids.slice(0, 200)) {
-      const t = trackById(String(id));
-      if (!t) continue;
-      if (!state.queue.includes(t.id)) state.queue.push(t.id);
-      added.push(t.id);
-    }
-    state.qIndex = state.currentId ? state.queue.indexOf(state.currentId) : -1;
-    renderNav();
-    if (state.view.type === 'queue') renderMain();
-    return { state: apiSnapshot(), added };
-  }
-
-  throw new Error(`不支持的控制：${action}`);
-}
-
-function installApiBridge() {
-  if (!window.liuliDesktop?.onApiCommand) return;
-  window.liuliDesktop.onApiCommand(async msg => {
-    const { id, action, payload } = msg || {};
-    try {
-      const result = await handleApiCommand(String(action || ''), payload || {});
-      window.liuliDesktop.apiReply(id, { ok: true, result });
-      publishApiState();
-    } catch (e) {
-      window.liuliDesktop.apiReply(id, { ok: false, error: e.message || '控制失败' });
-    }
-  });
-}
-
-function publishApiState() {
-  if (!window.liuliDesktop?.setApiState) return;
-  try { window.liuliDesktop.setApiState(apiSnapshot()); } catch (e) { /* ignore */ }
-}
-
 
 let desktopMediaAt = 0;
 function publishDesktopMedia(force = false) {
@@ -11985,99 +11148,6 @@ function openDownloadsModal() {
 }
 
 
-function aiBadge(info) {
-  const el = $('aiBadge');
-  if (!el) return;
-  el.textContent = info?.enabled ? `${info.port || '本地'} · ${info.clients || 0} 客户端` : '未启用';
-}
-
-async function refreshAiBadge() {
-  if (!window.liuliDesktop?.apiInfo) {
-    const btn = $('btnAiApi');
-    if (btn) btn.hidden = true;
-    return;
-  }
-  try { aiBadge(await window.liuliDesktop.apiInfo()); } catch (e) { /* ignore */ }
-}
-
-async function openAiApiModal() {
-  if (!window.liuliDesktop?.apiInfo) { toast('AI 控制接口只在桌面版提供', true); return; }
-  const info = await window.liuliDesktop.apiInfo();
-  aiBadge(info);
-  const card = $('modalCard');
-  $('modal').hidden = false;
-  card.className = 'modal-card ai-card';
-  if (!info.enabled) {
-    card.innerHTML = `<h3>AI 控制接口</h3>
-      <p>本地服务没有启动成功。请确认端口 4789 没有被别的程序占用，然后重启应用。</p>
-      <div class="modal-actions"><button class="btn" data-close>关闭</button></div>`;
-    card.querySelector('[data-close]').onclick = () => { $('modal').hidden = true; card.className = 'modal-card'; };
-    return;
-  }
-  const base = info.baseUrl;
-  const token = info.token;
-  card.innerHTML = `
-    <h3>AI 控制接口 <span class="ai-pill">HTTP + SSE</span></h3>
-    <p>只监听 <code>127.0.0.1</code>，所有请求都要 Bearer token。适合本机 AI、脚本或快捷指令控制播放器，不会暴露到局域网。</p>
-    <div class="ai-grid">
-      <div class="ai-item"><span>服务地址</span><code id="aiBase">${esc(base)}</code></div>
-      <div class="ai-item"><span>在线客户端</span><strong>${info.clients || 0}</strong></div>
-    </div>
-    <div class="ai-token-row">
-      <label>访问 token</label>
-      <code id="aiToken">${'•'.repeat(28)}</code>
-      <button class="mini-link" data-ai-reveal>显示</button>
-      <button class="mini-link" data-ai-copy>复制</button>
-      <button class="mini-link danger" data-ai-reset>重置</button>
-    </div>
-    <div class="ai-examples">
-      <div class="market-head">试试这些请求 <em>复制到终端或 AI 工具</em></div>
-      <pre data-ai-example="state">curl -H "Authorization: Bearer &lt;token&gt;" ${esc(base)}/v1/state</pre>
-      <pre data-ai-example="play">curl -X POST -H "Authorization: Bearer &lt;token&gt;" -H "Content-Type: application/json" -d '{"query":"晴天"}' ${esc(base)}/v1/play</pre>
-      <pre data-ai-example="events">curl -N -H "Authorization: Bearer &lt;token&gt;" ${esc(base)}/v1/events</pre>
-      <div class="ai-example-actions">
-        <button class="mini-link" data-ai-copy-example="state">复制状态请求</button>
-        <button class="mini-link" data-ai-copy-example="play">复制播放请求</button>
-        <button class="mini-link" data-ai-copy-example="events">复制 SSE</button>
-      </div>
-    </div>
-    <p class="ai-note">接口支持：状态、播放/暂停、上一首/下一首、进度、音量、搜索、队列和 SSE 状态流。重置 token 会让已接入的客户端立即断开。</p>
-    <div class="modal-actions">
-      <button class="btn" data-close>关闭</button>
-      <button class="btn primary" data-ai-copy-all>复制接入信息</button>
-    </div>`;
-  let shown = false;
-  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
-  card.querySelector('[data-close]').onclick = close;
-  card.querySelector('[data-ai-reveal]').onclick = e => {
-    shown = !shown;
-    card.querySelector('#aiToken').textContent = shown ? token : '•'.repeat(28);
-    e.currentTarget.textContent = shown ? '隐藏' : '显示';
-  };
-  card.querySelector('[data-ai-copy]').onclick = () => copyText(token, 'token 已复制');
-  card.querySelector('[data-ai-copy-all]').onclick = () => copyText(
-    `琉音 AI 控制接口\n地址：${base}\ntoken：${token}\n状态：${base}/v1/state\nSSE：${base}/v1/events\n文档：${base}/v1`,
-    '接入信息已复制'
-  );
-  card.querySelector('[data-ai-reset]').onclick = async () => {
-    const ok = await confirmModal('重置访问 token？', '已接入的客户端会立即断开，需要用新 token 重新连接。');
-    if (!ok) return;
-    const next = await window.liuliDesktop.regenerateApiToken();
-    toast('token 已重置');
-    await openAiApiModal();
-    aiBadge(next);
-  };
-  const example = type => {
-    if (type === 'state') return `curl -H "Authorization: Bearer ${token}" ${base}/v1/state`;
-    if (type === 'play') return `curl -X POST -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d '{"query":"晴天"}' ${base}/v1/play`;
-    return `curl -N -H "Authorization: Bearer ${token}" ${base}/v1/events`;
-  };
-  card.querySelectorAll('[data-ai-copy-example]').forEach(btn => {
-    btn.onclick = () => copyText(example(btn.dataset.aiCopyExample), '请求已复制');
-  });
-  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
-}
-
 async function openConnectionsModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -12636,7 +11706,6 @@ function bindEvents() {
   // 导入
   $('btnImport').onclick = () => $('fileInput').click();
   $('btnPlugins').onclick = openPluginManager;
-  if ($('btnServers')) $('btnServers').onclick = () => openServerModal();
   $('pluginInput').onchange = async e => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -12704,7 +11773,6 @@ function bindEvents() {
   if ($('btnAppearance')) $('btnAppearance').onclick = openAppearanceModal;
   $('btnReport').onclick = openListeningReport;
   $('btnLan').onclick = openLanModal;
-  if ($('btnAiApi')) $('btnAiApi').onclick = openAiApiModal;
   if ($('btnConnect')) $('btnConnect').onclick = openConnectionsModal;
   if ($('btnOptions')) $('btnOptions').onclick = openOptionsModal;
   $('relinkInput').onchange = async e => {
@@ -12883,7 +11951,6 @@ function bindEvents() {
     if (onlineBtn) {
       const kind = onlineBtn.dataset.online;
       if (kind === 'plugins') installAllDomesticPlugins({ quiet: false });
-      if (kind === 'server') openServerModal();
       if (kind === 'link') openLinkModal();
       if (kind === 'browse') openMFBrowser(state.onlineSource);
       if (kind === 'account') openAccountModal();
@@ -14910,6 +13977,7 @@ async function boot() {
       dbAll('tracks'), dbAll('playlists'), dbGetSettings()
     ]);
     savedSettings = settings || {};
+    if (settings?.musicServers) dbSetSetting('musicServers', []).catch(() => {});
     state.tracks = tracks || [];
     state.playlists = playlists || [];
     state.tracks.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
@@ -14985,19 +14053,6 @@ async function boot() {
     }
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
-    if (Array.isArray(settings.musicServers)) {
-      state.servers = settings.musicServers
-        .filter(s => s && s.url && s.user)
-        .map(s => ({
-          id: String(s.id || uid()),
-          url: normalizeServerUrl(s.url),
-          name: String(s.name || ''),
-          user: String(s.user || ''),
-          pass: String(s.pass || ''),
-          addedAt: Number(s.addedAt) || 0,
-          serverType: String(s.serverType || 'Subsonic')
-        }));
-    }
     if (Array.isArray(settings.musicAccounts)) {
       state.accounts = settings.musicAccounts.filter(a => a && a.platform && a.cookie).map(a => ({
         platform: String(a.platform),
@@ -15055,7 +14110,6 @@ async function boot() {
   }
 
   // 插件可能很大，别挡首屏；先让界面出来，激活完再补一次导航与在线视图
-  registerAllServers();
   loadPlugins().then(async () => {
     renderNav();
     if (state.view.type === 'online') {
@@ -15095,10 +14149,6 @@ async function boot() {
   }
   renderAll();
   pushTrayState();
-  installApiBridge();
-  publishApiState();
-  setInterval(publishApiState, 1000);
-  refreshAiBadge();
   kickLoop();
 
   // PWA：缓存外壳，断网也能打开；网络优先，不会拿到旧代码
@@ -15164,9 +14214,8 @@ async function boot() {
     PLUGIN_MARKET, PLUGIN_CATALOG_VERSION, installMarketPlugin, installPluginFromUrl, fetchPluginText, installPluginText, execMusicFreePlugin, mfLyricPayload,
     installAllDomesticPlugins, installExtendedPlugins, installGlobalPlugins, installEveryPlugin, clearAllPlugins, ensureDomesticPlugins, probeCatalogEntry, probeCatalogSources, pluginHealth, EXTENDED_PLUGIN_MARKET, GLOBAL_PLUGIN_MARKET, CORE_GLOBAL_PLUGIN_MARKET,
     optimizeCoverBlob, shrinkLibraryCovers, perfSnapshot, trimMemory, mfRequire, readTags, ensurePluginDeps,
-    importPluginLine, installPluginLinks, handlePluginOpenPayload, pluginInstallTargets, installPluginSubscription, pluginSecurityScan, jellyfinLogin, jellyfinRecentSongs, jellyfinSearchSongs, plexLogin: plexPing, plexRecentSongs, plexSearchSongs, plexTrack,
+    importPluginLine, installPluginLinks, handlePluginOpenPayload, pluginInstallTargets, installPluginSubscription, pluginSecurityScan,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
-    openServerModal, serverPing, registerAllServers,
     openListeningReport, statTick, statFlush, downloadReportCard,
     applyLibraryBackup, openBackupExportModal, openBackupImportPreview, importLibraryBackup, openBackupModal, BACKUP_DEFAULTS,
     importThemeFile, normalizeImportedTheme, applyCustomVars, themePack, allThemePacks,

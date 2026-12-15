@@ -2,12 +2,12 @@
 
 本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化、本地无缝播放、Last.fm / ListenBrainz 记录与 Discord Presence，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 17 个国内平台音源和 3 个海外公开音源；另有 11 个国内扩展、14 个实测可播放的 DJ / 电音源、6 个海外插件，可在「音源插件」里一键装齐。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
+这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 17 个国内平台音源和 3 个海外公开音源；另有 11 个国内扩展、14 个实测可播放的 DJ / 电音源、6 个海外插件，可在「音源插件」里一键装齐。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或安装的音源插件。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.38.6](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.6)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.6](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.6)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.38.7](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.7)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.7](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.7)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -53,11 +53,9 @@
 | MP3 / FLAC 标签写回 | MusicPlayer2 / foobar2000 | 桌面端可选「同时写回文件」：MP3 重写 ID3v2.3、FLAC 重写 Vorbis Comment，保留封面与文本帧，写前自动生成 `.liuli-bak` |
 | 文件夹监听自动入库 | MusicPlayer2 / museeks | 桌面端选一个音乐文件夹后持续监听，新拷入的 MP3 / FLAC 等自动解析标签并加入曲库，重名或已存在的文件不重复导入 |
 | 多源聚合搜索 | MusicFree | 已安装多个音源时可一键聚合：并行查询所有音源、按 URL 去重、合并成一份结果列表，单个音源失败不影响其他源 |
-| 自建音乐服务器 | SPlayer / Feishin / YesPlayMusic | 直接连接 Navidrome / Subsonic、Jellyfin、Emby、Plex：测试连接、最近添加、在线搜索、封面与流播放；Plex 支持账号授权或手动 Token，配置只存本机 |
 | 系统托盘 / 全局媒体键 | YesPlayMusic | Electron 托盘常驻，关闭主窗口自动收进托盘；右键可显示主窗口、播放暂停、上一首、下一首、退出；注册系统媒体键并同步当前曲目到托盘提示 |
 | 在线音频离线缓存 | MusicFree | 在线列表每行可下载到本地曲库，保留作者、许可证和来源页；下载后断网也能播，上限 512MB |
 | 下载队列 | Musicdl / MusicFree | 侧边栏「下载队列」支持 1–3 路并发、`{artist} - {title}` 命名模板、音质偏好、进度 / 暂停 / 继续 / 重试 / 移除；桌面版保存到磁盘并内嵌封面 / 歌词，可自动同步 WebDAV |
-| AI 播放器控制接口 | Musicdl / 自建 | 桌面端本地 HTTP + SSE，只监听 `127.0.0.1`，Bearer token 保护；支持状态、播放 / 暂停、切歌、seek、音量、搜索、入队与多客户端实时事件 |
 | Windows 任务栏缩略图按钮 | MusicPlayer2 / Musicdl | 悬停任务栏缩略图即可上一首、播放 / 暂停、下一首，与托盘、全局媒体键共用播放状态 |
 | 逐字歌词 | MusicPlayer2 | LRC 支持 `<mm:ss.xx>` 词级时间轴，主歌词页与桌面歌词窗按字符逐个点亮；插件歌词也会按同一套规则渲染 |
 | 歌词偏移校准 | MusicPlayer2 / foobar2000 | 沉浸页按 0.5s 增减、一键归零，修正 LRC 与音频的时间差；桌面歌词窗同步生效 |
@@ -92,6 +90,13 @@
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
 | 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面只在视口附近懒加载，48 张上限按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
 | 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
+
+## 0.38.7 移除自建音乐服务器与 AI 控制接口
+
+- **移除服务器**：侧边栏「服务器」、在线音源页的服务器入口、Navidrome / Subsonic / Jellyfin / Emby / Plex 连接与曲库浏览全部删除；升级后会清空本机保存的 `musicServers` 配置，服务器上的文件不受影响。
+- **移除 AI**：侧边栏「AI」、本地 4789 端口 HTTP + SSE 控制接口、访问 token、主进程桥接与 `electron/ai-api.cjs` 一并删除，不再监听任何本地控制端口。
+- **界面调整**：侧边栏底部工具从 4 列改为 3 列，保留音源、下载、批量、备份、报告、局域网六个入口。
+- **体积**：前端压缩包从 425.2 KB 降到 396.5 KB；桌面端少一个常驻 HTTP 服务与 token 文件。
 
 ## 华语热歌榜
 
@@ -234,6 +239,8 @@
 ![10 首内置曲目](docs/preview-070-main.png)
 
 ## 0.9.0 新增：AI 控制接口、任务栏按钮与逐字歌词、下载队列
+
+> 0.38.7 已移除 AI 控制接口，本节仅保留历史记录。
 
 - **AI 播放器控制接口**：桌面端启动后监听 `127.0.0.1`（默认端口 4789，被占用时自动换端口），所有 `/v1` 接口除健康检查外都要 Bearer token。侧边栏「AI 控制接口」可查看地址、在线客户端数、复制 / 重置 token 和示例 curl；也支持用 `?token=` 给 SSE 客户端鉴权。
 - **接口范围**：`GET /v1/state` 当前曲目与进度、`GET /v1/events` SSE 实时状态、`POST /v1/play|pause|resume|toggle|next|prev|seek|volume|search|enqueue|command`，以及 `GET|POST /v1/queue`、`GET /v1/lyrics`。请求通过主进程转发给播放器，多个 AI / 脚本客户端可以同时连接。
@@ -802,6 +809,8 @@ Last.fm 和 Discord 都需要用户自己的应用凭据（Last.fm API account�
 
 ## 0.8.0 新增：自建音乐服务器与系统托盘
 
+> 0.38.7 已移除音乐服务器接入，本节仅保留历史记录。
+
 - **音乐服务器**：侧边栏「音乐服务器」可连接 Navidrome、Airsonic、Gonic、Ampache 等 Subsonic / OpenSubsonic 服务。填服务器地址、用户名、密码，先「测试连接」再保存；连接后以独立音源出现在「在线音源」，列出最近添加的 12 张专辑（最多 120 首），顶部搜索框会调用 `search3` 搜全库。
 - **多服务器**：每台服务器单独命名、单独保存，可随时编辑或移除；配置只写入本机 IndexedDB，应用不会上传。桌面版由主进程发请求，绕开浏览器 CORS；网页 / PWA 版需要服务器允许跨域。
 - **流播放与封面**：曲目走 Subsonic `stream` 接口，封面走 `getCoverArt`，保留专辑、年份、时长和格式；在线列表可以直接播放，也可以下载到本地曲库。
@@ -1018,7 +1027,6 @@ B1/
 ├── electron/
 │   ├── main.cjs               # 桌面外壳（本地静态服务、媒体代理、歌词窗）
 │   ├── preload.cjs            # 暴露 liuliDesktop
-│   ├── ai-api.cjs             # 本地 AI 控制接口（HTTP + SSE）
 │   └── tags.cjs               # MP3 / FLAC 标签写回
 ├── .github/workflows/         # 三平台构建 + Release 资产回填
 ├── serve.mjs                  # 零依赖静态服务（Node，Range / 自动开浏览器）

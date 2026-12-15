@@ -12,13 +12,11 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { Readable } = require('stream');
 const { writeAudioTags } = require('./tags.cjs');
-const { createAiApi } = require('./ai-api.cjs');
 const { DiscordPresence } = require('./discord.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const SMOKE = process.argv.includes('--smoke');
 const PORT = Number(process.env.LIULI_PORT) || 5180;
-const AI_PORT = Number(process.env.LIULI_API_PORT) || 4789;
 
 /* 桌面端固定端口：IndexedDB 与 Service Worker 都按 origin 隔离，
    端口每次随机变会让曲库“每次启动都消失”。配合单实例锁避免端口冲突。 */
@@ -241,9 +239,6 @@ let baseURL = '';
 let quitting = false;
 let lyricsLocked = false;
 let libraryWatch = { root: '', watcher: null, watchers: [], dirs: new Set(), timer: null };
-let aiApi = null;
-let aiStarting = null;
-const aiPending = new Map();
 let discordPresence = null;
 
 function handleMediaProxy(req, res) {
@@ -951,99 +946,6 @@ function notificationIcon() {
   const img = nativeImage.createFromPath(file);
   return img.isEmpty() ? trayIcon() : img;
 }
-
-function aiTokenFile() {
-  return path.join(app.getPath('userData'), 'ai-api.json');
-}
-
-function readAiToken() {
-  try {
-    const data = JSON.parse(fs.readFileSync(aiTokenFile(), 'utf8'));
-    if (/^[a-f0-9]{32,128}$/i.test(String(data.token || ''))) return String(data.token);
-  } catch (e) { /* 首次运行或文件损坏都重新生成 */ }
-  const token = crypto.randomBytes(24).toString('hex');
-  try {
-    fs.mkdirSync(path.dirname(aiTokenFile()), { recursive: true });
-    fs.writeFileSync(aiTokenFile(), JSON.stringify({ token, createdAt: Date.now() }, null, 2), { mode: 0o600 });
-  } catch (e) {
-    console.warn('AI_TOKEN_SAVE_FAIL', e.message);
-  }
-  return token;
-}
-
-function saveAiToken(token) {
-  try {
-    fs.mkdirSync(path.dirname(aiTokenFile()), { recursive: true });
-    fs.writeFileSync(aiTokenFile(), JSON.stringify({ token, createdAt: Date.now() }, null, 2), { mode: 0o600 });
-  } catch (e) {
-    console.warn('AI_TOKEN_SAVE_FAIL', e.message);
-  }
-}
-
-function aiInvoke(action, payload = {}) {
-  return new Promise((resolve, reject) => {
-    if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) {
-      reject(new Error('主窗口还没准备好'));
-      return;
-    }
-    const id = crypto.randomUUID();
-    const timer = setTimeout(() => {
-      aiPending.delete(id);
-      reject(new Error('播放器响应超时'));
-    }, 12000);
-    aiPending.set(id, { resolve, reject, timer });
-    win.webContents.send('api:command', { id, action, payload });
-  });
-}
-
-function setupAiApi() {
-  if (aiApi || aiStarting) return aiStarting;
-  const token = readAiToken();
-  aiApi = createAiApi({
-    token,
-    port: AI_PORT,
-    version: app.getVersion(),
-    invoke: aiInvoke
-  });
-  aiStarting = aiApi.start().then(info => {
-    console.log('AI_API_READY', info.baseUrl, `clients=${info.clients}`);
-    return info;
-  }).catch(err => {
-    console.warn('AI_API_FAIL', err.message);
-    aiApi = null;
-    return null;
-  }).finally(() => { aiStarting = null; });
-  return aiStarting;
-}
-
-function aiInfo() {
-  if (!aiApi) return { enabled: false, host: '127.0.0.1', port: 0, baseUrl: '', token: readAiToken(), clients: 0, endpoints: [] };
-  return aiApi.info();
-}
-
-ipcMain.on('api:reply', (e, msg = {}) => {
-  if (!win || e.sender !== win.webContents) return;
-  const pending = aiPending.get(String(msg.id || ''));
-  if (!pending) return;
-  aiPending.delete(String(msg.id));
-  clearTimeout(pending.timer);
-  if (msg.ok === false) pending.reject(new Error(msg.error || '播放器控制失败'));
-  else pending.resolve(msg.result || {});
-});
-
-ipcMain.on('api:state', (e, snapshot = {}) => {
-  if (!win || e.sender !== win.webContents) return;
-  if (aiApi) aiApi.setState(snapshot);
-});
-
-ipcMain.handle('api:info', () => aiInfo());
-
-ipcMain.handle('api:regenerate', () => {
-  const token = crypto.randomBytes(24).toString('hex');
-  saveAiToken(token);
-  if (aiApi) aiApi.setToken(token);
-  return aiInfo();
-});
 
 function taskbarIcon(name) {
   const file = path.join(ROOT, 'assets', 'taskbar', `${name}.png`);
@@ -2309,6 +2211,7 @@ app.whenReady().then(async () => {
   /* 让 Windows 通知归到同一个 AppUserModelID，与安装包快捷方式一致，
      这样通知左上角会使用新版多尺寸 ICO，而不是临时生成的模糊小图。 */
   if (process.platform === 'win32') app.setAppUserModelId('com.wj5666619.liuli-music');
+  try { fs.rmSync(path.join(app.getPath('userData'), 'ai-api.json'), { force: true }); } catch (e) { /* 已移除的 AI 接口残留 */ }
   setupApplicationMenu();
   registerPluginProtocol();
   // Windows / Linux：冷启动时协议链接或 .js 文件在 argv 里。
@@ -2317,7 +2220,6 @@ app.whenReady().then(async () => {
   startCacheGuard();
   registerSceneKeys();
   registerQuickKey();
-  setupAiApi();
   startMprisService();
   macNowPlaying = startMacNowPlaying();
 });
@@ -2353,7 +2255,6 @@ app.on('will-quit', () => {
 
 app.on('quit', () => {
   stopLibraryWatch();
-  if (aiApi) { try { aiApi.stop(); } catch (e) { /* ignore */ } aiApi = null; }
   if (discordPresence) { try { discordPresence.destroy(); } catch (e) { /* ignore */ } discordPresence = null; }
   if (mprisService) { try { mprisService.stop(); } catch (e) { /* ignore */ } mprisService = null; }
   if (macNowPlaying) { try { macNowPlaying.stop(); } catch (e) { /* ignore */ } macNowPlaying = null; }

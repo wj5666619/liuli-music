@@ -47,14 +47,6 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   setMediaState: state => ipcRenderer.send('media:state', state || {}),
   setTrayState: st => ipcRenderer.send('tray:state', st || {}),
   trayStatus: () => ipcRenderer.invoke('desktop:tray-status'),
-  apiInfo: () => ipcRenderer.invoke('api:info'),
-  regenerateApiToken: () => ipcRenderer.invoke('api:regenerate'),
-  setApiState: snapshot => ipcRenderer.send('api:state', snapshot || {}),
-  apiReply: (id, result) => ipcRenderer.send('api:reply', { id, ...(result || {}) }),
-  onApiCommand: cb => {
-    ipcRenderer.removeAllListeners('api:command');
-    ipcRenderer.on('api:command', (_e, msg) => cb(msg));
-  },
   presenceConfigure: payload => ipcRenderer.invoke('presence:configure', payload || {}),
   presenceActivity: activity => ipcRenderer.invoke('presence:activity', activity || null),
   presenceStatus: () => ipcRenderer.invoke('presence:status'),
