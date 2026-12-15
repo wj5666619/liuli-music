@@ -232,7 +232,7 @@ html.has-theme-art .bg-noise{opacity:.22}
 
 /* 顶部信息卡 */
 .hero{
-  position:relative;display:flex;align-items:flex-end;gap:22px;
+  position:relative;display:flex;align-items:flex-end;gap:22px;flex-wrap:wrap;
   padding:24px 26px;border-radius:26px;margin:6px 0 18px;overflow:hidden;
   background:var(--glass);border:1px solid var(--stroke);box-shadow:var(--shadow);
   backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
@@ -241,13 +241,13 @@ html.has-theme-art .bg-noise{opacity:.22}
   background:linear-gradient(150deg,var(--accent),var(--accent-2));box-shadow:0 18px 40px -18px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.4)}
 .hero-cover img{width:100%;height:100%;object-fit:cover}
 .hero-cover .ic{width:34px;height:34px;stroke:rgba(255,255,255,.85);stroke-width:1.4}
-.hero-text{display:flex;flex-direction:column;gap:6px;min-width:0}
+.hero-text{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1 1 240px}
 .hero-eyebrow{font-size:10.5px;letter-spacing:.22em;color:var(--faint)}
 .hero-text h2{margin:0;font-size:26px;font-weight:600;letter-spacing:.01em;line-height:1.15}
 .hero-stats{display:flex;gap:16px;font-size:11.5px;color:var(--muted)}
 .hero-stats b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 .hero-actions{margin-left:auto;display:flex;gap:10px}
-.pill-btn{display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:13px;font-size:12.5px;
+.pill-btn{display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:13px;font-size:12.5px;white-space:nowrap;flex:none;
   background:var(--glass-2);border:1px solid var(--stroke);color:var(--text);transition:background .2s,transform .2s}
 .pill-btn:hover{background:var(--glass-3)}
 .pill-btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;color:#fff;box-shadow:0 12px 28px -14px var(--accent-glow)}
@@ -722,6 +722,17 @@ body.mini-mode .sidebar,body.mini-mode .topbar,body.mini-mode .main,body.mini-mo
   .row-album,.list-head .h-album{display:none}
   .nowbar{grid-template-columns:minmax(150px,1fr) minmax(240px,1.4fr) auto}
   .vol-slider{display:none}
+}
+@media (max-width:1000px){
+  /* 880–1000 px 时侧栏仍占 268 px，播放条右侧按钮会挤出窗口。
+     隐藏低频的睡眠/淡入淡出入口，保留音量、均衡器、歌词和迷你模式。 */
+  .nowbar{grid-template-columns:minmax(130px,1fr) minmax(220px,1.4fr) auto;gap:10px;padding:10px 14px;margin:2px 12px 12px}
+  .nb-right #nbSleep,.nb-right #nbFade{display:none}
+  .nb-right .icon-btn{width:30px;height:30px}
+  /* 歌单头图的操作按钮换到第二行，避免中文标题被挤成竖排。 */
+  .hero{padding:20px;gap:14px}
+  .hero-actions{width:100%;margin-left:0;justify-content:flex-start;gap:8px}
+  .pill-btn{padding:8px 12px;font-size:12px}
 }
 @media (max-width:820px){
   :root{--row-h:58px}

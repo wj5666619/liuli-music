@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.38.3';
+const APP_VERSION = '0.38.4';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -11418,7 +11418,7 @@ function backupSettingsSnapshot() {
       // 动态主题的视频/脚本单独存在 IndexedDB，备份只带静态预览和元数据，
       // 否则一个备份 JSON 会被几 MB 的 base64 撑到几十 MB。
       const inline = String(t.iframe || '');
-      return { id: t.id, name: t.name, desc: t.desc, version: t.version || '', packageName: t.packageName || '', author: t.author || '', vars: t.vars, image: t.image || '', iframe: inline.length <= 600 * 1024 ? inline : '', iframeBytes: Number(t.iframeBytes) || inline.length, scheme: t.scheme || '', createdAt: t.createdAt };
+      return { id: t.id, name: t.name, desc: t.desc, version: t.version || '', packageName: t.packageName || '', author: t.author || '', vars: t.vars, image: t.image || '', thumb: t.thumb || '', iframe: inline.length <= 600 * 1024 ? inline : '', iframeBytes: Number(t.iframeBytes) || inline.length, scheme: t.scheme || '', createdAt: t.createdAt };
     }),
     themeAssetsOmitted: true,
     lowMemory: !!state.lowMemory,
@@ -11498,6 +11498,7 @@ async function applyBackupSettings(settings) {
       version: String(t.version || '').slice(0, 24), packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
       vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
       image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
+      thumb: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.thumb || '')) ? String(t.thumb) : '',
       iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), iframeBytes: Number(t.iframeBytes) || 0, iframeKey: String(t.iframeKey || '').slice(0, 80), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
     }));
     await migrateThemeAssets();
@@ -13375,6 +13376,72 @@ function themeIframeBytes(t) {
 function themeIsDynamic(t) {
   return !!(t && (t.iframe || t.iframeKey || Number(t.iframeBytes)));
 }
+/* 导入主题的原始背景常有 200–500 KB base64。主题卡片如果直接复用原图，
+   一打开外观设置就会把同一张图在 DOM 里复制好几份（实测弹窗 HTML 1.1 MB）。
+   这里为每张导入图生成一张小缩略图，卡片只引用缩略图，原图只留给整页背景。 */
+const THEME_THUMB_RAW_MIN = 48 * 1024;
+async function makeThemeThumb(raw, max = 440) {
+  const data = String(raw || '');
+  if (!data.startsWith('data:image/') || data.length <= THEME_THUMB_RAW_MIN) return '';
+  let source = null;
+  try {
+    if (typeof createImageBitmap === 'function' && !data.startsWith('data:image/svg')) {
+      const blob = await (await fetch(data)).blob();
+      source = await createImageBitmap(blob);
+    }
+  } catch (e) { source = null; }
+  if (!source) {
+    source = await new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = data;
+    });
+  }
+  if (!source) return '';
+  try {
+    const w = Number(source.width || source.naturalWidth) || 0;
+    const h = Number(source.height || source.naturalHeight) || 0;
+    if (!w || !h) return '';
+    const scale = Math.min(1, max / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const out = canvas.toDataURL('image/jpeg', .68);
+    return out.length < data.length * .55 ? out : '';
+  } catch (e) {
+    return '';
+  } finally {
+    try { source.close?.(); } catch (e) { /* ignore */ }
+  }
+}
+function themeThumbSrc(pack) {
+  if (!pack) return '';
+  const thumb = String(pack.thumb || '');
+  if (thumb) return thumb;
+  const image = String(pack.image || '');
+  return image && image.length <= THEME_THUMB_RAW_MIN ? image : '';
+}
+let themeThumbTask = null;
+function ensureThemeThumbs() {
+  if (themeThumbTask) return themeThumbTask;
+  themeThumbTask = (async () => {
+    let changed = false;
+    for (const t of state.customThemes || []) {
+      if (!t || t.thumb || !t.image || String(t.image).length <= THEME_THUMB_RAW_MIN) continue;
+      const thumb = await makeThemeThumb(t.image);
+      if (thumb) { t.thumb = thumb; changed = true; }
+    }
+    if (changed) await dbSetSetting('customThemes', state.customThemes).catch(() => {});
+    return changed;
+  })().finally(() => { themeThumbTask = null; });
+  return themeThumbTask;
+}
 function formatThemeBytes(n) {
   const v = Number(n) || 0;
   if (v >= 1048576) return (v / 1048576).toFixed(v >= 10 * 1048576 ? 0 : 1) + 'MB';
@@ -13727,6 +13794,7 @@ async function parseMfThemeZip(file) {
   const accent = cssColorToHsl(mapped['--accent']);
   const accent2 = cssColorToHsl(mapped['--accent-2']);
   const bgHsl = cssColorToHsl(mapped['--bg-base']);
+  const thumb = await makeThemeThumb(image);
   return {
     scheme: bgHsl ? (bgHsl[2] >= 66 ? 'light' : 'dark') : '',
     id: 'ct-' + uid(),
@@ -13737,6 +13805,7 @@ async function parseMfThemeZip(file) {
     author: String(config.author || '').slice(0, 40),
     vars: mapped,
     image,
+    thumb,
     iframe,
     accent,
     accent2,
@@ -13806,6 +13875,7 @@ async function importThemeFile(file) {
     if (isZip) theme = await parseMfThemeZip(file);
     else theme = normalizeImportedTheme(await file.text(), baseName(file.name));
     theme.id = theme.id || 'ct-' + uid();
+    if (!theme.thumb) theme.thumb = await makeThemeThumb(theme.image);
   } catch (e) { toast('主题导入失败：' + (e.message || '格式不对'), true); return; }
   await stashThemeIframe(theme);
   state.customThemes = [...(state.customThemes || []), theme].slice(-12);
@@ -14225,8 +14295,9 @@ function appearancePackCard(id) {
   if (!pack) return '';
   const active = state.appearance.pack === id;
   const { accent, accent2 } = themeAccentPair(pack);
-  const art = pack.image
-    ? `background-image:linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.5)),url('${esc(pack.image)}')`
+  const preview = themeThumbSrc(pack);
+  const art = preview
+    ? `background-image:linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.5)),url('${esc(preview)}')`
     : `background:linear-gradient(135deg,${accent} 0%,${accent2} 100%)`;
   return `<button class="pack-card themed ${active ? 'active' : ''}" style="--pv-a:${esc(accent)};--pv-b:${esc(accent2)}" data-pack="${id}" title="${esc(pack.name)} · ${esc(pack.desc)}">
     <span class="pack-thumb">
@@ -14525,9 +14596,12 @@ function openOptionsModal() {
   }
 }
 
-function openAppearanceModal() {
+async function openAppearanceModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
+  card.className = 'modal-card appearance-card';
+  card.innerHTML = '<div class="online-theme-empty">正在准备主题预览…</div>';
+  await ensureThemeThumbs();
   renderAppearanceModal(card);
   if (!onlineThemesLoaded && !onlineThemesLoading) loadOnlineThemes(true).catch(() => {});
 }
@@ -14875,6 +14949,7 @@ async function boot() {
         packageName: String(t.packageName || '').slice(0, 80), author: String(t.author || '').slice(0, 40),
         vars: t.vars && typeof t.vars === 'object' ? t.vars : {},
         image: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.image || '')) ? String(t.image) : '',
+        thumb: /^data:image\/(png|jpeg|webp|gif|svg\+xml);base64,/i.test(String(t.thumb || '')) ? String(t.thumb) : '',
         iframe: String(t.iframe || '').slice(0, THEME_IFRAME_STORE_LIMIT), iframeBytes: Number(t.iframeBytes) || 0, iframeKey: String(t.iframeKey || '').slice(0, 80), scheme: t.scheme === 'light' || t.scheme === 'dark' ? t.scheme : '', createdAt: Number(t.createdAt) || 0
       }));
       await migrateThemeAssets();
@@ -15026,6 +15101,9 @@ async function boot() {
 
   // 调试参数：?demo=1 打开华语热歌榜；?lyrics=1 打开歌词页
   const params = new URLSearchParams(location.search);
+  if (params.get('portFallback')) {
+    toast(`端口 ${params.get('portFallback')} 被其他程序占用，本次改用临时端口。曲库和设置不会从原端口载入；关闭占用程序后重启琉音即可恢复。`, true, 12000);
+  }
   if (params.get('demo') === '1') {
     const hot = hotPlaylist();
     if (hot) {

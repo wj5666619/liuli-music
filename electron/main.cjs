@@ -35,6 +35,51 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
+/* macOS 的 Cmd+C / Cmd+V / Cmd+Q 依赖应用菜单；把菜单整个置空会让这些
+   系统级快捷键失效。Windows / Linux 仍然保持无菜单，省掉一条占位栏。 */
+function setupApplicationMenu() {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  const appName = '琉音';
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: appName,
+      submenu: [
+        { role: 'about', label: `关于 ${appName}` },
+        { type: 'separator' },
+        { role: 'hide', label: `隐藏 ${appName}` },
+        { role: 'hideOthers', label: '隐藏其他' },
+        { role: 'unhide', label: '全部显示' },
+        { type: 'separator' },
+        { role: 'quit', label: `退出 ${appName}` }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' }
+      ]
+    },
+    {
+      label: '窗口',
+      submenu: [
+        { role: 'minimize', label: '最小化' },
+        { role: 'zoom', label: '缩放' },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: '全屏' }
+      ]
+    }
+  ]));
+}
+
 /* MusicFree 1.0 支持 musicfree://install/<url> 与“用琉音打开 .js”。
    桌面端把协议和文件打开都转给渲染层，由它走同一套插件安装与风险确认。 */
 const PLUGIN_SCHEMES = ['musicfree', 'liuli'];
@@ -105,6 +150,11 @@ if (SMOKE) app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('disable-background-networking');
 app.commandLine.appendSwitch('disable-component-update');
 app.commandLine.appendSwitch('disable-features', 'MediaRouter,OptimizationHints,AutofillServerCommunication');
+/* Wayland 下 X11 的全局热键 API 不可用，媒体键和 Ctrl+Alt+Q/G/M 会静默失效。
+   打开 Chromium 的 GlobalShortcutsPortal 后走系统桌面门户注册。 */
+if (process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || process.env.WAYLAND_DISPLAY)) {
+  app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -120,6 +170,7 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.mp3': 'audio/mpeg',
   '.m4a': 'audio/mp4',
+  '.m4b': 'audio/mp4',
   '.aac': 'audio/aac',
   '.flac': 'audio/flac',
   '.ogg': 'audio/ogg',
@@ -239,6 +290,12 @@ function handleMediaProxy(req, res) {
 
 function startServer() {
   return new Promise((resolve, reject) => {
+    // macOS 关掉最后一个窗口后不会退出进程，重新开窗时如果又 listen 同一个端口，
+    // 会误判“端口被占用”并切到临时 origin，曲库看起来就丢了。已有服务直接复用。
+    if (server && server.listening) {
+      resolve(server.address().port);
+      return;
+    }
     const handler = (req, res) => {
       if (req.url.startsWith('/__liuli_proxy')) { handleMediaProxy(req, res); return; }
       let filePath;
@@ -805,6 +862,11 @@ function startMacNowPlaying() {
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdin.on('error', () => { /* helper 退出后继续播放，不把 EPIPE 抛到主进程 */ });
+    child.on('error', err => {
+      /* spawn 的失败是异步 error 事件；没有监听器会直接崩主进程。 */
+      console.warn('NOWPLAYING_SPAWN_ERROR', err.message || err);
+      child = null;
+    });
     child.stdout.on('data', chunk => {
       outBuf += chunk;
       const lines = outBuf.split('\n');
@@ -1097,12 +1159,23 @@ async function createWindow() {
       webgl: false
     }
   });
-  Menu.setApplicationMenu(null);
   createTray();
   win.once('ready-to-show', () => win.show());
-  win.loadURL(`${baseURL}/index.html`);
+  win.loadURL(`${baseURL}/index.html${port === PORT ? '' : `?portFallback=${PORT}`}`);
   registerMediaKeys();
   updateThumbar(false);
+
+  /* Windows 注销 / 关机时系统会先发 query-session-end。
+     如果不标记 quitting，下面的 close 处理会把窗口藏到托盘、挡住关机。
+     关机也可能被别的程序取消，所以 12 秒内没等到 session-end 就恢复托盘行为。 */
+  if (process.platform === 'win32') {
+    let sessionEnding = false;
+    win.on('query-session-end', () => {
+      quitting = true;
+      setTimeout(() => { if (!sessionEnding) quitting = false; }, 12000);
+    });
+    win.on('session-end', () => { sessionEnding = true; quitting = true; });
+  }
 
   win.on('close', e => {
     if (quitting || !tray || tray.isDestroyed()) return;
@@ -2141,6 +2214,7 @@ app.whenReady().then(async () => {
   /* 让 Windows 通知归到同一个 AppUserModelID，与安装包快捷方式一致，
      这样通知左上角会使用新版多尺寸 ICO，而不是临时生成的模糊小图。 */
   if (process.platform === 'win32') app.setAppUserModelId('com.wj5666619.liuli-music');
+  setupApplicationMenu();
   registerPluginProtocol();
   // Windows / Linux：冷启动时协议链接或 .js 文件在 argv 里。
   queuePluginOpen(pluginArgsPayload(process.argv.slice(1)));
@@ -2164,7 +2238,10 @@ app.on('open-file', (event, filePath) => {
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  /* macOS 关闭窗口是隐藏到托盘，BrowserWindow 仍然存在。
+     只判断“没有窗口”会漏掉这种情况，点 Dock 图标不会有反应。 */
+  if (!win || win.isDestroyed()) createWindow();
+  else showMainWindow();
 });
 
 app.on('window-all-closed', () => {
