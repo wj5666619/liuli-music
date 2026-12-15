@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.38.1';
+const APP_VERSION = '0.38.2';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -102,6 +102,7 @@ const state = {
   eqPreset: 'flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   lowMemory: LOW_MEMORY_DEVICE,
+  cacheLimitMB: 120,
   rgEnabled: true,
   webdav: { url: '', user: '', pass: '', file: 'liuli-backup.json' },
   downloads: {
@@ -223,10 +224,21 @@ let saveTimer = null;
 let homeMixShift = 0;
 
 /* 在线音源：单独一个 audio 元素，避免 MediaElementSource 的跨域静音限制 */
-const streamAudio = new Audio();
-streamAudio.preload = 'metadata';
+let streamAudio = new Audio();
+streamAudio.preload = 'auto';
 let remoteMode = false;
 const player = () => (remoteMode ? streamAudio : audio);
+
+/* 远程近无缝：用第二个流元素预缓冲下一首，播完瞬间切换引用，避免重新建连的空白。 */
+let remoteSpare = new Audio();
+remoteSpare.preload = 'auto';
+remoteSpare.crossOrigin = 'anonymous';
+remoteSpare.volume = 0;
+let remoteNextId = '';
+let remoteNextUrl = '';
+let remoteReady = false;
+let remoteHandoff = false;
+let remoteKeepPosition = false;
 
 /* 本地无缝播放：两个 audio deck 共用一条 Web Audio 图。
    下一首在空闲 deck 预加载，尾部 45ms 微交叉，避免切歌时出现静音缝隙。 */
@@ -273,6 +285,93 @@ const pluginSources = new Map();   // sourceId -> source（含插件元信息）
 let pluginErrors = [];
 let lastPluginError = '';
 const pluginHealth = new Map();
+const PLUGIN_HEALTH_KEY = 'liuli-plugin-health-v1';
+const PLUGIN_FAIL_KEY = 'liuli-plugin-fails-v1';
+const PLUGIN_COOLDOWN_MS = 10 * 60 * 1000;
+let pluginHealthSaveTimer = null;
+
+function pluginHealthKeyForDef(def) {
+  return String(def?.catalogId || def?.marketId || def?.id || '');
+}
+
+function pluginHealthKeyForSource(src) {
+  if (!src) return '';
+  const def = state.plugins.find(p => p.id === src.pluginId);
+  return pluginHealthKeyForDef(def) || String(src.pluginId || '');
+}
+
+function readPluginFailStreaks() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PLUGIN_FAIL_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch (e) { return {}; }
+}
+
+let pluginFailStreaks = readPluginFailStreaks();
+
+function loadPluginHealth() {
+  pluginHealth.clear();
+  try {
+    const rows = JSON.parse(localStorage.getItem(PLUGIN_HEALTH_KEY) || '[]');
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        if (row?.id && typeof row.ok === 'boolean') pluginHealth.set(String(row.id), row);
+      }
+    }
+  } catch (e) { /* 旧的或损坏的体检记录直接忽略 */ }
+  pluginFailStreaks = readPluginFailStreaks();
+}
+
+function persistPluginHealthSoon() {
+  clearTimeout(pluginHealthSaveTimer);
+  pluginHealthSaveTimer = setTimeout(() => {
+    try {
+      const rows = [...pluginHealth.values()]
+        .sort((a, b) => (Number(b.checkedAt) || 0) - (Number(a.checkedAt) || 0))
+        .slice(0, 80);
+      localStorage.setItem(PLUGIN_HEALTH_KEY, JSON.stringify(rows));
+      localStorage.setItem(PLUGIN_FAIL_KEY, JSON.stringify(pluginFailStreaks));
+    } catch (e) { /* 存储满时忽略，体检结果不影响播放 */ }
+  }, 1200);
+}
+
+function setPluginHealth(id, patch) {
+  if (!id) return;
+  const old = pluginHealth.get(id) || {};
+  pluginHealth.set(id, { ...old, ...patch, id, checkedAt: Number(patch.checkedAt) || Date.now() });
+  persistPluginHealthSoon();
+}
+
+function pluginSuccess(id) {
+  if (!id) return;
+  pluginFailStreaks[id] = 0;
+  const old = pluginHealth.get(id) || {};
+  setPluginHealth(id, { ok: true, error: '', coolUntil: 0, lastOkAt: Date.now(), playable: old.playable });
+}
+
+function pluginFailure(id, error = '') {
+  if (!id) return;
+  const streak = (Number(pluginFailStreaks[id]) || 0) + 1;
+  pluginFailStreaks[id] = streak;
+  const coolUntil = streak >= 3 ? Date.now() + PLUGIN_COOLDOWN_MS : 0;
+  setPluginHealth(id, {
+    ok: false,
+    playable: false,
+    error: String(error || '调用失败').slice(0, 160),
+    failStreak: streak,
+    coolUntil,
+    checkedAt: Date.now()
+  });
+}
+
+function pluginCooling(id, at = Date.now()) {
+  const row = pluginHealth.get(id);
+  return !!(row?.coolUntil && Number(row.coolUntil) > at);
+}
+
+function sourceCooling(src) {
+  return pluginCooling(pluginHealthKeyForSource(src));
+}
 const PLUGIN_MARKET = PLUGIN_CATALOG;
 const DEFAULT_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => !entry.extended);
 const GLOBAL_PLUGIN_MARKET = PLUGIN_MARKET.filter(entry => entry.region === 'global');
@@ -736,7 +835,95 @@ function statFlush() {
 /* ---------------- 外部记录：Last.fm / ListenBrainz ---------------- */
 const LASTFM_API = 'https://ws.audioscrobbler.com/2.0/';
 const LISTENBRAINZ_API = 'https://api.listenbrainz.org/1/';
+const SCROBBLE_QUEUE_KEY = 'liuli-scrobble-queue-v1';
+let scrobbleQueueBusy = false;
+let scrobbleQueueTimer = null;
 let scrobble = { id: '', track: null, startedAt: 0, played: 0, submitted: false, nowPlayingAt: 0 };
+
+function readScrobbleQueue() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(SCROBBLE_QUEUE_KEY) || '[]');
+    return Array.isArray(rows) ? rows.filter(x => x && (x.service === 'lastfm' || x.service === 'listenbrainz')) : [];
+  } catch (e) { return []; }
+}
+
+function writeScrobbleQueue(rows) {
+  try { localStorage.setItem(SCROBBLE_QUEUE_KEY, JSON.stringify(rows.slice(-300))); } catch (e) { /* 空间不足时下次再试 */ }
+}
+
+function queueScrobble(item, error = '') {
+  const rows = readScrobbleQueue();
+  const key = `${item.service}:${JSON.stringify(item.params || item.body || {}).slice(0, 200)}`;
+  if (rows.some(x => x.key === key)) return;
+  rows.push({
+    ...item,
+    key,
+    attempts: 0,
+    error: String(error || '').slice(0, 120),
+    createdAt: Date.now()
+  });
+  writeScrobbleQueue(rows);
+}
+
+function scheduleScrobbleFlush(delay = 2500) {
+  clearTimeout(scrobbleQueueTimer);
+  scrobbleQueueTimer = setTimeout(() => { flushScrobbleQueue().catch(() => {}); }, delay);
+}
+
+async function listenbrainzSubmitBody(body) {
+  const lb = state.connections.listenbrainz;
+  if (!lb.enabled || !listenbrainzReady()) throw new Error('ListenBrainz 未配置');
+  const res = await netText(`${LISTENBRAINZ_API}submit-listens`, {
+    method: 'POST',
+    headers: { Authorization: `Token ${lb.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    timeout: 20000
+  });
+  if (!res || res.ok === false) throw new Error(res?.error || 'ListenBrainz 请求失败');
+  if (res.status >= 400) throw new Error(res.text || 'ListenBrainz 拒绝了记录');
+}
+
+async function flushScrobbleQueue() {
+  if (scrobbleQueueBusy) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const rows = readScrobbleQueue();
+  if (!rows.length) return;
+  scrobbleQueueBusy = true;
+  try {
+    let stop = false;
+    for (let i = 0; i < rows.length; i++) {
+      const item = rows[i];
+      if (item.attempts >= 20) {
+        rows.splice(i, 1);
+        i -= 1;
+        writeScrobbleQueue(rows);
+        continue;
+      }
+      try {
+        if (item.service === 'lastfm' && lastfmReady()) {
+          await lastfmCall('track.scrobble', item.params || {});
+        } else if (item.service === 'listenbrainz' && listenbrainzReady()) {
+          await listenbrainzSubmitBody(item.body || {});
+        } else {
+          continue;
+        }
+        rows.splice(i, 1);
+        i -= 1;
+        writeScrobbleQueue(rows);
+      } catch (e) {
+        item.attempts = (Number(item.attempts) || 0) + 1;
+        item.error = String(e.message || e).slice(0, 120);
+        stop = true;
+        writeScrobbleQueue(rows);
+        break;
+      }
+    }
+    if (stop) scheduleScrobbleFlush(90 * 1000);
+  } finally {
+    scrobbleQueueBusy = false;
+  }
+}
+
 
 function normalizeConnections(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -938,14 +1125,7 @@ async function listenbrainzSubmit(type, t, listenedAt) {
     }
   }];
   if (type !== 'playing_now') payload[0].listened_at = listenedAt || Math.floor(Date.now() / 1000);
-  const res = await netText(`${LISTENBRAINZ_API}submit-listens`, {
-    method: 'POST',
-    headers: { Authorization: `Token ${lb.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ listen_type: type, payload }),
-    timeout: 20000
-  });
-  if (!res || res.ok === false) throw new Error(res?.error || 'ListenBrainz 请求失败');
-  if (res.status >= 400) throw new Error(res.text || 'ListenBrainz 拒绝了记录');
+  await listenbrainzSubmitBody({ listen_type: type, payload });
 }
 
 function scrobbleFinalize() {
@@ -960,15 +1140,33 @@ function scrobbleFinalize() {
   const duration = Math.round(trackDuration(t) || t.duration || 0);
   const lf = state.connections.lastfm;
   const lb = state.connections.listenbrainz;
+  const listenedAt = Math.floor((scrobble.startedAt || Date.now()) / 1000);
+  const lfParams = { artist, track: title, album: t.album || '', duration, timestamp: listenedAt };
+  const lbBody = {
+    listen_type: 'single',
+    payload: [{
+      track_metadata: {
+        artist_name: artist,
+        track_name: title,
+        release_name: String(t.album || '') || undefined,
+        additional_info: { submission_client: '琉音', duration: duration || undefined }
+      },
+      listened_at: listenedAt
+    }]
+  };
   if (lf.enabled && lastfmReady()) {
-    lastfmCall('track.scrobble', {
-      artist, track: title, album: t.album || '', duration,
-      timestamp: Math.floor((scrobble.startedAt || Date.now()) / 1000)
-    }).catch(e => console.warn('Last.fm scrobble', e.message));
+    lastfmCall('track.scrobble', lfParams).catch(e => {
+      console.warn('Last.fm scrobble', e.message);
+      queueScrobble({ service: 'lastfm', params: lfParams }, e.message);
+      scheduleScrobbleFlush();
+    });
   }
   if (lb.enabled && listenbrainzReady()) {
-    listenbrainzSubmit('single', t, Math.floor((scrobble.startedAt || Date.now()) / 1000))
-      .catch(e => console.warn('ListenBrainz scrobble', e.message));
+    listenbrainzSubmitBody(lbBody).catch(e => {
+      console.warn('ListenBrainz scrobble', e.message);
+      queueScrobble({ service: 'listenbrainz', body: lbBody }, e.message);
+      scheduleScrobbleFlush();
+    });
   }
 }
 
@@ -3055,13 +3253,17 @@ function addOnlineRows(rows, src, seen) {
 
 /* 第 2 页只补“更多版本/翻唱/Live”，首屏先出来，不让人干等。 */
 async function loadMoreOnline(q, token, sources = activeSources()) {
-  const moreSources = sources.filter(src => typeof src.searchType === 'function');
+  const moreSources = sources.filter(src => typeof src.searchType === 'function' && !sourceCooling(src));
   if (!moreSources.length) return;
   const results = await mapLimit(moreSources, 3, async src => {
     try {
-      const r = await withTimeout(Promise.resolve().then(() => src.searchType.call(src, q, 2, 'music')), Math.min(MF_SEARCH_TIMEOUT, 9000), '读取第 2 页超时');
+      const r = await withTimeout(Promise.resolve().then(() => src.searchType.call(src, q, 2, 'music')), Math.min(MF_SEARCH_TIMEOUT, 8000), '读取第 2 页超时');
+      pluginSuccess(pluginHealthKeyForSource(src));
       return { src, rows: Array.isArray(r) ? r : (r?.data || []) };
-    } catch (e) { return null; }
+    } catch (e) {
+      pluginFailure(pluginHealthKeyForSource(src), e.message || String(e));
+      return null;
+    }
   });
   if (token !== onlineSearchToken) return;
   if (state.view.type !== 'online' || String(state.search || '').trim() !== q) return;
@@ -3077,22 +3279,30 @@ async function loadMoreOnline(q, token, sources = activeSources()) {
 }
 
 async function searchAllOnline(q, token = ++onlineSearchToken) {
-  const sources = activeSources();
-  if (!sources.length) return;
+  const allSources = activeSources();
+  if (!allSources.length) return;
+  const sources = allSources.filter(src => !sourceCooling(src));
+  const cooling = allSources.length - sources.length;
+  if (!sources.length) {
+    toast('已安装音源都在冷却中，点“体检已装”或稍后再试', true, 4000);
+    return;
+  }
   state.onlineLoading = true;
   renderMain();
   const results = await mapLimit(sources, 4, async src => {
     try {
       let rows = [];
       if (typeof src.search === 'function') {
-        rows = await src.search.call(src, q);
+        rows = await withTimeout(Promise.resolve(src.search.call(src, q)), 8000, '搜索超时');
       } else if (typeof src.list === 'function') {
-        rows = src.items || await src.list.call(src);
+        rows = src.items || await withTimeout(Promise.resolve(src.list.call(src)), 8000, '读取列表超时');
         const needle = q.toLowerCase();
         rows = (rows || []).filter(x => `${x.title || ''} ${x.artist || ''} ${x.album || ''}`.toLowerCase().includes(needle));
       }
+      pluginSuccess(pluginHealthKeyForSource(src));
       return { src, rows: Array.isArray(rows) ? rows : [] };
     } catch (e) {
+      pluginFailure(pluginHealthKeyForSource(src), e.message || String(e));
       return { src, rows: [], error: e };
     }
   });
@@ -3106,7 +3316,8 @@ async function searchAllOnline(q, token = ++onlineSearchToken) {
   }
   state.onlineLoading = false;
   renderMain();
-  toast(`聚合 ${sources.length} 个音源，找到 ${state.onlineList.length} 条${failed ? `，${failed} 个源失败` : ''}`, !state.onlineList.length, 3000);
+  const skip = cooling ? `，跳过 ${cooling} 个冷却源` : '';
+  toast(`聚合 ${sources.length} 个音源，找到 ${state.onlineList.length} 条${failed ? `，${failed} 个源失败` : ''}${skip}`, !state.onlineList.length, 3400);
   loadMoreOnline(q, token, sources);
 }
 
@@ -3124,13 +3335,16 @@ async function searchOnline(q) {
   }
   state.onlineLoading = true;
   renderMain();
+  if (sourceCooling(src)) toast('这个音源刚连续失败 3 次，正在冷却；本次是手动重试', false, 2800);
   try {
-    const res = await src.search.call(src, q);
+    const res = await withTimeout(Promise.resolve(src.search.call(src, q)), 12000, '搜索超时');
     if (token !== onlineSearchToken) return;
     state.onlineList = (Array.isArray(res) ? res : []).map(x => normOnline(x, src));
     src.items = state.onlineList;
     src.error = null;
+    pluginSuccess(pluginHealthKeyForSource(src));
   } catch (e) {
+    pluginFailure(pluginHealthKeyForSource(src), e.message || String(e));
     toast('搜索失败：' + (e.message || '未知错误'), true);
     state.onlineList = [];
   } finally {
@@ -4310,7 +4524,9 @@ async function checkForUpdates(manual = true) {
     install.textContent = '正在下载…';
     setProgress(0, `正在测速并选择最快线路…`);
     window.liuliDesktop.onUpdateProgress(p => {
-      if (!p || p.phase !== 'download' || userCancelled) return;
+      if (!p || userCancelled) return;
+      if (p.phase === 'verify') { setProgress(100, '下载完成，正在校验 SHA256…'); return; }
+      if (p.phase !== 'download') return;
       const pct = p.total ? Math.round((p.received / p.total) * 100) : 0;
       const rate = p.speed > 0 ? ` · ${fmtUpdateSize(p.speed)}/s` : '';
       setProgress(pct, `正在下载 ${pct}% · ${fmtUpdateSize(p.received)}${p.total ? ` / ${fmtUpdateSize(p.total)}` : ''}${rate}`);
@@ -4319,7 +4535,7 @@ async function checkForUpdates(manual = true) {
       const dl = await window.liuliDesktop.downloadUpdate({ url: asset.url, name: asset.name, size: asset.size });
       if (userCancelled || dl.cancelled) throw new Error('已取消下载');
       if (!dl.ok) throw new Error(dl.error || '下载失败');
-      setProgress(100, '下载完成，正在启动安装程序…');
+      setProgress(100, dl.verified ? 'SHA256 校验通过，正在启动安装程序…' : `${dl.warning || '未校验更新包'}，正在启动安装程序…`);
       install.textContent = '正在安装…';
       const inst = await window.liuliDesktop.installUpdate(dl.path);
       if (!inst.ok) throw new Error(inst.error || '启动安装程序失败');
@@ -5541,17 +5757,22 @@ async function retryRemoteTrack(t) {
     t._retrying = false;
   }
 }
-streamAudio.addEventListener('error', () => {
-  const t = trackById(state.currentId) || (lastLoadedTrack && lastLoadedTrack.id === state.currentId ? lastLoadedTrack : null);
-  if (!t || t.file || !t.url) return;
-  if (remoteRetryState.id !== t.id) {
-    remoteRetryState.id = t.id;
-    remoteRetryState.count = 0;
-  }
-  if (remoteRetryState.count >= 2) return;
-  remoteRetryState.count += 1;
-  retryRemoteTrack(t);
-});
+const bindRemoteError = el => {
+  el.addEventListener('error', () => {
+    if (el !== player()) return;
+    const t = trackById(state.currentId) || (lastLoadedTrack && lastLoadedTrack.id === state.currentId ? lastLoadedTrack : null);
+    if (!t || t.file || !t.url) return;
+    if (remoteRetryState.id !== t.id) {
+      remoteRetryState.id = t.id;
+      remoteRetryState.count = 0;
+    }
+    if (remoteRetryState.count >= 2) return;
+    remoteRetryState.count += 1;
+    retryRemoteTrack(t);
+  });
+};
+bindRemoteError(streamAudio);
+bindRemoteError(remoteSpare);
 
 function activatePlugin(def) {
   let list;
@@ -5868,7 +6089,10 @@ async function probeCatalogEntry(entry, queryOverride = '', { resolve = true } =
   } finally {
     if (temporary && def) await removePluginDef(def);
   }
-  pluginHealth.set(entry.id, result);
+  result.checkedAt = Date.now();
+  if (result.ok) { pluginFailStreaks[entry.id] = 0; result.coolUntil = 0; }
+  else { result.failStreak = (Number(pluginFailStreaks[entry.id]) || 0) + 1; pluginFailStreaks[entry.id] = result.failStreak; }
+  setPluginHealth(entry.id, result);
   return result;
 }
 
@@ -5878,7 +6102,6 @@ async function probeCatalogSources(entries = null, { quiet = false } = {}) {
   const healthy = [];
   await mapLimit(entries, 3, async entry => {
     const result = await probeCatalogEntry(entry);
-    pluginHealth.set(entry.id, result);
     if (result.ok) healthy.push(entry.id);
     if (!quiet) toast(`音源体检 ${healthy.length}/${entries.length} · ${entry.name}`, !result.ok, 2200);
   });
@@ -6653,7 +6876,10 @@ function openPluginManager() {
     const stale = !!installed && catalogVersionNewer(entry.version, installed.version);
     const upToDate = !!installed && !stale;
     const health = pluginHealth.get(entry.id);
-    const healthText = health ? `<span class="market-health ${health.ok ? (health.playable ? 'ok' : 'warn') : 'bad'}" title="${esc(health.error || (health.count ? `搜索 ${health.count} 条，可播放` : ''))}">${health.ok ? (health.playable ? '可用' : '仅搜索') : '待修复'}</span>` : '';
+    const cooling = pluginCooling(entry.id);
+    const checked = health?.checkedAt ? `${Math.max(0, Math.round((Date.now() - Number(health.checkedAt)) / 60000))} 分钟前体检` : '';
+    const healthTitle = [health?.error, health?.count ? `搜索 ${health.count} 条` : '', health?.ms ? `${health.ms}ms` : '', checked, cooling ? '连续失败，已冷却' : ''].filter(Boolean).join(' · ');
+    const healthText = health ? `<span class="market-health ${cooling ? 'bad' : (health.ok ? (health.playable ? 'ok' : 'warn') : 'bad')}" title="${esc(healthTitle)}">${cooling ? '冷却中' : (health.ok ? (health.playable ? '可用' : '仅搜索') : '待修复')}</span>` : '';
     return `
       <div class="market-row">
         <div class="plug-ic">${icon('plug')}</div>
@@ -6833,7 +7059,7 @@ function paintEqUi() {
   const gpInfo = $('gaplessInfo');
   if (gpInfo) {
     gpInfo.textContent = state.gapless
-      ? (remoteMode ? '在线流不预加载；本地专辑下一首自动衔接' : '下一首预加载，尾部 45ms 微交叉')
+      ? (remoteMode ? (remoteReady ? '在线下一首已缓冲，播完直接接上' : '在线下一首缓冲中；本地专辑尾部 45ms 微交叉') : '下一首预加载，尾部 45ms 微交叉')
       : '已关闭，切歌按普通加载';
   }
   const info = $('rgInfo');
@@ -7749,6 +7975,7 @@ function applyVolume() {
   const eff = effectiveVolume();
   if (gainNode) gainNode.gain.value = eff;
   streamAudio.volume = eff;
+  if (remoteSpare) remoteSpare.volume = eff;
   $('volume').value = state.muted ? 0 : state.volume;
   const v = $('nbVolume');
   v.classList.toggle('on', !state.muted && state.volume > 0);
@@ -7952,8 +8179,28 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     if (audioSrcUrl) { try { URL.revokeObjectURL(audioSrcUrl); } catch (e) { /* ignore */ } audioSrcUrl = null; }
   } else if (!isRemote && oldRemote) {
     try { streamAudio.removeAttribute('src'); streamAudio.load(); } catch (e) { /* ignore */ }
+    clearRemotePreload();
   }
   remoteMode = isRemote;
+  if (isRemote) {
+    if (remoteReady && remoteNextId === t.id) {
+      remoteKeepPosition = true;
+      const old = streamAudio;
+      streamAudio = remoteSpare;
+      remoteSpare = old;
+      remoteReady = false;
+      remoteNextId = '';
+      remoteNextUrl = '';
+      try {
+        old.pause();
+        old.removeAttribute('src');
+        old.load();
+        old.volume = 0;
+      } catch (e) { /* ignore */ }
+    } else {
+      clearRemotePreload();
+    }
+  }
   const el = player();
   const targetVolume = effectiveVolume(t);
   if (!skipFade && state.crossfade && autoplay && state.playing && state.currentId && state.currentId !== t.id && !isRemote && !oldRemote) {
@@ -7978,7 +8225,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     audio.src = audioSrcUrl;
   }
   el.playbackRate = state.rate;
-  el.volume = state.crossfade && autoplay ? 0 : targetVolume;
+  el.volume = !isRemote && state.crossfade && autoplay ? 0 : targetVolume;
 
   state.currentId = t.id;
   lastLoadedTrack = t;
@@ -7996,12 +8243,16 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   renderLyrics();
   queueRemoteLyricsFallback(t);
   updateProgress();
-  try { el.currentTime = pendingSeek || 0; } catch (e) { /* metadata 还没到 */ }
+  if (isRemote) el.volume = targetVolume;
+  if (!isRemote || !remoteKeepPosition) {
+    try { el.currentTime = pendingSeek || 0; } catch (e) { /* metadata 还没到 */ }
+  }
+  remoteKeepPosition = false;
 
   if (autoplay) {
     const p = el.play();
     if (p && p.then) p.then(() => {
-      if (state.crossfade) fadeElement(el, effectiveVolume(t), 320);
+      if (state.crossfade && !isRemote) fadeElement(el, effectiveVolume(t), 320);
     }).catch(err => {
       state.playing = false;
       setPlayIcons();
@@ -8013,7 +8264,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   publishDesktopMedia(true);
   schedulePresence(0);
   if (autoplay && !isRemote) scheduleGaplessPreload(2200);
-  if (autoplay && isRemote) scheduleRemotePrefetch(2600);
+  if (autoplay && isRemote) scheduleRemotePrefetch(state.gapless ? 1200 : 2600);
 }
 
 function nextTrackForPrefetch() {
@@ -8028,10 +8279,60 @@ function nextTrackForPrefetch() {
     id = state.queue[(state.qIndex + 1) % state.queue.length];
   }
   const t = trackById(id);
-  if (!t || t.file || !t.needsResolve) return null;
+  if (!t || t.file) return null;
   if (t._prefetching) return null;
-  if (t._prefetchedAt && Date.now() - t._prefetchedAt < 8 * 60 * 1000 && t.url) return null;
+  if (!t.url && !t.needsResolve) return null;
   return t;
+}
+
+function remoteNextTrack() {
+  if (!state.queue.length || state.mode === 'one') return null;
+  let id = '';
+  if (state.mode === 'shuffle') {
+    const pool = (state.shufflePool || []).filter(x => x !== state.currentId);
+    if (!pool.length) return null;
+    id = pool[Math.floor(Math.random() * pool.length)];
+  } else {
+    if (state.qIndex < 0) return null;
+    id = state.queue[(state.qIndex + 1) % state.queue.length];
+  }
+  return trackById(id) || null;
+}
+
+function clearRemotePreload() {
+  remoteNextId = '';
+  remoteNextUrl = '';
+  remoteReady = false;
+  try {
+    if (remoteSpare) {
+      remoteSpare.pause();
+      remoteSpare.removeAttribute('src');
+      remoteSpare.load();
+      remoteSpare.volume = 0;
+    }
+  } catch (e) { /* ignore */ }
+}
+
+function preloadRemoteDeck(t) {
+  if (!state.gapless || !t || !t.url) return;
+  if (remoteNextId === t.id && remoteSpare.src === t.url) {
+    if (remoteSpare.readyState >= 2) remoteReady = true;
+    return;
+  }
+  clearRemotePreload();
+  remoteNextId = t.id;
+  remoteNextUrl = t.url;
+  remoteReady = false;
+  remoteSpare.src = t.url;
+  remoteSpare.volume = 0;
+  remoteSpare.load();
+  const mark = () => {
+    if (remoteNextId !== t.id) return;
+    remoteReady = remoteSpare.readyState >= 2;
+  };
+  remoteSpare.addEventListener('loadeddata', mark, { once: true });
+  remoteSpare.addEventListener('canplay', mark, { once: true });
+  if (remoteSpare.readyState >= 2) mark();
 }
 
 async function prefetchRemoteTrack() {
@@ -8039,8 +8340,11 @@ async function prefetchRemoteTrack() {
   if (!t) return;
   t._prefetching = true;
   try {
-    await hydrateMusicFreeTrack(t);
-    t._prefetchedAt = Date.now();
+    if (!t.url) {
+      await hydrateMusicFreeTrack(t);
+      t._prefetchedAt = Date.now();
+    }
+    if (t.url && state.mode !== 'shuffle') preloadRemoteDeck(t);
   } catch (e) {
     /* 预取失败不影响当前播放，真正切过去时再重试 */
   } finally {
@@ -8227,10 +8531,10 @@ function setCrossfade(on, announce = true) {
 function setGapless(on, announce = true) {
   state.gapless = !!on;
   saveSetting('gapless', state.gapless);
-  if (!state.gapless) clearGaplessPreload();
+  if (!state.gapless) { clearGaplessPreload(); clearRemotePreload(); }
   else scheduleGaplessPreload(500);
   paintEqUi();
-  if (announce) toast(state.gapless ? '无缝播放已开启：本地下一首预加载' : '无缝播放已关闭');
+  if (announce) toast(state.gapless ? '无缝播放已开启：本地与在线下一首都预加载' : '无缝播放已关闭');
 }
 
 /* ---------------- A-B 循环 ---------------- */
@@ -11215,6 +11519,11 @@ async function applyBackupSettings(settings) {
     saveSetting('appearance', state.appearance);
   }
   if (typeof settings.lowMemory === 'boolean') { state.lowMemory = settings.lowMemory; applyPerformanceMode(); saveSetting('lowMemory', state.lowMemory); }
+  if ([80, 120, 200, 500].includes(Number(settings.cacheLimitMB))) {
+    state.cacheLimitMB = Number(settings.cacheLimitMB);
+    saveSetting('cacheLimitMB', state.cacheLimitMB);
+    if (window.liuliDesktop?.setCacheLimit) window.liuliDesktop.setCacheLimit(state.cacheLimitMB).catch(() => {});
+  }
   if (typeof settings.themeMotion === 'boolean') { state.themeMotion = settings.themeMotion; saveSetting('themeMotion', state.themeMotion); }
   if (['recent', 'title', 'artist', 'album', 'duration', 'added'].includes(settings.sort)) {
     state.sort = settings.sort;
@@ -11775,9 +12084,16 @@ async function openConnectionsModal() {
   };
   const lbState = () => listenbrainzReady() ? `已连接 · ${lb.username || 'ListenBrainz'}` : '未配置';
   const dcState = () => !window.liuliDesktop ? '仅桌面版支持' : (presenceConnected ? `已连接 · ${dc.clientId ? 'Discord' : ''}` : (!dc.clientId ? '未配置 Client ID' : '等待 Discord 客户端'));
+  const queued = readScrobbleQueue();
+  const queuedLf = queued.filter(x => x.service === 'lastfm').length;
+  const queuedLb = queued.filter(x => x.service === 'listenbrainz').length;
+  const queueText = queued.length
+    ? `离线队列：Last.fm ${queuedLf} 条 · ListenBrainz ${queuedLb} 条，联网后会自动补传。`
+    : '离线队列为空：网络恢复后，未送达的听歌记录会自动补传。';
   card.innerHTML = `
     <h3>连接与记录 <span class="ai-pill">Last.fm · ListenBrainz · Discord</span></h3>
     <p>把正在播放和听歌记录同步到外部服务。密钥只保存在本机设置里，不会上传到琉音的服务器；所有请求由桌面主进程发出，避开浏览器跨域限制。</p>
+    <div class="conn-head"><span class="conn-hint" id="scrobbleQueueText">${esc(queueText)}</span><button class="mini-link" data-flush-scrobbles ${queued.length ? '' : 'disabled'}>立即补传</button></div>
 
     <section class="conn-sec">
       <div class="conn-head"><strong>Last.fm</strong><span class="conn-state" id="lfStatus">${esc(lfState())}</span></div>
@@ -11895,6 +12211,18 @@ async function openConnectionsModal() {
   };
   card.querySelector('[data-lb-forget]').onclick = () => {
     lb.token = ''; lb.username = ''; saveConnections(); refresh(); toast('已断开 ListenBrainz');
+  };
+  const flushBtn = card.querySelector('[data-flush-scrobbles]');
+  if (flushBtn) flushBtn.onclick = async () => {
+    readLf(); readLb();
+    const before = readScrobbleQueue().length;
+    if (!before) { toast('没有待补传的记录'); return; }
+    toast('正在补传离线记录…');
+    await flushScrobbleQueue().catch(() => {});
+    const after = readScrobbleQueue().length;
+    const t = $('scrobbleQueueText');
+    if (t) t.textContent = after ? `离线队列：还剩 ${after} 条（上次 ${before} 条）` : '离线队列已清空，全部补传成功。';
+    toast(after ? `已补传 ${before - after} 条，还剩 ${after} 条` : `已补传 ${before} 条，队列已清空`, !!after, 3800);
   };
   card.querySelector('[data-dc-save]').onclick = async () => {
     readDc();
@@ -12750,6 +13078,7 @@ function bindEvents() {
     else scrobbleNowPlaying();
     schedulePresence(0);
     if (!remoteMode) startGaplessWatch();
+    else if (state.gapless) scheduleRemotePrefetch(1200);
     statOnPlay();
     kickLoop();
     publishDesktopMedia(true);
@@ -12790,10 +13119,31 @@ function bindEvents() {
       toast('睡眠定时：播完当前歌，已暂停');
       return;
     }
+    if (remoteMode && state.gapless && state.mode !== 'shuffle') {
+      const nx = remoteNextTrack();
+      if (nx && remoteReady && remoteNextId === nx.id) {
+        const old = streamAudio;
+        streamAudio = remoteSpare;
+        remoteSpare = old;
+        remoteReady = false;
+        remoteNextId = '';
+        remoteNextUrl = '';
+        remoteKeepPosition = true;
+        streamAudio.volume = effectiveVolume(nx);
+        try {
+          old.pause();
+          old.removeAttribute('src');
+          old.load();
+          old.volume = 0;
+        } catch (e) { /* ignore */ }
+        step(1, true);
+        return;
+      }
+    }
     state.playing = false;
     step(1, true);
   };
-  [audio, spareAudio, streamAudio].forEach(el => {
+  [audio, spareAudio, streamAudio, remoteSpare].forEach(el => {
     el.addEventListener('play', () => onPlay(el));
     el.addEventListener('pause', () => onPause(el));
     el.addEventListener('ended', () => onEnded(el));
@@ -13924,6 +14274,44 @@ async function shrinkLibraryCovers() {
   return { changed, saved, total: targets.length };
 }
 
+function cachePanelText(info = {}) {
+  const size = Number(info.size) || 0;
+  const limit = Number(info.limitMB) || Number(state.cacheLimitMB) || 120;
+  return `网页缓存 ${fmtBytes(size)} / 上限 ${limit} MB${size > limit * 1024 * 1024 ? ' · 暂停后自动回收' : ''}`;
+}
+
+async function refreshCachePanel(card) {
+  const el = card?.querySelector?.('#optCache');
+  if (!el) return;
+  if (!window.liuliDesktop?.cacheInfo) {
+    el.textContent = '网页缓存仅桌面版可管理';
+    return;
+  }
+  try {
+    const info = await window.liuliDesktop.cacheInfo();
+    if (!info?.ok) throw new Error(info?.error || '读取失败');
+    state.cacheLimitMB = Number(info.limitMB) || state.cacheLimitMB;
+    el.textContent = cachePanelText(info);
+    const sel = card.querySelector('#optCacheLimit');
+    if (sel) sel.value = String(state.cacheLimitMB);
+  } catch (e) {
+    el.textContent = `网页缓存读取失败：${e.message || '未知错误'}`;
+  }
+}
+
+async function applyHttpCacheLimit(mb) {
+  const limit = [80, 120, 200, 500].includes(Number(mb)) ? Number(mb) : 120;
+  state.cacheLimitMB = limit;
+  saveSetting('cacheLimitMB', limit);
+  if (!window.liuliDesktop?.setCacheLimit) return;
+  try {
+    const info = await window.liuliDesktop.setCacheLimit(limit);
+    if (info?.ok) toast(`网页缓存上限已设为 ${limit} MB`);
+  } catch (e) {
+    toast(`缓存上限保存失败：${e.message || '未知错误'}`, true);
+  }
+}
+
 function openOptionsModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
@@ -13989,6 +14377,12 @@ function openOptionsModal() {
         <label class="switch-line"><input type="checkbox" id="optAggregate" ${state.aggregateOnline ? 'checked' : ''}><span>聚合在线搜索</span><em>一次查询全部已安装音源</em></label>
       </div>
       <div class="options-stat" id="optPerf">${perf.cover}/${perf.coverLimit} 封面缓存 · ${perf.online}/${perf.onlineLimit} 在线结果 · ${perf.heap}</div>
+      <div class="options-grid2">
+        <label class="options-field"><span>网页缓存上限</span><select id="optCacheLimit">${[80, 120, 200, 500].map(n => `<option value="${n}" ${Number(state.cacheLimitMB) === n ? 'selected' : ''}>${n} MB</option>`).join('')}</select></label>
+        <div class="options-actions"><button class="mini-link" data-opt-cache-clear>清理网页缓存</button></div>
+      </div>
+      <div class="options-stat" id="optCache">网页缓存读取中…</div>
+      <div class="options-hint">网页缓存只存封面、在线试听和页面资源；超过上限会在暂停播放后自动回收，不影响曲库、本地封面和下载文件。</div>
       <div class="options-actions"><button class="mini-link" data-opt-trim>立即回收内存</button><button class="mini-link" data-opt-open="scene">${icon('game')}游戏 / 听歌模式</button></div>
     </section>
 
@@ -14083,6 +14477,27 @@ function openOptionsModal() {
   };
   ['#optDlQuality', '#optDlConcurrency', '#optAutoWebdav'].forEach(id => { card.querySelector(id).onchange = saveDownloads; });
   card.querySelector('[data-opt-trim]').onclick = () => { trimMemory(true); updateOptionsPerf(); toast('已回收离屏封面、在线结果与旧歌词'); };
+  const cacheLimit = card.querySelector('#optCacheLimit');
+  if (cacheLimit) cacheLimit.onchange = async e => {
+    await applyHttpCacheLimit(e.target.value);
+    refreshCachePanel(card);
+  };
+  const cacheClear = card.querySelector('[data-opt-cache-clear]');
+  if (cacheClear) cacheClear.onclick = async () => {
+    if (!window.liuliDesktop?.clearCache) { toast('仅桌面版可清理网页缓存', true); return; }
+    cacheClear.disabled = true;
+    try {
+      const info = await window.liuliDesktop.clearCache();
+      if (!info?.ok) throw new Error(info?.error || '清理失败');
+      toast(`网页缓存已清理，释放 ${fmtBytes(info.freed || 0)}`);
+    } catch (e) {
+      toast(`清理失败：${e.message || '未知错误'}`, true);
+    } finally {
+      cacheClear.disabled = false;
+      refreshCachePanel(card);
+    }
+  };
+  refreshCachePanel(card);
   card.querySelector('[data-opt-reset]').onclick = () => {
     setPlayMode('list', false);
     setPlayRate(1, false);
@@ -14402,6 +14817,7 @@ document.addEventListener('visibilitychange', () => {
 /* ---------------- 启动 ---------------- */
 async function boot() {
   applyTheme();
+  loadPluginHealth();
   let savedSettings = {};
   try {
     await openDB();
@@ -14711,6 +15127,10 @@ window.addEventListener('beforeunload', () => {
     if (lyricsChan) lyricsChan.postMessage({ type: 'closed' });
   } catch (e) { /* ignore */ }
 });
+
+window.addEventListener('online', () => scheduleScrobbleFlush(1200));
+setInterval(() => { if (!scrobbleQueueBusy) scheduleScrobbleFlush(0); }, 5 * 60 * 1000);
+setTimeout(() => scheduleScrobbleFlush(0), 12000);
 
 boot();
 

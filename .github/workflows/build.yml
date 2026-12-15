@@ -87,14 +87,22 @@ jobs:
           path: artifacts
       - name: List artifacts
         run: find artifacts -type f -printf '%p %s\n'
+      - name: Write SHA256 checksums
+        run: |
+          : > SHA256SUMS.txt
+          while IFS= read -r -d '' file; do
+            printf '%s  %s\n' "$(sha256sum "$file" | cut -d' ' -f1)" "$(basename "$file")" >> SHA256SUMS.txt
+          done < <(find artifacts -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.zip' \) -print0)
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: 琉音 ${{ github.ref_name }}
-          body_path: docs/release-0.38.1.md
+          body_path: docs/release-0.38.2.md
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage
             artifacts/**/*.deb
             artifacts/**/*.dmg
             artifacts/**/*.zip
+            SHA256SUMS.txt

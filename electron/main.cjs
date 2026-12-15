@@ -682,6 +682,91 @@ let desktopMediaState = {};
 let macNowPlaying = null;
 let mprisService = null;
 
+/* HTTP 缓存治理：Chromium 默认没有容量上限，封面、在线试听和网页资源会一路涨到几百 MB。
+   这里按用户设定的上限做空闲清理，只清 HTTP 缓存，不动曲库、封面库和下载文件。 */
+const CACHE_LIMIT_CHOICES = [80, 120, 200, 500];
+let cachePolicy = { limitMB: 120, lastTrim: 0 };
+let cacheGuardTimer = null;
+let cacheTrimBusy = false;
+
+function cachePolicyFile() {
+  return path.join(app.getPath('userData'), 'cache-policy.json');
+}
+
+function loadCachePolicy() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(cachePolicyFile(), 'utf8'));
+    const limit = Number(raw?.limitMB);
+    cachePolicy = {
+      limitMB: CACHE_LIMIT_CHOICES.includes(limit) ? limit : 120,
+      lastTrim: Number(raw?.lastTrim) || 0
+    };
+  } catch (e) {
+    cachePolicy = { limitMB: 120, lastTrim: 0 };
+  }
+  return cachePolicy;
+}
+
+function saveCachePolicy() {
+  try {
+    fs.writeFileSync(cachePolicyFile(), JSON.stringify(cachePolicy));
+  } catch (e) {
+    console.warn('CACHE_POLICY_SAVE_FAIL', e.message);
+  }
+}
+
+function formatCacheInfo(size = 0) {
+  return {
+    ok: true,
+    size: Number(size) || 0,
+    limitMB: cachePolicy.limitMB,
+    choices: CACHE_LIMIT_CHOICES,
+    lastTrim: cachePolicy.lastTrim
+  };
+}
+
+async function readHttpCacheSize() {
+  try {
+    const size = await session.defaultSession.getCacheSize();
+    return Number(size) || 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function trimHttpCache(reason = 'manual') {
+  if (cacheTrimBusy) return { ok: false, busy: true };
+  cacheTrimBusy = true;
+  const before = await readHttpCacheSize();
+  try {
+    await session.defaultSession.clearCache();
+    cachePolicy.lastTrim = Date.now();
+    saveCachePolicy();
+    console.info('HTTP_CACHE_TRIMMED', reason, before, cachePolicy.limitMB);
+    return { ok: true, size: 0, freed: before, limitMB: cachePolicy.limitMB, lastTrim: cachePolicy.lastTrim, reason };
+  } catch (e) {
+    return { ok: false, error: e.message || '清理缓存失败' };
+  } finally {
+    cacheTrimBusy = false;
+  }
+}
+
+async function cacheGuardTick() {
+  if (cacheTrimBusy) return;
+  const size = await readHttpCacheSize();
+  if (size <= cachePolicy.limitMB * 1024 * 1024 * 1.15) return;
+  // 播放过程中不主动清缓存，避免在线音频临时断流；暂停或空闲后再回收。
+  if (desktopMediaState.playing) return;
+  await trimHttpCache('auto');
+}
+
+function startCacheGuard() {
+  loadCachePolicy();
+  clearInterval(cacheGuardTimer);
+  cacheGuardTimer = setInterval(() => { cacheGuardTick().catch(() => {}); }, 90 * 1000);
+  setTimeout(() => { cacheGuardTick().catch(() => {}); }, 12 * 1000);
+}
+
 function publishDesktopMedia(state) {
   desktopMediaState = Object.assign({}, state || {}, { receivedAt: Date.now() });
   if (mprisService) {
@@ -1397,6 +1482,20 @@ ipcMain.handle('downloads:reveal', async (_e, payload = {}) => {
 
 ipcMain.handle('app:version', () => app.getVersion());
 
+ipcMain.handle('app:cache-info', async () => formatCacheInfo(await readHttpCacheSize()));
+
+ipcMain.handle('app:cache-clear', async () => trimHttpCache('manual'));
+
+ipcMain.handle('app:cache-limit', async (_e, value) => {
+  const limit = Number(value);
+  if (!CACHE_LIMIT_CHOICES.includes(limit)) return { ok: false, error: '缓存上限只能是 80 / 120 / 200 / 500 MB' };
+  cachePolicy.limitMB = limit;
+  saveCachePolicy();
+  const info = formatCacheInfo(await readHttpCacheSize());
+  if (info.size > limit * 1024 * 1024 * 1.15 && !desktopMediaState.playing) await trimHttpCache('limit');
+  return formatCacheInfo(await readHttpCacheSize());
+});
+
 ipcMain.on('tray:state', (_e, s = {}) => {
   if (s.playing != null) updateThumbar(!!s.playing);
   if (!tray) return;
@@ -1462,18 +1561,50 @@ function safeUpdateUrl(raw) {
 }
 
 /* GitHub 的 release 下载在部分国内网络会被重置；并发测速后选最快线路，多连接分片下载。 */
+const UPDATE_ROUTE_TTL = 7 * 24 * 60 * 60 * 1000;
+
+function updateRouteFile() {
+  return path.join(app.getPath('userData'), 'update-route.json');
+}
+
+function readUpdateRoute() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(updateRouteFile(), 'utf8'));
+    if (typeof raw?.prefix !== 'string' || Number(raw.at) < Date.now() - UPDATE_ROUTE_TTL) return null;
+    return raw;
+  } catch (e) {
+    return null;
+  }
+}
+
+function rememberUpdateRoute(prefix, speed) {
+  try {
+    fs.writeFileSync(updateRouteFile(), JSON.stringify({
+      prefix: String(prefix || ''),
+      speed: Math.round(Number(speed) || 0),
+      at: Date.now()
+    }));
+  } catch (e) { /* 只是加速提示，写入失败不影响下载 */ }
+}
+
 function updateCandidates(raw) {
   const url = String(raw || '');
-  const prefixes = [
-    '',
-    'https://ghfast.top/',
-    'https://gh-proxy.com/',
-    'https://gh-proxy.org/',
-    'https://gh.llkk.cc/',
-    'https://github.moeyy.xyz/'
+  const remembered = readUpdateRoute();
+  const all = [
+    { prefix: '', label: 'GitHub 直连' },
+    { prefix: 'https://ghfast.top/', label: 'ghfast' },
+    { prefix: 'https://gh-proxy.com/', label: 'gh-proxy' },
+    { prefix: 'https://gh-proxy.org/', label: 'gh-proxy.org' },
+    { prefix: 'https://gh.llkk.cc/', label: 'llkk' },
+    { prefix: 'https://github.moeyy.xyz/', label: 'moeyy' }
   ];
-  return prefixes.map((prefix, i) => ({
-    url: prefix ? prefix + url : url,
+  const ordered = remembered && all.some(x => x.prefix === remembered.prefix)
+    ? [all.find(x => x.prefix === remembered.prefix), ...all.filter(x => x.prefix !== remembered.prefix)]
+    : all;
+  return ordered.map((x, i) => ({
+    url: x.prefix ? x.prefix + url : url,
+    prefix: x.prefix,
+    label: x.label,
     timeout: 1800,
     direct: i === 0
   }));
@@ -1521,12 +1652,12 @@ function downloadWithCurl(url, target, timeoutSec, token, range) {
 }
 
 /* 每个线路并发下载 1MB，按实测速度排序；失败或太慢的线路直接淘汰。 */
-function probeUpdateCandidate(candidate, token, slot) {
+function probeUpdateCandidate(candidate, token, slot, maxTime = 3) {
   return new Promise(resolve => {
     const probeFile = path.join(updateDownloadDir(), `probe-${process.pid}-${slot}.bin`);
     const args = [
       '-L', '--fail', '--silent', '--show-error',
-      '--connect-timeout', '5', '--max-time', '5',
+      '--connect-timeout', String(Math.min(3, maxTime)), '--max-time', String(maxTime),
       '--max-filesize', '2097152',
       '-r', '0-1048575',
       '-o', probeFile,
@@ -1557,15 +1688,18 @@ function probeUpdateCandidate(candidate, token, slot) {
 
 async function probeUpdateCandidates(candidates, token) {
   fs.mkdirSync(updateDownloadDir(), { recursive: true });
-  const direct = await probeUpdateCandidate(candidates[0], token, 0);
+  // 上次最快的线路排在最前；它仍然够快就只测一条，省下每次更新的等待。
+  const first = await probeUpdateCandidate(candidates[0], token, 0, 3);
   if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
   let rest = [];
-  // 直连已经够快时不再等慢镜像测速，避免每次更新先卡十几秒。
-  if (!(direct.ok && direct.speed >= 512 * 1024)) {
-    rest = await Promise.all(candidates.slice(1).map((c, i) => probeUpdateCandidate(c, token, i + 1)));
+  if (!(first.ok && first.speed >= 512 * 1024)) {
+    rest = await Promise.all(candidates.slice(1).map((c, i) => probeUpdateCandidate(c, token, i + 1, 3)));
     if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
   }
-  return [direct, ...rest].sort((a, b) => b.speed - a.speed);
+  const sorted = [first, ...rest].sort((a, b) => b.speed - a.speed);
+  const best = sorted[0];
+  if (best?.ok && best.speed > 0) rememberUpdateRoute(best.prefix, best.speed);
+  return sorted;
 }
 
 function removeDirSafe(dir) {
@@ -1647,6 +1781,39 @@ async function downloadUpdateParallel(candidates, partial, total, token, sendPro
 
 let activeUpdateDownload = null;
 
+let updateReleaseState = { name: '', sums: {}, at: 0 };
+
+function parseChecksums(text = '') {
+  const out = {};
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = line.trim().match(/^([a-f0-9]{64})\s+\*?([^/\s]+)$/i);
+    if (m) out[m[2]] = m[1].toLowerCase();
+  }
+  return out;
+}
+
+async function fetchReleaseChecksums(assets = []) {
+  const asset = assets.find(a => /^(SHA256SUMS\.txt|checksums\.txt)$/i.test(a.name));
+  if (!asset) return {};
+  const res = await fetch(asset.url, {
+    headers: { 'User-Agent': `LiuliMusic/${app.getVersion()}`, Accept: 'text/plain' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!res.ok) throw new Error(`校验文件 HTTP ${res.status}`);
+  return parseChecksums(await res.text());
+}
+
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const rs = fs.createReadStream(file);
+    rs.on('data', chunk => hash.update(chunk));
+    rs.on('error', reject);
+    rs.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
 ipcMain.handle('app:check-update', async () => {
   const current = app.getVersion();
   try {
@@ -1658,6 +1825,9 @@ ipcMain.handle('app:check-update', async () => {
     const data = await res.json();
     const latest = String(data.tag_name || '').replace(/^v/i, '');
     const assets = (data.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }));
+    let sums = {};
+    try { sums = await fetchReleaseChecksums(assets); } catch (e) { console.warn('UPDATE_CHECKSUM_FETCH_FAIL', e.message); }
+    updateReleaseState = { name: String(data.tag_name || ''), sums, at: Date.now() };
     return {
       ok: true,
       current,
@@ -1668,7 +1838,9 @@ ipcMain.handle('app:check-update', async () => {
       notes: data.body || '',
       publishedAt: data.published_at,
       assets,
-      asset: pickUpdateAsset(assets)
+      asset: pickUpdateAsset(assets),
+      verified: Object.keys(sums).length > 0,
+      checksum: updateReleaseState.sums[pickUpdateAsset(assets)?.name] || ''
     };
   } catch (e) {
     return { ok: false, current, error: e.message === 'fetch failed' ? '连不上 GitHub，检查网络或代理' : (e.message || '检查更新失败') };
@@ -1758,8 +1930,19 @@ ipcMain.handle('app:download-update', async (event, payload = {}) => {
     if (total && Math.abs(received - total) > 1024) throw new Error('更新包大小不完整');
     try { fs.unlinkSync(target); } catch (e) {}
     fs.renameSync(partial, target);
-    sendProgress({ phase: 'download', received, total: total || received, done: true });
-    return { ok: true, path: target, name: rawName, size: received };
+    const expected = updateReleaseState.sums[rawName] || updateReleaseState.sums[String(payload.name || '')] || '';
+    let verified = false;
+    if (expected) {
+      sendProgress({ phase: 'verify', received, total: total || received, speed: 0 });
+      const actual = await sha256File(target);
+      if (actual !== String(expected).toLowerCase()) {
+        try { fs.unlinkSync(target); } catch (e) {}
+        throw new Error(`更新包校验失败：SHA256 不一致（${actual.slice(0, 12)}…）`);
+      }
+      verified = true;
+    }
+    sendProgress({ phase: 'download', received, total: total || received, done: true, verified });
+    return { ok: true, path: target, name: rawName, size: received, verified, warning: verified ? '' : '这个版本没有发布 SHA256 校验文件，已跳过校验' };
   } catch (e) {
     try { fs.unlinkSync(path.join(updateDownloadDir(), rawName + '.part')); } catch (err) {}
     if (e.cancelled) return { ok: false, cancelled: true, error: '已取消下载' };
@@ -1955,6 +2138,7 @@ app.whenReady().then(async () => {
   // Windows / Linux：冷启动时协议链接或 .js 文件在 argv 里。
   queuePluginOpen(pluginArgsPayload(process.argv.slice(1)));
   await createWindow();
+  startCacheGuard();
   registerSceneKeys();
   registerQuickKey();
   setupAiApi();
@@ -1983,6 +2167,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => { quitting = true; });
 
 app.on('will-quit', () => {
+  clearInterval(cacheGuardTimer);
   globalShortcut.unregisterAll();
   if (tray && !tray.isDestroyed()) { try { tray.destroy(); } catch (e) { /* ignore */ } tray = null; }
 });
