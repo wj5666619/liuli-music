@@ -16,7 +16,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        liuliDebug {
+            storeFile file("../liuli-debug.p12")
+            storePassword "liuli-debug-2026"
+            keyAlias "liuli"
+            keyPassword "liuli-debug-2026"
+            storeType "PKCS12"
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.liuliDebug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
