@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>琉音 LUCENT · 官方网站</title>
+<meta name="description" content="琉音 LUCENT 是一款本地优先的全平台桌面音乐播放器：液态毛玻璃界面、沉浸歌词、桌面歌词、游戏/听歌悬浮模式、10 段均衡器与 44 个音源插件。开源、免费、无账号。">
+<meta name="theme-color" content="#08070f">
+<meta property="og:title" content="琉音 LUCENT · 让每一首歌落在桌面上">
+<meta property="og:description" content="全平台桌面音乐播放器。本地优先，开源免费，44 个音源，游戏与听歌悬浮歌词。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Ij8AbUWG1ojr8hxxYFHcB2BPntf">
+<link rel="icon" href="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MLhZb0hogoQ6hsx1azcccLQPnid">
+<link rel="preconnect" href="https://miaoda.feishu.cn">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@300;400;500;600&display=swap">
+<noscript><style>.reveal{opacity:1!important;transform:none!important}.hero-copy>*{opacity:1!important;animation:none!important}</style></noscript>
+<style>
+/* ===== 基础 ===== */
+:root{
+  --ink:#08070f;
+  --ink-2:#0d0b17;
+  --ink-3:#121020;
+  --paper:#f4f1ff;
+  --muted:#a9a3bd;
+  --muted-2:#77718b;
+  --violet:#8b6cff;
+  --violet-2:#bda8ff;
+  --cyan:#7ce7ff;
+  --mint:#9df2cf;
+  --line:rgba(255,255,255,.11);
+  --line-soft:rgba(255,255,255,.055);
+  --glass:rgba(19,16,34,.64);
+  --serif:'Noto Serif SC','Songti SC','SimSun',serif;
+  --sans:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
+  --ease:cubic-bezier(.22,.8,.22,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:92px}
+body{background:var(--ink);color:var(--paper);font-family:var(--sans);font-weight:400;line-height:1.7;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+img{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+::selection{background:rgba(139,108,255,.42);color:#fff}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:4px}
+.skip{position:absolute;left:-999px;top:0;z-index:99;padding:10px 16px;background:var(--paper);color:var(--ink);border-radius:0 0 10px 0}
+.skip:focus{left:0}
+.wrap{width:min(1240px,calc(100% - 48px));margin-inline:auto}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+
+/* ===== 环境光与纹理 ===== */
+.cursor-glow{position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.6;background:radial-gradient(420px circle at var(--mx,50%) var(--my,30%),rgba(139,108,255,.13),transparent 64%);transition:opacity .4s ease}
+body::before{content:"";position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.16;background-image:radial-gradient(rgba(255,255,255,.22) .6px,transparent .6px);background-size:4px 4px;mix-blend-mode:soft-light}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(900px 600px at 12% -5%,rgba(107,78,230,.2),transparent 66%),
+  radial-gradient(760px 500px at 92% 16%,rgba(63,181,225,.11),transparent 62%),
+  linear-gradient(180deg,#08070f 0%,#08070f 100%)}
+
+/* ===== 导航 ===== */
+.nav{position:sticky;top:0;z-index:50;height:76px;display:flex;align-items:center;border-bottom:1px solid transparent;transition:background .35s ease,border-color .35s ease,backdrop-filter .35s ease}
+.nav.scrolled{background:rgba(8,7,15,.72);backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);border-color:var(--line-soft)}
+.nav-inner{width:min(1320px,calc(100% - 48px));margin-inline:auto;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.brand{display:flex;align-items:center;gap:11px;flex:none}
+.brand img{width:38px;height:38px;border-radius:11px;box-shadow:0 0 0 1px rgba(255,255,255,.08),0 8px 28px rgba(0,0,0,.35)}
+.brand-text{display:flex;flex-direction:column;line-height:1.05;gap:4px}
+.brand-text strong{font-family:var(--serif);font-size:18px;letter-spacing:.08em;font-weight:600}
+.brand-text small{font-size:9px;letter-spacing:.36em;color:var(--muted);font-weight:500}
+.nav-links{display:flex;align-items:center;gap:5px}
+.nav-links a{display:flex;align-items:center;padding:9px 13px;border-radius:999px;color:var(--muted);transition:color .2s,background .2s}
+.nav-links a:hover{color:var(--paper);background:rgba(255,255,255,.055)}
+.nav-links a span{font-size:14px;letter-spacing:.01em}
+.nav-actions{display:flex;align-items:center;gap:10px;flex:none}
+.ghost-link{display:flex;align-items:center;gap:7px;padding:9px 12px;color:var(--muted);transition:color .2s}
+.ghost-link:hover{color:var(--paper)}
+.ghost-link span,.ghost-link svg{font-size:13px}
+.nav-cta{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 18px;border-radius:999px;background:var(--paper);color:#11101a;font-weight:600;transition:transform .25s var(--ease),background .25s}
+.nav-cta:hover{transform:translateY(-1px);background:#fff}
+.nav-cta span{font-size:13px}
+.burger{display:none;width:42px;height:42px;border:1px solid var(--line);border-radius:50%;align-items:center;justify-content:center}
+.burger span{display:block;width:16px;height:1px;background:var(--paper);position:relative;transition:.25s}
+.burger span::after{content:"";position:absolute;left:0;top:6px;width:16px;height:1px;background:var(--paper);transition:.25s}
+.burger[aria-expanded="true"] span{transform:rotate(45deg)}
+.burger[aria-expanded="true"] span::after{transform:rotate(-90deg);top:0}
+.mobile-menu{display:none;position:absolute;left:24px;right:24px;top:76px;padding:12px;background:rgba(13,11,23,.96);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(18px)}
+.mobile-menu a{display:block;padding:13px 14px;border-radius:11px;color:var(--muted)}
+.mobile-menu a:hover{color:var(--paper);background:rgba(255,255,255,.05)}
+
+/* ===== 首屏 ===== */
+.hero{position:relative;min-height:calc(100svh - 76px);overflow:hidden;display:flex;align-items:center;isolation:isolate;padding:80px 0 72px}
+.hero-bg{position:absolute;inset:-4% 0 -4%;z-index:-3;will-change:transform}
+.hero-bg img{width:100%;height:100%;object-fit:cover;object-position:center 50%;filter:saturate(.94) brightness(.84)}
+.hero-shade{position:absolute;inset:0;z-index:-2;background:
+  linear-gradient(90deg,rgba(8,7,15,.95) 0%,rgba(8,7,15,.82) 22%,rgba(8,7,15,.5) 46%,rgba(8,7,15,.1) 76%,rgba(8,7,15,.4) 100%),
+  linear-gradient(180deg,rgba(8,7,15,.34) 0%,rgba(8,7,15,.04) 27%,rgba(8,7,15,.03) 68%,rgba(8,7,15,.45) 88%,#08070f 100%)}
+.hero-inner{width:min(1320px,calc(100% - 48px));margin-inline:auto;position:relative}
+.hero-copy{max-width:660px;padding-top:24px}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;padding:7px 13px 7px 10px;margin-bottom:34px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.04);backdrop-filter:blur(8px);color:#d5cff0}
+.eyebrow .pulse{width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 5px rgba(157,242,207,.11)}
+.eyebrow span{font-size:11px;letter-spacing:.18em;text-transform:uppercase}
+h1{font-family:var(--serif);font-weight:600;font-size:clamp(48px,6.1vw,92px);line-height:1.06;letter-spacing:-.035em;margin-bottom:30px;text-wrap:balance}
+h1 em{display:block;font-style:normal;background:linear-gradient(105deg,#f6f2ff 6%,#c8b7ff 48%,#86e8ff 96%);-webkit-background-clip:text;background-clip:text;color:transparent;padding-bottom:.08em}
+.hero-lead{max-width:540px;color:#d3cde6;font-size:clamp(16px,1.35vw,18px);font-weight:300;line-height:1.9;letter-spacing:.01em;text-shadow:0 2px 18px rgba(0,0,0,.55)}
+.hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:36px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border-radius:999px;border:1px solid transparent;transition:transform .28s var(--ease),box-shadow .28s,background .28s,border-color .28s}
+.btn span{font-size:14px;font-weight:600;letter-spacing:.02em}
+.btn svg{width:17px;height:17px;flex:none}
+.btn-primary{background:linear-gradient(135deg,#a78dff,#7ee6ff);color:#0a0912;box-shadow:0 10px 34px rgba(124,90,255,.3),inset 0 1px rgba(255,255,255,.4)}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 16px 46px rgba(124,90,255,.38),inset 0 1px rgba(255,255,255,.5)}
+.btn-quiet{border-color:rgba(255,255,255,.18);background:rgba(12,10,22,.34);backdrop-filter:blur(12px)}
+.btn-quiet:hover{border-color:rgba(255,255,255,.34);background:rgba(255,255,255,.08);transform:translateY(-2px)}
+.hero-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:30px;color:#8e88a4}
+.hero-meta span{font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.hero-meta i{width:3px;height:3px;border-radius:50%;background:#5c5670}
+.hero-side{position:absolute;right:0;bottom:38px;display:flex;align-items:center;gap:13px;writing-mode:vertical-rl;color:#9e98b2}
+.hero-side span{font-size:10px;letter-spacing:.34em;text-transform:uppercase}
+.hero-side .line{width:1px;height:62px;background:linear-gradient(180deg,rgba(255,255,255,.34),transparent)}
+.scroll-cue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:9px;color:#817b93;opacity:.8}
+.scroll-cue span{font-size:9px;letter-spacing:.26em;text-transform:uppercase}
+.scroll-cue .mouse{width:18px;height:28px;border:1px solid rgba(255,255,255,.28);border-radius:12px;position:relative}
+.scroll-cue .mouse::after{content:"";position:absolute;left:50%;top:6px;width:3px;height:6px;border-radius:4px;background:rgba(255,255,255,.6);transform:translateX(-50%);animation:wheel 2s infinite}
+@keyframes wheel{0%{opacity:0;transform:translate(-50%,-3px)}25%{opacity:1}70%{opacity:1;transform:translate(-50%,9px)}100%{opacity:0;transform:translate(-50%,9px)}}
+
+/* ===== 品牌宣言 ===== */
+.manifesto{padding:150px 0 120px;border-bottom:1px solid var(--line-soft)}
+.manifesto-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,.62fr);gap:76px;align-items:end}
+.section-no{display:flex;align-items:center;gap:10px;color:var(--muted-2);margin-bottom:30px}
+.section-no span{font-size:10px;letter-spacing:.27em;text-transform:uppercase}
+.section-no .rule{width:44px;height:1px;background:rgba(255,255,255,.18)}
+.manifesto h2{font-family:var(--serif);font-size:clamp(34px,4vw,54px);line-height:1.34;font-weight:500;letter-spacing:-.02em;text-wrap:balance}
+.manifesto h2 em{font-style:normal;color:var(--violet-2)}
+.manifesto-note{color:var(--muted);font-size:15px;font-weight:300;line-height:2;padding-bottom:8px}
+.manifesto-note strong{display:block;color:var(--paper);font-weight:500;margin-bottom:12px;font-size:16px}
+.ticker{margin-top:90px;border-block:1px solid var(--line-soft);overflow:hidden;padding:17px 0}
+.ticker-track{display:flex;gap:34px;width:max-content;animation:ticker 38s linear infinite;will-change:transform}
+.ticker-track span{white-space:nowrap;font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:#817b95}
+.ticker-track b{color:rgba(124,231,255,.6);font-weight:400}
+@keyframes ticker{to{transform:translateX(-50%)}}
+
+/* ===== 产品窗口 ===== */
+.workspace{padding:132px 0 140px;position:relative}
+.workspace-top{display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr);gap:86px;align-items:center}
+.workspace-copy h2{font-family:var(--serif);font-size:clamp(32px,3.8vw,50px);line-height:1.34;font-weight:500;letter-spacing:-.02em;margin-bottom:22px}
+.workspace-copy h2 em{font-style:normal;color:var(--violet-2)}
+.workspace-copy p{color:var(--muted);font-size:15px;font-weight:300;line-height:2;max-width:440px}
+.spec-list{margin-top:34px;display:flex;flex-direction:column;gap:0}
+.spec{display:flex;align-items:baseline;justify-content:space-between;gap:18px;padding:14px 0;border-top:1px solid var(--line-soft)}
+.spec span{font-size:13px;color:var(--muted)}
+.spec b{font-family:var(--serif);font-size:19px;font-weight:500;color:var(--paper)}
+.product-window{position:relative;border:1px solid rgba(255,255,255,.12);border-radius:20px;overflow:hidden;background:#0b0915;box-shadow:0 38px 90px rgba(0,0,0,.5),0 0 90px rgba(110,80,240,.12);transform:perspective(1400px) rotateY(-5deg) rotateX(2deg);transform-origin:50% 60%;transition:transform .7s var(--ease)}
+.product-window:hover{transform:perspective(1400px) rotateY(-1deg) rotateX(0)}
+.window-bar{height:42px;display:flex;align-items:center;gap:8px;padding:0 15px;border-bottom:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035)}
+.window-dots{display:flex;gap:6px}
+.window-dots i{width:7px;height:7px;border-radius:50%;background:#4a4560}
+.window-dots i:first-child{background:#7c5cff}.window-dots i:nth-child(2){background:#4adfd2}.window-dots i:nth-child(3){background:#ffb45c}
+.window-bar span{margin-left:10px;color:#8e87a5;font-size:10px;letter-spacing:.12em}
+.window-tag{position:absolute;left:30px;bottom:118px;display:inline-flex;align-items:center;gap:9px;padding:8px 12px;border:1px solid rgba(255,255,255,.16);border-radius:999px;background:rgba(10,8,18,.52);backdrop-filter:blur(14px);box-shadow:0 12px 28px rgba(0,0,0,.24)}
+.window-tag b{font-size:9px;letter-spacing:.18em;font-weight:500;color:#efeaff;text-transform:uppercase}
+.window-tag i{width:5px;height:5px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+
+.feature-duo{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:82px}
+.feature-card{border:1px solid var(--line-soft);border-radius:24px;overflow:hidden;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.012));transition:transform .4s var(--ease),border-color .4s}
+.feature-card:hover{transform:translateY(-5px);border-color:rgba(255,255,255,.15)}
+.feature-card-media{position:relative;aspect-ratio:16/9;overflow:hidden;background:#0b0915}
+.feature-card-media img{width:100%;height:100%;object-fit:cover;transition:transform .7s var(--ease)}
+.feature-card:hover .feature-card-media img{transform:scale(1.025)}
+.feature-card-media::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 52%,rgba(8,7,15,.46))}
+.feature-card-body{padding:24px 26px 28px}
+.feature-card-kicker{display:flex;align-items:center;gap:8px;margin-bottom:11px}
+.feature-card-kicker span{font-size:9px;letter-spacing:.2em;color:var(--cyan);text-transform:uppercase}
+.feature-card-body h3{font-family:var(--serif);font-size:25px;font-weight:500;margin-bottom:8px;letter-spacing:-.01em}
+.feature-card-body p{color:var(--muted);font-size:13px;line-height:1.9;font-weight:300}
+
+/* ===== 模式 ===== */
+.modes{padding:0;border-block:1px solid var(--line-soft);background:var(--ink-2);overflow:hidden}
+.modes-grid{display:grid;grid-template-columns:1.15fr .85fr;min-height:760px}
+.mode-visual{position:relative;overflow:hidden;background:#090814}
+.mode-shot{position:absolute;inset:0;background-size:cover;background-position:center;transform:scale(1.02);transition:opacity .7s var(--ease),transform 1.4s var(--ease)}
+.mode-shot.game{background-image:url("https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/STEnbMuThoY9SFxyncZc134eny4")}
+.mode-shot.listen{background-image:url("https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Ij8AbUWG1ojr8hxxYFHcB2BPntf");opacity:0}
+.mode-visual[data-mode="listen"] .mode-shot.game{opacity:0;transform:scale(1.08)}
+.mode-visual[data-mode="listen"] .mode-shot.listen{opacity:1;transform:scale(1.02)}
+.mode-visual::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 50%,rgba(13,11,23,.92) 100%),linear-gradient(0deg,rgba(8,7,15,.66),transparent 36%)}
+.mode-label{position:absolute;left:34px;top:30px;z-index:2;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid rgba(255,255,255,.16);border-radius:999px;background:rgba(7,6,13,.36);backdrop-filter:blur(12px)}
+.mode-label i{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 12px var(--mint)}
+.mode-label span{font-size:9px;letter-spacing:.18em;color:#ece7ff;text-transform:uppercase}
+.mode-hint{position:absolute;left:34px;bottom:30px;z-index:2;color:#a9a3bd;max-width:360px}
+.mode-hint span{font-size:11px;letter-spacing:.04em}
+.mode-panel{display:flex;flex-direction:column;justify-content:center;padding:72px clamp(34px,5vw,76px);position:relative}
+.mode-tabs{display:flex;gap:6px;padding:5px;border:1px solid var(--line);border-radius:999px;width:max-content;margin-bottom:46px;background:rgba(255,255,255,.025)}
+.mode-tab{padding:9px 17px;border-radius:999px;color:var(--muted);transition:.25s}
+.mode-tab span{font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.mode-tab[aria-selected="true"]{background:var(--paper);color:#11101a}
+.mode-copy h2{font-family:var(--serif);font-size:clamp(34px,4.3vw,58px);line-height:1.24;font-weight:500;letter-spacing:-.025em;margin-bottom:26px;min-height:2.5em}
+.mode-copy h2 em{font-style:normal;color:var(--violet-2)}
+.mode-copy p{color:var(--muted);font-size:15px;font-weight:300;line-height:2;max-width:460px}
+.mode-list{margin-top:34px;display:flex;flex-direction:column;gap:13px}
+.mode-list li{list-style:none;display:flex;align-items:center;gap:11px;color:#d6d0e6;font-size:13px}
+.mode-list li i{width:5px;height:5px;border-radius:50%;background:var(--cyan);flex:none}
+.mode-note{margin-top:46px;padding-top:22px;border-top:1px solid var(--line-soft);display:flex;align-items:center;gap:10px;color:#8e87a5}
+.mode-note kbd{padding:3px 7px;border:1px solid var(--line);border-radius:6px;font-family:var(--sans);font-size:10px;color:#d4cee6;background:rgba(255,255,255,.04)}
+.mode-note span{font-size:11px}
+
+/* ===== 声音能力 ===== */
+.sound{padding:140px 0 128px}
+.sound-head{display:flex;align-items:flex-end;justify-content:space-between;gap:40px;margin-bottom:54px}
+.sound-head h2{font-family:var(--serif);font-size:clamp(34px,4vw,54px);line-height:1.3;font-weight:500;letter-spacing:-.025em}
+.sound-head h2 em{font-style:normal;color:var(--mint)}
+.sound-head p{max-width:360px;color:var(--muted);font-size:14px;font-weight:300;line-height:2;text-align:right}
+.sound-grid{display:grid;grid-template-columns:1.1fr .9fr .9fr;gap:18px}
+.sound-card{border:1px solid var(--line-soft);border-radius:24px;padding:28px;background:linear-gradient(160deg,rgba(255,255,255,.045),rgba(255,255,255,.012));min-height:250px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;position:relative;transition:border-color .3s,transform .3s var(--ease)}
+.sound-card:hover{border-color:rgba(255,255,255,.16);transform:translateY(-3px)}
+.sound-card-kicker{display:flex;align-items:center;justify-content:space-between;gap:16px;position:relative;z-index:1}
+.sound-card-kicker span{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted-2)}
+.sound-card-kicker svg{width:22px;height:22px;color:var(--muted)}
+.sound-card h3{font-family:var(--serif);font-size:23px;font-weight:500;line-height:1.4;margin-top:40px;position:relative;z-index:1}
+.sound-card p{color:var(--muted);font-size:12px;line-height:1.9;margin-top:9px;position:relative;z-index:1}
+.eq-viz{display:flex;align-items:flex-end;gap:7px;height:76px;margin:16px 0 22px}
+.eq-viz i{width:8px;border-radius:5px;background:linear-gradient(180deg,var(--cyan),var(--violet));opacity:.85;animation:eq 2.6s ease-in-out infinite alternate;transform-origin:bottom}
+.eq-viz i:nth-child(2){animation-delay:-.4s}.eq-viz i:nth-child(3){animation-delay:-.9s}.eq-viz i:nth-child(4){animation-delay:-1.3s}.eq-viz i:nth-child(5){animation-delay:-.7s}.eq-viz i:nth-child(6){animation-delay:-1.6s}.eq-viz i:nth-child(7){animation-delay:-1.1s}.eq-viz i:nth-child(8){animation-delay:-.3s}.eq-viz i:nth-child(9){animation-delay:-1.8s}.eq-viz i:nth-child(10){animation-delay:-.5s}
+@keyframes eq{0%{height:18%;opacity:.45}100%{height:100%;opacity:1}}
+.source-cloud{display:flex;flex-wrap:wrap;gap:7px;margin-top:20px;position:relative;z-index:1}
+.source-cloud span{padding:6px 9px;border:1px solid var(--line);border-radius:8px;color:#bcb6cf;font-size:10px;background:rgba(255,255,255,.025)}
+.source-more{display:flex;align-items:center;gap:8px;margin-top:16px;color:var(--cyan);font-size:11px;position:relative;z-index:1}
+.source-more span{letter-spacing:.08em}
+.privacy-ring{width:140px;height:140px;margin:16px auto 12px;border-radius:50%;border:1px solid rgba(124,231,255,.3);display:flex;align-items:center;justify-content:center;position:relative;box-shadow:0 0 40px rgba(124,231,255,.08) inset}
+.privacy-ring::before,.privacy-ring::after{content:"";position:absolute;border-radius:50%;border:1px solid rgba(139,108,255,.22)}
+.privacy-ring::before{inset:14px}.privacy-ring::after{inset:29px;border-color:rgba(255,255,255,.1)}
+.privacy-ring svg{width:26px;height:26px;color:#c9f8ff}
+.privacy-text{text-align:center;color:var(--muted-2);font-size:10px;letter-spacing:.08em}
+.sound-wide{grid-column:1/-1;min-height:170px;display:grid;grid-template-columns:.75fr 1.25fr;align-items:center;gap:30px}
+.sound-wide h3{margin:0}
+.sound-wide p{max-width:680px;margin:0}
+
+/* ===== 下载 ===== */
+.download{position:relative;padding:150px 0 140px;background:linear-gradient(180deg,var(--ink-2),var(--ink));border-block:1px solid var(--line-soft);overflow:hidden;isolation:isolate}
+.download::before{content:"";position:absolute;inset:0;z-index:-1;background:
+  radial-gradient(780px 420px at 50% 0%,rgba(116,84,255,.25),transparent 68%),
+  radial-gradient(620px 420px at 90% 72%,rgba(93,222,255,.1),transparent 70%),
+  radial-gradient(480px 320px at 8% 80%,rgba(180,108,255,.09),transparent 70%)}
+.download-head{text-align:center;max-width:780px;margin:0 auto 54px}
+.download-head .eyebrow{margin-bottom:24px}
+.download-head h2{font-family:var(--serif);font-size:clamp(40px,5.4vw,70px);line-height:1.2;font-weight:600;letter-spacing:-.035em;margin-bottom:18px}
+.download-head h2 em{font-style:normal;color:var(--violet-2)}
+.download-head p{color:var(--muted);font-size:14px;font-weight:300;line-height:2}
+.dl-shell{max-width:980px;margin:0 auto;border:1px solid rgba(255,255,255,.13);border-radius:28px;background:rgba(10,8,18,.54);backdrop-filter:blur(22px);box-shadow:0 30px 80px rgba(0,0,0,.38);overflow:hidden}
+.dl-tabs{display:flex;gap:3px;padding:9px;border-bottom:1px solid var(--line-soft);background:rgba(255,255,255,.018)}
+.dl-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px 12px;border-radius:10px;color:var(--muted);transition:.22s}
+.dl-tab span{font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.dl-tab svg{width:15px;height:15px}
+.dl-tab[aria-selected="true"]{background:rgba(255,255,255,.09);color:var(--paper)}
+.dl-panels{padding:38px 42px 44px;min-height:268px}
+.dl-panel[hidden]{display:none}
+.dl-panel{display:grid;grid-template-columns:1fr auto;gap:36px;align-items:center}
+.dl-panel-copy h3{font-family:var(--serif);font-size:28px;font-weight:500;margin-bottom:8px}
+.dl-panel-copy p{color:var(--muted);font-size:13px;font-weight:300;line-height:1.9;max-width:460px}
+.dl-meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:15px}
+.dl-meta span{padding:4px 8px;border:1px solid var(--line);border-radius:6px;color:#a59eb9;font-size:9px;letter-spacing:.12em;text-transform:uppercase}
+.dl-actions{display:flex;flex-direction:column;gap:11px;min-width:240px}
+.dl-main{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;border-radius:14px;background:linear-gradient(135deg,#c0aaff,#8be9ff);color:#0b0912;font-weight:600;transition:transform .25s var(--ease),box-shadow .25s}
+.dl-main:hover{transform:translateY(-2px);box-shadow:0 16px 36px rgba(130,105,255,.26)}
+.dl-main span{font-size:13px}
+.dl-main svg{width:17px;height:17px;flex:none}
+.dl-sub{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 18px;border:1px solid var(--line);border-radius:12px;color:#c9c2da;font-size:12px;transition:.2s}
+.dl-sub:hover{border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.045)}
+.dl-sub span{font-size:12px}
+.dl-sub svg{width:14px;height:14px}
+.dl-foot{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:17px 42px;border-top:1px solid var(--line-soft);color:#8e87a5}
+.dl-foot span{font-size:10px;letter-spacing:.04em}
+.dl-foot a{display:inline-flex;align-items:center;gap:6px;color:#bcb5cc;font-size:11px;transition:.2s}
+.dl-foot a:hover{color:var(--paper)}
+.dl-foot a svg{width:12px;height:12px}
+
+/* ===== 版本说明 ===== */
+.release{padding:112px 0 122px;border-top:1px solid var(--line-soft);background:var(--ink)}
+.release-grid{display:grid;grid-template-columns:minmax(0,.72fr) minmax(0,1.28fr);gap:80px;align-items:start}
+.release-copy h2{font-family:var(--serif);font-size:clamp(32px,3.7vw,48px);line-height:1.35;font-weight:500;letter-spacing:-.02em;margin-bottom:18px}
+.release-copy h2 em{font-style:normal;color:var(--violet-2)}
+.release-copy p{color:var(--muted);font-size:13px;font-weight:300;line-height:2;max-width:380px}
+.release-copy a{display:inline-flex;align-items:center;gap:7px;margin-top:24px;color:var(--cyan);font-size:12px;border-bottom:1px solid rgba(124,231,255,.28);padding-bottom:4px}
+.release-copy a svg{width:12px;height:12px}
+.release-card{border:1px solid rgba(255,255,255,.11);border-radius:26px;padding:32px 36px 34px;background:linear-gradient(155deg,rgba(255,255,255,.052),rgba(255,255,255,.014));box-shadow:0 24px 60px rgba(0,0,0,.2)}
+.release-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding-bottom:22px;border-bottom:1px solid var(--line-soft)}
+.release-version span{font-family:var(--serif);font-size:48px;line-height:1;font-weight:500;letter-spacing:-.03em;background:linear-gradient(100deg,#fff,#c8b7ff 68%,#86e8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.release-date span{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted-2)}
+.release-card h3{font-family:var(--serif);font-size:23px;font-weight:500;margin:22px 0 16px}
+.release-list{display:flex;flex-direction:column;gap:14px}
+.release-list li{list-style:none;display:flex;align-items:flex-start;gap:12px;color:#bdb7cf;font-size:13px;line-height:1.8}
+.release-list li i{width:5px;height:5px;margin-top:9px;border-radius:50%;background:var(--mint);flex:none;box-shadow:0 0 10px rgba(157,242,207,.4)}
+.release-link{display:inline-flex;align-items:center;gap:7px;margin-top:24px;color:#b6aecb;font-size:11px;transition:.2s}
+.release-link:hover{color:var(--paper)}
+.release-link svg{width:12px;height:12px}
+
+/* ===== FAQ ===== */
+.faq{padding:130px 0 140px}
+.faq-grid{display:grid;grid-template-columns:.68fr 1.32fr;gap:80px;align-items:start}
+.faq-copy h2{font-family:var(--serif);font-size:clamp(32px,3.7vw,48px);line-height:1.35;font-weight:500;margin-bottom:18px;letter-spacing:-.02em}
+.faq-copy p{color:var(--muted);font-size:13px;font-weight:300;line-height:2}
+.faq-copy a{display:inline-flex;align-items:center;gap:7px;margin-top:20px;color:var(--cyan);font-size:12px;border-bottom:1px solid rgba(124,231,255,.28);padding-bottom:4px}
+.faq-list{border-top:1px solid var(--line-soft)}
+details{border-bottom:1px solid var(--line-soft);padding:0}
+details summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px 0;cursor:pointer;color:#e9e5f5;font-size:15px;font-weight:400}
+details summary::-webkit-details-marker{display:none}
+details summary .plus{width:18px;height:18px;position:relative;flex:none;border:1px solid rgba(255,255,255,.2);border-radius:50%;transition:.3s}
+details summary .plus::before,details summary .plus::after{content:"";position:absolute;left:50%;top:50%;background:#bcb5cc;transform:translate(-50%,-50%);transition:.3s}
+details summary .plus::before{width:7px;height:1px}
+details summary .plus::after{width:1px;height:7px}
+details[open] summary .plus{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.3)}
+details[open] summary .plus::after{transform:translate(-50%,-50%) rotate(90deg);opacity:0}
+details .answer{overflow:hidden;color:var(--muted);font-size:13px;font-weight:300;line-height:2;padding:0 45px 24px 0}
+details[open] .answer{animation:answerIn .35s var(--ease)}
+@keyframes answerIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+/* ===== 页脚 ===== */
+footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(--ink)}
+.footer-top{display:flex;align-items:flex-start;justify-content:space-between;gap:50px;padding-bottom:54px}
+.footer-brand{display:flex;gap:16px;max-width:430px}
+.footer-brand img{width:54px;height:54px;border-radius:14px;flex:none}
+.footer-brand .footer-brand-copy{display:flex;flex-direction:column;gap:10px}
+.footer-brand strong{font-family:var(--serif);font-size:20px;font-weight:500;letter-spacing:.14em}
+.footer-brand p{color:var(--muted-2);font-size:12px;font-weight:300;line-height:1.9}
+.footer-links{display:grid;grid-template-columns:repeat(3,minmax(120px,1fr));gap:48px}
+.footer-col{display:flex;flex-direction:column;gap:10px}
+.footer-col span{font-size:9px;letter-spacing:.2em;color:#6f6983;text-transform:uppercase;margin-bottom:8px}
+.footer-col a{font-size:12px;color:#a9a3bd;transition:.2s}
+.footer-col a:hover{color:var(--paper)}
+.footer-bottom{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:24px;border-top:1px solid var(--line-soft);color:#6d6780}
+.footer-bottom span{font-size:10px;letter-spacing:.03em}
+.footer-bottom .made{display:flex;align-items:center;gap:8px}
+.footer-bottom .made i{width:5px;height:5px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint)}
+
+/* ===== 动效 ===== */
+.reveal{opacity:0;transform:translateY(24px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
+.reveal.in{opacity:1;transform:none}
+.reveal.delay-1{transition-delay:.08s}.reveal.delay-2{transition-delay:.16s}.reveal.delay-3{transition-delay:.24s}
+.hero-copy > *{opacity:0;animation:heroIn .9s var(--ease) forwards}
+.hero-copy .eyebrow{animation-delay:.12s}.hero-copy h1{animation-delay:.2s}.hero-copy .hero-lead{animation-delay:.35s}.hero-copy .hero-actions{animation-delay:.46s}.hero-copy .hero-meta{animation-delay:.56s}
+@keyframes heroIn{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
+
+/* ===== 响应式 ===== */
+@media(max-width:1100px){
+  .nav-links{display:none}
+  .burger{display:flex}
+  .mobile-menu[data-open="true"]{display:block}
+  .hero{min-height:920px}
+  .hero-copy{max-width:600px}
+  .manifesto-grid,.workspace-top,.faq-grid{gap:48px}
+}
+@media(max-width:920px){
+  .wrap{width:calc(100% - 36px)}
+  .nav-inner,.hero-inner{width:calc(100% - 36px)}
+  .hero{min-height:860px;padding-top:110px;align-items:flex-start}
+  .hero-shade{background:linear-gradient(90deg,rgba(8,7,15,.97),rgba(8,7,15,.68) 58%,rgba(8,7,15,.46)),linear-gradient(180deg,transparent 35%,#08070f 96%)}
+  .hero-bg img{object-position:68% center}
+  .hero-side,.scroll-cue{display:none}
+  .manifesto{padding:100px 0 90px}
+  .manifesto-grid,.workspace-top,.faq-grid{grid-template-columns:1fr;gap:42px}
+  .manifesto-note{max-width:520px}
+  .workspace{padding:100px 0 110px}
+  .product-window{transform:none}
+  .feature-duo{grid-template-columns:1fr}
+  .modes-grid{grid-template-columns:1fr}
+  .mode-visual{min-height:520px}
+  .mode-panel{padding:64px 36px 70px}
+  .mode-copy h2{min-height:0}
+  .sound{padding:100px 0}
+  .sound-head{flex-direction:column;align-items:flex-start;gap:18px}
+  .sound-head p{text-align:left;max-width:100%}
+  .sound-grid{grid-template-columns:1fr 1fr}
+  .sound-wide{grid-template-columns:1fr;gap:18px;min-height:auto}
+  .download{padding:110px 0 100px}
+  .release{padding:94px 0 104px}
+  .release-grid{grid-template-columns:1fr;gap:36px}
+  .faq{padding:100px 0}
+  .footer-top{flex-direction:column;gap:38px}
+  .footer-links{grid-template-columns:repeat(3,1fr);width:100%}
+}
+@media(max-width:640px){
+  .nav{height:66px}
+  .nav-inner{width:calc(100% - 28px)}
+  .brand img{width:33px;height:33px;border-radius:9px}
+  .brand-text strong{font-size:16px}
+  .nav-actions .ghost-link{display:none}
+  .nav-cta{height:36px;padding:0 14px}
+  .mobile-menu{left:14px;right:14px;top:66px}
+  .hero{min-height:780px;padding-top:64px}
+  .hero-copy{max-width:100%}
+  .eyebrow{margin-bottom:26px}
+  .eyebrow span{font-size:9px;letter-spacing:.13em}
+  h1{font-size:clamp(40px,11.5vw,56px);line-height:1.12;letter-spacing:-.03em}
+  .hero-lead{font-size:14px;line-height:1.9}
+  .hero-actions{flex-direction:column;align-items:stretch;margin-top:28px}
+  .btn{width:100%}
+  .hero-meta{gap:8px 12px}
+  .hero-meta span{font-size:9px}
+  .wrap{width:calc(100% - 28px)}
+  .manifesto h2{font-size:31px}
+  .manifesto-note{font-size:13px}
+  .ticker{margin-top:54px}
+  .workspace-copy h2{font-size:31px}
+  .feature-card-body{padding:20px}
+  .feature-card-body h3{font-size:22px}
+  .mode-visual{min-height:420px}
+  .mode-panel{padding:48px 24px 56px}
+  .mode-tabs{margin-bottom:34px}
+  .mode-copy h2{font-size:32px}
+  .mode-copy p{font-size:13px}
+  .mode-list li{font-size:12px}
+  .sound-grid{grid-template-columns:1fr}
+  .sound-card{min-height:230px}
+  .download-head h2{font-size:36px}
+  .download-head p{font-size:13px}
+  .dl-shell{border-radius:20px}
+  .dl-tabs{flex-wrap:wrap}
+  .dl-tab{flex:1 1 40%}
+  .dl-panels{padding:28px 22px 30px}
+  .dl-panel{grid-template-columns:1fr;gap:24px}
+  .dl-actions{min-width:0}
+  .dl-foot{padding:14px 22px;flex-direction:column;align-items:flex-start;gap:8px}
+  .release{padding:82px 0 90px}
+  .release-copy h2{font-size:30px}
+  .release-card{padding:24px 22px 26px;border-radius:20px}
+  .release-version span{font-size:38px}
+  .release-date span{font-size:9px;letter-spacing:.13em}
+  .release-card h3{font-size:21px}
+  .release-list li{font-size:12px}
+  .faq-copy h2{font-size:30px}
+  details summary{font-size:14px;padding:20px 0}
+  .footer-links{grid-template-columns:1fr 1fr;gap:30px}
+  .footer-bottom{flex-direction:column;align-items:flex-start}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  .reveal{opacity:1;transform:none}
+  .hero-copy>*{opacity:1;animation:none}
+}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">跳到主要内容</a>
+<div class="cursor-glow" id="glow" aria-hidden="true"></div>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="琉音 LUCENT 首页">
+      <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MLhZb0hogoQ6hsx1azcccLQPnid" alt="琉音应用图标">
+      <span class="brand-text"><strong><span>琉音</span></strong><small><span>LUCENT</span></small></span>
+    </a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="#about"><span>关于</span></a>
+      <a href="#features"><span>功能</span></a>
+      <a href="#modes"><span>模式</span></a>
+      <a href="#sources"><span>音源</span></a>
+      <a href="#download"><span>下载</span></a>
+    </nav>
+    <div class="nav-actions">
+      <a class="ghost-link" href="https://github.com/wj5666619/liuli-music" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M9 19c-4 1.2-4-2.2-5.5-2.7M15 22v-3.4c0-1 .1-1.7-.5-2.3 2.8-.3 5.6-1.4 5.6-6.2A5 5 0 0 0 18.7 6c.2-.7.2-2-.1-3 0 0-1.4-.4-4.4 1.7a12 12 0 0 1-6.3 0C4.9 2.6 3.5 3 3.5 3c-.3 1-.3 2.3-.1 3A5 5 0 0 0 2 10c0 4.8 2.8 5.9 5.6 6.2-.5.5-.5 1.2-.5 2.2V22"/></svg>
+        <span>GitHub</span>
+      </a>
+      <a class="nav-cta" href="#download"><span>立即下载</span></a>
+      <button class="burger" id="burger" aria-label="打开菜单" aria-expanded="false" aria-controls="mobileMenu"><span></span></button>
+    </div>
+  </div>
+  <div class="mobile-menu" id="mobileMenu" data-open="false">
+    <a href="#about"><span>关于琉音</span></a>
+    <a href="#features"><span>功能一览</span></a>
+    <a href="#modes"><span>游戏 / 听歌模式</span></a>
+    <a href="#sources"><span>音源与能力</span></a>
+    <a href="#download"><span>下载安装</span></a>
+    <a href="https://github.com/wj5666619/liuli-music" target="_blank" rel="noopener"><span>GitHub 仓库 ↗</span></a>
+  </div>
+</header>
+
+<main id="main">
+  <!-- ===== 首屏 ===== -->
+  <section class="hero" aria-labelledby="heroTitle">
+    <div class="hero-bg" id="heroBg"><img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Ij8AbUWG1ojr8hxxYFHcB2BPntf" alt="琉音听歌模式：电影感的桌面听歌场景"></div>
+    <div class="hero-shade" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>v0.38.8 · Windows / macOS / Linux</span></div>
+        <h1 id="heroTitle">让每一首歌，<em>落在桌面上。</em></h1>
+        <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 44 个音源、10 段均衡器与整个曲库收进一处。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://aka.doubaocdn.com/s/TYO9Rv4v87">
+            <span>下载 Windows 版</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg>
+          </a>
+          <a class="btn btn-quiet" href="#features">
+            <span>先看看它能做什么</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+          </a>
+        </div>
+        <div class="hero-meta">
+          <span>约 80 MB</span><i aria-hidden="true"></i>
+          <span>开源 · MIT</span><i aria-hidden="true"></i>
+          <span>无账号 · 无遥测</span>
+        </div>
+      </div>
+      <div class="hero-side" aria-hidden="true"><span>LISTEN MODE</span><span class="line"></span><span>2026 / LUCENT</span></div>
+    </div>
+  </section>
+
+  <!-- ===== 宣言 ===== -->
+  <section class="manifesto" id="about">
+    <div class="wrap">
+      <div class="manifesto-grid">
+        <div class="reveal">
+          <div class="section-no"><span>01</span><span class="rule"></span><span>MANIFESTO</span></div>
+          <h2>不是另一个网页播放器。<br>它<em>住在你的桌面上</em>，<br>和你的游戏、工作、深夜一起。</h2>
+        </div>
+        <div class="manifesto-note reveal delay-1">
+          <strong><span>本地优先，意味着你拥有全部。</span></strong>
+          <span>歌曲、封面、歌词、播放记录、听歌报告，都留在你的电脑里。没有账号体系，没有云端同步，也没有需要一直开着的服务器。打开即听，关掉即走。</span>
+        </div>
+      </div>
+      <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+          <span>LOCAL FIRST</span><span><b>·</b></span><span>NO ACCOUNT</span><span><b>·</b></span><span>44 SOURCES</span><span><b>·</b></span><span>GAPLESS PLAYBACK</span><span><b>·</b></span><span>DESKTOP LYRICS</span><span><b>·</b></span><span>MIT LICENSE</span><span><b>·</b></span><span>WINDOWS / macOS / LINUX</span><span><b>·</b></span>
+          <span>LOCAL FIRST</span><span><b>·</b></span><span>NO ACCOUNT</span><span><b>·</b></span><span>44 SOURCES</span><span><b>·</b></span><span>GAPLESS PLAYBACK</span><span><b>·</b></span><span>DESKTOP LYRICS</span><span><b>·</b></span><span>MIT LICENSE</span><span><b>·</b></span><span>WINDOWS / macOS / LINUX</span><span><b>·</b></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 产品窗口 ===== -->
+  <section class="workspace" id="features">
+    <div class="wrap">
+      <div class="workspace-top">
+        <div class="workspace-copy reveal">
+          <div class="section-no"><span>02</span><span class="rule"></span><span>THE INTERFACE</span></div>
+          <h2>你的音乐库，<br>不该只是<em>一张列表。</em></h2>
+          <p>专辑墙、3D 封面流、环形舞台、虚拟滚动的大曲库。界面会跟着当前封面取色，背景像玻璃一样呼吸；几千首歌也不会把内存吃光。</p>
+          <div class="spec-list">
+            <div class="spec"><span>封面流</span><b><span>3D / 专辑墙 / 舞台</span></b></div>
+            <div class="spec"><span>大曲库</span><b><span>虚拟列表</span></b></div>
+            <div class="spec"><span>主题</span><b><span>动态取色 + 导入主题包</span></b></div>
+            <div class="spec"><span>移动端</span><b><span>同一套代码</span></b></div>
+          </div>
+        </div>
+        <div class="product-window reveal delay-1">
+          <div class="window-bar"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>琉音 · COVERFLOW</span></div>
+          <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Jh38b7f5vodAOCx4eFycQEIan7f" alt="琉音 3D 封面流界面">
+        </div>
+      </div>
+
+      <div class="feature-duo">
+        <article class="feature-card reveal">
+          <div class="feature-card-media"><img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/M7QnbY71bowvF2xdzXWcgLFXnXb" alt="琉音主界面：每日推荐与本地曲库"></div>
+          <div class="feature-card-body">
+            <div class="feature-card-kicker"><span>HOME / DAILY MIX</span></div>
+            <h3>每天打开，都有一点不一样。</h3>
+            <p>根据你的收藏、常听和最近播放生成每日推荐；没有算法黑箱，只有你本机的听歌习惯。换一批，或者回到熟悉的歌单。</p>
+          </div>
+        </article>
+        <article class="feature-card reveal delay-1">
+          <div class="feature-card-media"><img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MtO8bDc6wo3SE3xv50VcWg6gnqd" alt="琉音沉浸歌词页与频谱"></div>
+          <div class="feature-card-body">
+            <div class="feature-card-kicker"><span>LYRICS / KARAOKE</span></div>
+            <h3>歌词不是配角，是舞台。</h3>
+            <p>逐字渐变、点击跳转、翻译与音译、在线歌词匹配。桌面歌词窗可以透明置顶、鼠标穿透，也可以变成极简的一行字。</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 模式 ===== -->
+  <section class="modes" id="modes" aria-labelledby="modeTitle">
+    <div class="modes-grid">
+      <div class="mode-visual" id="modeVisual" data-mode="game">
+        <div class="mode-shot game" aria-hidden="true"></div>
+        <div class="mode-shot listen" aria-hidden="true"></div>
+        <div class="mode-label"><i aria-hidden="true"></i><span id="modeLabel">GAME MODE</span></div>
+        <div class="mode-hint"><span id="modeHint">歌词始终在游戏画面的最上层，不抢焦点，不影响操作。</span></div>
+      </div>
+      <div class="mode-panel reveal">
+        <div class="mode-tabs" role="tablist" aria-label="悬浮模式">
+          <button class="mode-tab" id="tabGame" role="tab" aria-selected="true" aria-controls="modeContent"><span>游戏模式</span></button>
+          <button class="mode-tab" id="tabListen" role="tab" aria-selected="false" aria-controls="modeContent"><span>听歌模式</span></button>
+        </div>
+        <div class="mode-copy" id="modeContent" role="tabpanel">
+          <h2 id="modeTitle">歌词，<br><em>浮在游戏之上。</em></h2>
+          <p id="modeCopy">全屏透明覆盖层，始终置顶，却不抢焦点。你照样连招、走位、开黑，歌词就在画面最上层轻轻跟上。托盘和全局快捷键随时进出，不必切回播放器。</p>
+          <ul class="mode-list" id="modeList">
+            <li><i aria-hidden="true"></i><span>跨应用置顶，鼠标穿透</span></li>
+            <li><i aria-hidden="true"></i><span>双行强描边，任何场景都看得清</span></li>
+            <li><i aria-hidden="true"></i><span>不抢焦点，不影响手柄与键盘</span></li>
+          </ul>
+          <div class="mode-note"><kbd>GLOBAL HOTKEY</kbd><span>托盘与全局快捷键随时进出，不必切回播放器</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 声音能力 ===== -->
+  <section class="sound" id="sources">
+    <div class="wrap">
+      <div class="sound-head">
+        <div class="reveal">
+          <div class="section-no"><span>03</span><span class="rule"></span><span>THE SOUND</span></div>
+          <h2>44 个音源，<br><em>装进一个播放器。</em></h2>
+        </div>
+        <p class="reveal delay-1">国内平台、海外公开音源、DJ / 电音与有声书，一键装齐；插件由社区维护，琉音只负责把它们接进同一个播放队列。琉音本身不需要注册账号。</p>
+      </div>
+      <div class="sound-grid">
+        <article class="sound-card reveal">
+          <div class="sound-card-kicker"><span>EQUALIZER / 10 BAND</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 18V9m5 9V6m5 12V4m5 14V8M2 20h20"/></svg></div>
+          <div class="eq-viz" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div><h3>把声音，调成你耳朵的样子。</h3><p>10 段均衡器、流行/摇滚/电子/人声/深夜等预设，自动保存，下一首继续。</p></div>
+        </article>
+        <article class="sound-card reveal delay-1">
+          <div class="sound-card-kicker"><span>PLUGIN SOURCES</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 6.4l12.8 11.2M18.4 6.4 5.6 17.6"/></svg></div>
+          <div class="source-cloud">
+            <span>网易云</span><span>QQ 音乐</span><span>酷狗</span><span>酷我</span><span>咪咕</span><span>汽水</span><span>B 站</span><span>喜马拉雅</span><span>猫耳</span><span>街声</span><span>+34</span>
+          </div>
+          <div class="source-more"><span>音源市场持续扩充</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="13" height="13" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></div>
+        </article>
+        <article class="sound-card reveal delay-2">
+          <div class="sound-card-kicker"><span>PRIVATE BY DEFAULT</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+          <div class="privacy-ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 4.5 6v6c0 5 3.4 8 7.5 9 4.1-1 7.5-4 7.5-9V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+          <div class="privacy-text">NO CLOUD · NO TELEMETRY · LOCAL DB</div>
+        </article>
+        <article class="sound-card sound-wide reveal">
+          <div class="sound-card-kicker" style="justify-content:flex-start;gap:16px"><span>GAPLESS / CROSSFADE</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 12h5l3-7 3 14 3-7h2"/></svg></div>
+          <div><h3>切歌不该有裂缝。</h3><p>本地双解码无缝播放，远程歌曲近无缝切换；交叉淡入淡出、播放倍速、A-B 循环、睡眠定时，都已经在播放器里。</p></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 下载 ===== -->
+  <section class="download" id="download">
+    <div class="wrap">
+      <div class="download-head">
+        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>LATEST RELEASE · 2026.12.15</span></div>
+        <h2>把琉音，<em>带回去。</em></h2>
+        <p>免费、开源、无账号。Windows、macOS 与 Linux 用同一个代码库，你的曲库和设置留在本机。</p>
+      </div>
+      <div class="dl-shell reveal">
+        <div class="dl-tabs" role="tablist" aria-label="选择操作系统">
+          <button class="dl-tab" id="dlWin" role="tab" aria-selected="true" aria-controls="panelWin"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.6 10.6 4.5v7.1H3V5.6Zm8.6-1.2L21 3v8.6h-9.4V4.4ZM3 12.6h7.6v7.1L3 18.6v-6Zm8.6 0H21v8.6l-9.4-1.3v-7.3Z"/></svg><span>Windows</span></button>
+          <button class="dl-tab" id="dlMac" role="tab" aria-selected="false" aria-controls="panelMac"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16.2 12.7c0-2.4 2-3.6 2-3.6-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-2.1-1-3.5-.9-1.8.3-3.4 2.1-3.4 5.3 0 3.7 2.7 7.4 4.4 7.4 1 0 1.5-.7 2.8-.7 1.3 0 1.8.7 2.9.7 1.7 0 3.1-2.4 3.9-4.2-2.2-1-2-3-2-3Z"/><path d="M13.6 5.1c.9-1 1.3-2.2 1.2-3.1-1 .1-2.3.7-3 1.6-.7.8-1.3 2-1.2 3 1.1.1 2.2-.5 3-1.5Z"/></svg><span>macOS</span></button>
+          <button class="dl-tab" id="dlLinux" role="tab" aria-selected="false" aria-controls="panelLinux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 4c0 4-5 5.5-5 12 0 3 2 5 5 5h6c3 0 5-2 5-5 0-6.5-5-8-5-12"/><path d="M9 17.5c.5-1 1.5-1.5 3-1.5s2.5.5 3 1.5M7 10h.1M17 10h.1"/></svg><span>Linux</span></button>
+        </div>
+        <div class="dl-panels">
+          <div class="dl-panel" id="panelWin" role="tabpanel">
+            <div class="dl-panel-copy">
+              <h3>Windows 10 / 11 · x64</h3>
+              <p>推荐使用安装版：自动创建桌面与开始菜单快捷方式，支持升级覆盖。便携版不写注册表，适合放在移动硬盘里带走。</p>
+              <div class="dl-meta"><span>SETUP 80.7 MB</span><span>PORTABLE 74.2 MB</span><span>X64</span></div>
+            </div>
+            <div class="dl-actions">
+              <a class="dl-main" href="https://aka.doubaocdn.com/s/TYO9Rv4v87"><span>下载安装包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://aka.doubaocdn.com/s/gURLVs9oUK"><span>便携版 · 免安装</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+            </div>
+          </div>
+          <div class="dl-panel" id="panelMac" role="tabpanel" hidden>
+            <div class="dl-panel-copy">
+              <h3>macOS 12+ · Universal</h3>
+              <p>Apple Silicon 与 Intel 各自提供 dmg 安装包，也提供 zip 版本。首次打开若被 Gatekeeper 拦截，请在「系统设置 → 隐私与安全性」里允许。</p>
+              <div class="dl-meta"><span>APPLE SILICON</span><span>INTEL</span><span>DMG / ZIP</span></div>
+            </div>
+            <div class="dl-actions">
+              <a class="dl-main" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8-arm64.dmg"><span>Apple Silicon · dmg</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8-x64.dmg"><span>Intel · dmg</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+            </div>
+          </div>
+          <div class="dl-panel" id="panelLinux" role="tabpanel" hidden>
+            <div class="dl-panel-copy">
+              <h3>Linux · x64</h3>
+              <p>AppImage 下载后赋予可执行权限即可运行；deb 适合 Debian / Ubuntu 系发行版。桌面歌词依赖窗口合成器，Wayland 下能力以系统支持为准。</p>
+              <div class="dl-meta"><span>APPIMAGE</span><span>DEB</span><span>X64</span></div>
+            </div>
+            <div class="dl-actions">
+              <a class="dl-main" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8.AppImage"><span>下载 AppImage</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8.deb"><span>Debian / Ubuntu · deb</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+            </div>
+          </div>
+        </div>
+        <div class="dl-foot"><span>v0.38.8 · 发布于 2026.12.15 · 开源 MIT</span><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>查看全部版本与校验文件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 版本说明 ===== -->
+  <section class="release" id="release">
+    <div class="wrap">
+      <div class="release-grid">
+        <div class="release-copy reveal">
+          <div class="section-no"><span>04</span><span class="rule"></span><span>RELEASE NOTES</span></div>
+          <h2>最新版本，<br><em>一次安静的收尾。</em></h2>
+          <p>0.38.8 不增加新功能。它把之前拉下的收尾做完：版本号、残留和构建保护。对大多数人来说，最好的更新就是感觉不到更新。</p>
+          <a href="https://github.com/wj5666619/liuli-music/releases/tag/v0.38.8" target="_blank" rel="noopener"><span>在 GitHub 阅读完整说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+        </div>
+        <div class="release-card reveal delay-1">
+          <div class="release-head"><div class="release-version"><span>0.38.8</span></div><div class="release-date"><span>2026.12.15 · 维护更新</span></div></div>
+          <h3>让收尾真正结束。</h3>
+          <ul class="release-list">
+            <li><i aria-hidden="true"></i><span>网页 / PWA 版本号同步到 0.38.8，检查更新不再把自己误判成旧版。</span></li>
+            <li><i aria-hidden="true"></i><span>清理旧 Plex 授权残留；服务器与本地 AI 接口继续保持下线，不再监听本地端口。</span></li>
+            <li><i aria-hidden="true"></i><span>构建时自动比对版本号，避免下一次发布再次出现版本脱节。</span></li>
+          </ul>
+          <a class="release-link" href="#download"><span>回到下载</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== FAQ ===== -->
+  <section class="faq">
+    <div class="wrap">
+      <div class="faq-grid">
+        <div class="faq-copy reveal">
+          <div class="section-no"><span>05</span><span class="rule"></span><span>QUESTIONS</span></div>
+          <h2>下载之前，<br>你可能想知道。</h2>
+          <p>琉音不是商业音乐服务，也不分发任何版权录音。它是一台播放器，以及一套让音乐回到桌面的方法。</p>
+          <a href="https://github.com/wj5666619/liuli-music" target="_blank" rel="noopener"><span>在 GitHub 查看源码</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="13" height="13" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+        </div>
+        <div class="faq-list reveal delay-1">
+          <details open>
+            <summary><span>琉音免费吗？会收集我的数据吗？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">完全免费，源码以 MIT 协议开放。应用没有账号体系、没有云端同步、没有遥测；曲库、封面、歌词、播放记录和听歌报告都保存在本机。你可以随时导出备份。</div>
+          </details>
+          <details>
+            <summary><span>歌曲从哪里来？会随安装包附带录音吗？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">安装包不包含任何版权录音。首次启动会安装国内平台音源与公开音源插件，播放时由插件解析地址；你也可以导入本地文件，或使用自己维护的插件。请遵守所在地区与平台的使用条款。</div>
+          </details>
+          <details>
+            <summary><span>0.38.8 为什么移除了服务器和 AI？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">0.38.7 起，琉音删除了 Navidrome / Subsonic / Jellyfin / Emby / Plex 接入，以及本地 AI 控制接口与 4789 端口。应用更轻，也不再常驻任何本地 HTTP 服务；服务器上的音乐文件不会受影响。</div>
+          </details>
+          <details>
+            <summary><span>Windows 提示「未知发布者」怎么办？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">若 Windows SmartScreen 给出「未知发布者」提示，先确认文件来自本页或 GitHub Releases 的官方资产，再点击「更多信息 → 仍要运行」。每个版本都在 Release 中提供 SHA256SUMS.txt 供校验。</div>
+          </details>
+          <details>
+            <summary><span>手机能用吗？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">可以。手机浏览器访问在线体验即可添加到主屏幕，曲库与播放页都能用。桌面歌词、全屏悬浮、全局快捷键等能力属于桌面端。</div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <img src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MLhZb0hogoQ6hsx1azcccLQPnid" alt="琉音应用图标">
+        <div class="footer-brand-copy">
+          <strong><span>琉音 · LUCENT</span></strong>
+          <p><span>本地优先的全平台音乐播放器。让封面取色、歌词、曲库与听歌习惯，回到你自己的桌面。</span></p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <div class="footer-col"><span>PRODUCT</span><a href="#features"><span>界面与曲库</span></a><a href="#modes"><span>游戏 / 听歌模式</span></a><a href="#sources"><span>音源与均衡器</span></a><a href="#download"><span>下载安装</span></a></div>
+        <div class="footer-col"><span>PROJECT</span><a href="https://github.com/wj5666619/liuli-music" target="_blank" rel="noopener"><span>GitHub 仓库 ↗</span></a><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>版本发布 ↗</span></a><a href="https://wj5666619.github.io/liuli-music/" target="_blank" rel="noopener"><span>在线体验 ↗</span></a><a href="https://github.com/wj5666619/liuli-music/blob/main/README.md" target="_blank" rel="noopener"><span>使用说明 ↗</span></a></div>
+        <div class="footer-col"><span>LEGAL</span><a href="https://github.com/wj5666619/liuli-music/blob/main/LICENSE" target="_blank" rel="noopener"><span>MIT License ↗</span></a><a href="#faq"><span>常见问题</span></a><a href="https://github.com/wj5666619/liuli-music/issues" target="_blank" rel="noopener"><span>反馈问题 ↗</span></a></div>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 琉音 LUCENT · 不内置、不分发版权音源</span>
+      <span class="made"><i aria-hidden="true"></i><span>MADE FOR THE DESKTOP</span></span>
+    </div>
+  </div>
+</footer>
+
+<script>
+// 年份占位与导航状态
+const nav = document.getElementById('nav');
+const setNav = () => nav.classList.toggle('scrolled', window.scrollY > 12);
+setNav();
+window.addEventListener('scroll', setNav, { passive: true });
+
+// 移动端菜单
+const burger = document.getElementById('burger');
+const mobileMenu = document.getElementById('mobileMenu');
+burger.addEventListener('click', () => {
+  const open = burger.getAttribute('aria-expanded') !== 'true';
+  burger.setAttribute('aria-expanded', String(open));
+  mobileMenu.setAttribute('data-open', String(open));
+  burger.setAttribute('aria-label', open ? '关闭菜单' : '打开菜单');
+});
+mobileMenu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => {
+  burger.setAttribute('aria-expanded', 'false');
+  mobileMenu.setAttribute('data-open', 'false');
+  burger.setAttribute('aria-label', '打开菜单');
+}));
+
+// 滚动 reveal
+const revealEls = [...document.querySelectorAll('.reveal')];
+let revealTick = 0;
+function revealPass() {
+  const bottomLine = window.innerHeight * .94;
+  revealEls.forEach(el => {
+    if (el.classList.contains('in')) return;
+    const rect = el.getBoundingClientRect();
+    // 进入视口，或已经被滚动到视口上方，都直接显示，避免拖动滚动条跳读后留下空白
+    if (rect.top < bottomLine) el.classList.add('in');
+  });
+}
+function queueReveal() {
+  if (revealTick) return;
+  revealTick = requestAnimationFrame(() => {
+    revealPass();
+    revealTick = 0;
+  });
+}
+if ('IntersectionObserver' in window) {
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('in');
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: .12, rootMargin: '0px 0px -8% 0px' });
+  revealEls.forEach(el => io.observe(el));
+}
+revealPass();
+window.addEventListener('scroll', queueReveal, { passive: true });
+window.addEventListener('resize', queueReveal, { passive: true });
+
+// 指针光晕 + 首屏轻微视差
+const glow = document.getElementById('glow');
+const heroBg = document.getElementById('heroBg');
+let raf = 0;
+let targetX = 0;
+let targetY = 0;
+document.addEventListener('pointermove', (e) => {
+  targetX = e.clientX;
+  targetY = e.clientY;
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    document.documentElement.style.setProperty('--mx', targetX + 'px');
+    document.documentElement.style.setProperty('--my', targetY + 'px');
+    raf = 0;
+  });
+});
+if (heroBg) {
+  const onScroll = () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const y = Math.min(window.scrollY, window.innerHeight);
+    heroBg.style.transform = `translate3d(0, ${y * .16}px, 0) scale(1.02)`;
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+}
+
+// 模式切换
+const modeSets = {
+  game: {
+    label: 'GAME MODE',
+    hint: '歌词始终在游戏画面的最上层，不抢焦点，不影响操作。',
+    title: '歌词，<br><em>浮在游戏之上。</em>',
+    copy: '全屏透明覆盖层，始终置顶，却不抢焦点。你照样连招、走位、开黑，歌词就在画面最上层轻轻跟上。托盘和全局快捷键随时进出，不必切回播放器。',
+    items: ['跨应用置顶，鼠标穿透', '双行强描边，任何场景都看得清', '不抢焦点，不影响手柄与键盘']
+  },
+  listen: {
+    label: 'LISTEN MODE',
+    hint: '把整个屏幕交给当前这首歌，封面、歌词与频谱同时在场。',
+    title: '把整间房间，<br><em>变成你的舞台。</em>',
+    copy: '当你在工作、看剧，或者只是想离音乐近一点，听歌模式会把整个屏幕交给当前这首歌：封面、频谱、进度与歌词在同一个场景里，背景跟着封面取色。它不打断手头的事，随时一键退回桌面歌词。',
+    items: ['全屏沉浸，封面与频谱同场', '背景跟随当前封面动态取色', '一键退回桌面歌词或普通播放页']
+  }
+};
+const modeVisual = document.getElementById('modeVisual');
+const modeLabel = document.getElementById('modeLabel');
+const modeHint = document.getElementById('modeHint');
+const modeTitle = document.getElementById('modeTitle');
+const modeCopy = document.getElementById('modeCopy');
+const modeList = document.getElementById('modeList');
+const tabGame = document.getElementById('tabGame');
+const tabListen = document.getElementById('tabListen');
+function setMode(mode) {
+  const data = modeSets[mode];
+  if (!data) return;
+  modeVisual.dataset.mode = mode;
+  modeLabel.textContent = data.label;
+  modeHint.textContent = data.hint;
+  modeTitle.innerHTML = data.title;
+  modeCopy.textContent = data.copy;
+  modeList.innerHTML = data.items.map(item => `<li><i aria-hidden="true"></i><span>${item}</span></li>`).join('');
+  tabGame.setAttribute('aria-selected', String(mode === 'game'));
+  tabListen.setAttribute('aria-selected', String(mode === 'listen'));
+}
+tabGame.addEventListener('click', () => setMode('game'));
+tabListen.addEventListener('click', () => setMode('listen'));
+
+// 下载平台切换 + 自动识别
+const dlTabs = {
+  windows: document.getElementById('dlWin'),
+  mac: document.getElementById('dlMac'),
+  linux: document.getElementById('dlLinux')
+};
+const dlPanels = {
+  windows: document.getElementById('panelWin'),
+  mac: document.getElementById('panelMac'),
+  linux: document.getElementById('panelLinux')
+};
+function setPlatform(platform) {
+  Object.keys(dlTabs).forEach(key => {
+    const active = key === platform;
+    dlTabs[key].setAttribute('aria-selected', String(active));
+    dlPanels[key].hidden = !active;
+  });
+}
+Object.entries(dlTabs).forEach(([key, tab]) => tab.addEventListener('click', () => setPlatform(key)));
+const ua = navigator.userAgent.toLowerCase();
+const isMobile = /iphone|ipad|ipod|android|mobile/.test(ua);
+const platformGuess = isMobile ? 'windows' : (/macintosh|mac os x/.test(ua) ? 'mac' : (/linux|x11/.test(ua) ? 'linux' : 'windows'));
+setPlatform(platformGuess);
+
+// 键盘切换模式标签
+document.querySelectorAll('[role="tab"]').forEach(tab => {
+  tab.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const tabs = [...tab.parentElement.querySelectorAll('[role="tab"]')];
+    const index = tabs.indexOf(tab);
+    const next = tabs[(index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+});
+</script>
+</body>
+</html>
