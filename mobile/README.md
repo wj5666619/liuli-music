@@ -60,8 +60,10 @@ xcodebuild -project ios/App/App.xcodeproj -target App -configuration Release -sd
 - 移动端更新改用系统浏览器（`@capacitor/browser`）承接 APK / IPA 下载，避免 WebView 内点击无声失败
 - 低端机关闭常驻装饰动画、降低大面积模糊；触控热区扩大，底栏与播放器控件按 40–48px 设计
 - iOS 声明 `UIBackgroundModes: audio`，启动时设置 `AVAudioSession.playback`，支持锁屏与蓝牙继续播放
-- Android 注册 `WAKE_LOCK`，WebView 开启硬件加速
-- 图标、启动图从现有琉音 SVG 生成，不另做一套品牌
+- Android 使用 `MediaSession` + `mediaPlayback` 前台服务，通知栏、锁屏与蓝牙耳机可显示歌名、封面并控制播放/暂停/切歌
+- Android 13+ 首次播放时请求通知权限；拒绝后仍可播放，但通知栏媒体卡片可能不显示
+- Android 注册 `WAKE_LOCK`，WebView 开启硬件加速，并提高后台渲染进程优先级
+- 图标、启动图从现有琉音 SVG 生成，不另做一套品牌；未引用的旧启动 PNG 已移除，减小安装包
 - Web 资源随包内置，断网也能打开壳；在线音源与播放仍取决于网络和插件
 
 ## 已知边界

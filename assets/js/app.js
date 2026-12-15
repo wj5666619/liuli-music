@@ -8056,8 +8056,95 @@ function pushTrayState() {
 }
 
 let desktopMediaAt = 0;
+let androidMediaAt = 0;
+let androidMediaArtKey = '';
+let androidMediaArt = '';
+const androidMediaArtCache = new Map();
+
+function androidArtwork(t) {
+  if (!t) return Promise.resolve('');
+  const source = typeof t.cover === 'string' ? t.cover : coverURL(t);
+  if (!source) return Promise.resolve('');
+  if (/^(https?:|data:image)/i.test(source)) return Promise.resolve(source);
+  if (!/^blob:/i.test(source)) return Promise.resolve('');
+  const key = `${t.id}:${t.cover?.size || 0}`;
+  if (androidMediaArtCache.has(key)) return androidMediaArtCache.get(key);
+  const task = new Promise(resolve => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const edge = Math.min(w, h);
+        if (!edge) { resolve(''); return; }
+        const size = Math.min(edge, 320);
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, (w - edge) / 2, (h - edge) / 2, edge, edge, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      } catch (e) {
+        resolve('');
+      }
+    };
+    img.onerror = () => resolve('');
+    img.src = source;
+  });
+  androidMediaArtCache.set(key, task);
+  if (androidMediaArtCache.size > 8) {
+    const oldest = androidMediaArtCache.keys().next().value;
+    if (oldest !== key) androidMediaArtCache.delete(oldest);
+  }
+  return task;
+}
+
+function sendAndroidMedia(t, artwork) {
+  const plugin = capacitorPlugin('MediaSession');
+  if (!plugin?.update) return;
+  const el = player();
+  const d = trackDuration();
+  try {
+    const p = plugin.update({
+      trackId: t.id,
+      title: t.title || '琉音',
+      artist: t.artist || '',
+      album: t.album || '',
+      artwork: artwork || '',
+      playing: !!state.playing && !el.paused,
+      position: Math.round((Number(el.currentTime) || 0) * 1000),
+      duration: Math.round((Number(d) || 0) * 1000)
+    });
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) { /* 原生插件不可用时不影响播放 */ }
+}
+
+function publishAndroidMedia(force = false) {
+  if (mobilePlatform() !== 'android') return;
+  const plugin = capacitorPlugin('MediaSession');
+  if (!plugin?.update) return;
+  const t = currentTrack();
+  if (!t) { try { plugin.stop?.(); } catch (e) {} return; }
+  const now = Date.now();
+  if (!force && now - androidMediaAt < 2500) return;
+  androidMediaAt = now;
+  const key = `${t.id}:${t.cover?.size || (typeof t.cover === 'string' ? t.cover.length : 0)}`;
+  if (key !== androidMediaArtKey) {
+    androidMediaArtKey = key;
+    androidMediaArt = '';
+    sendAndroidMedia(t, '');
+    androidArtwork(t).then(art => {
+      if (key !== androidMediaArtKey || !art) return;
+      androidMediaArt = art;
+      sendAndroidMedia(t, art);
+    }).catch(() => {});
+  } else {
+    sendAndroidMedia(t, androidMediaArt);
+  }
+}
+
 function publishDesktopMedia(force = false) {
-  if (!window.liuliDesktop?.setMediaState) return;
   const now = Date.now();
   if (!force && now - desktopMediaAt < 1000) return;
   desktopMediaAt = now;
@@ -8066,23 +8153,25 @@ function publishDesktopMedia(force = false) {
   const d = trackDuration();
   const pos = Number(el.currentTime) || 0;
   const art = t ? (coverURL(t) || '') : '';
-  try {
-    window.liuliDesktop.setMediaState({
-      trackId: t?.id || '',
-      title: t?.title || '',
-      artist: t?.artist || '',
-      album: t?.album || '',
-      artwork: /^(https?:|file:)/i.test(art) ? art : '',
-      pageUrl: t ? (t.pageUrl || trackPageURL(t) || '') : '',
-      duration: d,
-      position: pos,
-      playing: !!state.playing && !el.paused,
-      volume: state.volume,
-      muted: !!state.muted,
-      rate: Number(state.rate) || 1,
-      mode: state.mode
-    });
-  } catch (e) { /* 桌面桥不可用时静默 */ }
+  if (window.liuliDesktop?.setMediaState) {
+    try {
+      window.liuliDesktop.setMediaState({
+        trackId: t?.id || '',
+        title: t?.title || '',
+        artist: t?.artist || '',
+        album: t?.album || '',
+        artwork: /^(https?:|file:)/i.test(art) ? art : '',
+        pageUrl: t ? (t.pageUrl || trackPageURL(t) || '') : '',
+        duration: d,
+        position: pos,
+        playing: !!state.playing && !el.paused,
+        volume: state.volume,
+        muted: !!state.muted,
+        rate: Number(state.rate) || 1,
+        mode: state.mode
+      });
+    } catch (e) { /* 桌面桥不可用时静默 */ }
+  }
   if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && d > 0) {
     try {
       navigator.mediaSession.setPositionState({
@@ -8092,28 +8181,32 @@ function publishDesktopMedia(force = false) {
       });
     } catch (e) { /* 某些浏览器不支持完整位置状态 */ }
   }
+  publishAndroidMedia(force);
 }
 
 function updateMediaSession(t) {
-  if (!('mediaSession' in navigator) || !t) return;  try {
-    const url = coverURL(t);
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.title,
-      artist: t.artist || '',
-      album: t.album || '',
-      artwork: url ? [{ src: url, sizes: '512x512', type: 'image/png' }] : []
-    });
-  } catch (e) { /* ignore */ }
-  try { navigator.mediaSession.playbackState = state.playing ? 'playing' : 'paused'; } catch (e) { /* ignore */ }
-  try {
-    navigator.mediaSession.setActionHandler('play', () => togglePlay());
-    navigator.mediaSession.setActionHandler('pause', () => togglePlay());
-    navigator.mediaSession.setActionHandler('previoustrack', () => step(-1));
-    navigator.mediaSession.setActionHandler('nexttrack', () => step(1));
-    navigator.mediaSession.setActionHandler('seekto', e => {
-      if (e.seekTime != null) { player().currentTime = e.seekTime; updateProgress(); }
-    });
-  } catch (e) { /* ignore */ }
+  if ('mediaSession' in navigator && t) {
+    try {
+      const url = coverURL(t);
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: t.title,
+        artist: t.artist || '',
+        album: t.album || '',
+        artwork: url ? [{ src: url, sizes: '512x512', type: 'image/png' }] : []
+      });
+    } catch (e) { /* ignore */ }
+    try { navigator.mediaSession.playbackState = state.playing ? 'playing' : 'paused'; } catch (e) { /* ignore */ }
+    try {
+      navigator.mediaSession.setActionHandler('play', () => togglePlay());
+      navigator.mediaSession.setActionHandler('pause', () => togglePlay());
+      navigator.mediaSession.setActionHandler('previoustrack', () => step(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => step(1));
+      navigator.mediaSession.setActionHandler('seekto', e => {
+        if (e.seekTime != null) { player().currentTime = e.seekTime; updateProgress(); }
+      });
+    } catch (e) { /* ignore */ }
+  }
+  publishAndroidMedia(true);
 }
 
 /* ---------------- 频谱 ---------------- */
@@ -12451,6 +12544,11 @@ function handleDesktopMediaCommand(cmd) {
   }
   if (action === 'open-uri' && p.uri) openLinkModal(String(p.uri));
 }
+
+/* Android 通知栏 / 锁屏 / 蓝牙按键回到这里的同一套播放命令。 */
+window.__liuliMediaAction = (action, position) => {
+  handleDesktopMediaCommand({ action, position });
+};
 
 function bindSeek(bar) {
   if (!bar) return;

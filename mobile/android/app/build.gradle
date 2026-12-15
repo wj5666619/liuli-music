@@ -7,7 +7,7 @@ android {
         applicationId "com.wj5666619.liuli"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3808
+        versionCode 3809
         versionName "0.38.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
