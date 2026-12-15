@@ -257,6 +257,7 @@ public class PlaybackService extends Service {
             mainHandler.post(() -> {
                 if (!source.equals(artworkSource)) return;
                 artwork = bitmap;
+                updateSession();
                 startForegroundCompat(buildNotification());
             });
         });
@@ -271,11 +272,14 @@ public class PlaybackService extends Service {
                 byte[] raw = Base64.decode(source.substring(comma + 1), Base64.DEFAULT);
                 bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.length);
             } else if (source.startsWith("http://") || source.startsWith("https://")) {
-                HttpURLConnection connection = (HttpURLConnection) new URL(source).openConnection();
+                URL url = new URL(source);
+                HttpURLConnection connection = (HttpURLConnection) url.openConnection();
                 connection.setConnectTimeout(6000);
                 connection.setReadTimeout(6000);
                 connection.setUseCaches(false);
-                connection.setRequestProperty("User-Agent", "LiuliMusic-Android");
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
+                connection.setRequestProperty("Referer", url.getProtocol() + "://" + url.getHost() + "/");
+                connection.setRequestProperty("Accept", "image/avif,image/webp,image/*,*/*;q=0.8");
                 try (InputStream stream = connection.getInputStream()) {
                     bitmap = BitmapFactory.decodeStream(stream);
                 } finally {
@@ -300,11 +304,11 @@ public class PlaybackService extends Service {
         int left = (width - edge) / 2;
         int top = (height - edge) / 2;
         Bitmap square = Bitmap.createBitmap(bitmap, left, top, edge, edge);
-        if (edge != target) {
-            square = Bitmap.createScaledBitmap(square, target, target, true);
-        }
-        if (square != bitmap) bitmap.recycle();
-        return square;
+        Bitmap result = square;
+        if (edge != target) result = Bitmap.createScaledBitmap(square, target, target, true);
+        if (result != square) square.recycle();
+        if (bitmap != square && bitmap != result) bitmap.recycle();
+        return result;
     }
 
     private void updateSession() {
