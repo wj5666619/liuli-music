@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { minify } from 'terser';
 
 const root = new URL('../', import.meta.url);
+const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
 const jobs = [
   ['assets/js/app.js', 'assets/js/app.min.js', { rewrite: true }],
   ['assets/js/core.js', 'assets/js/core.min.js', { rewrite: true }],
@@ -19,6 +20,12 @@ const opts = {
 };
 for (const [srcPath, outPath, cfg] of jobs) {
   const code = await readFile(new URL(srcPath, root), 'utf8');
+  if (srcPath === 'assets/js/app.js') {
+    const appVersion = code.match(/const APP_VERSION = '([^']+)'/)?.[1];
+    if (appVersion !== pkg.version) {
+      throw new Error(`APP_VERSION ${appVersion || '(缺失)'} 与 package.json ${pkg.version} 不一致，请先同步版本号`);
+    }
+  }
   const result = await minify(code, opts);
   if (!result.code) throw new Error(`terser 没有产出 ${outPath}`);
   let out = result.code;

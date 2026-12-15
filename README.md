@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.38.7](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.7)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.7](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.7)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.38.8](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.8)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.8](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.8)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -90,6 +90,13 @@
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
 | 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面只在视口附近懒加载，48 张上限按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
 | 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
+
+## 0.38.8 版本显示与残留清理
+
+- **版本显示**：修正网页 / PWA 的当前版本仍显示 0.38.6 的问题；桌面端继续读取安装包版本，升级检查不会再把自己误判成旧版。
+- **残留清理**：启动时删除旧 Plex 授权留下的客户端 ID，网页本地存储不再保留已移除服务器的痕迹。
+- **构建保护**：打包前校验应用内版本号与 `package.json`，避免以后版本号再次脱节。
+- **缓存**：PWA 缓存更新为 `liuli-shell-v76`。
 
 ## 0.38.7 移除自建音乐服务器与 AI 控制接口
 

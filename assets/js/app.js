@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.38.6';
+const APP_VERSION = '0.38.8';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -13966,6 +13966,7 @@ document.addEventListener('visibilitychange', () => {
 async function boot() {
   applyTheme();
   loadPluginHealth();
+  try { localStorage.removeItem('liuli-plex-client-id'); } catch (e) { /* 已移除的 Plex 授权残留 */ }
   let savedSettings = {};
   try {
     await openDB();
