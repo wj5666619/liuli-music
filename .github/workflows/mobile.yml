@@ -1,0 +1,129 @@
+name: Mobile packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Copy web assets
+        working-directory: mobile
+        run: npm run sync:web
+
+      - name: Capacitor sync Android
+        working-directory: mobile
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Name APK
+        run: |
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./mobile/package.json','utf8')).version")
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk "liuli-music-${VERSION}-android-debug.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liuli-music-android-debug
+          path: liuli-music-*-android-debug.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci
+
+      - name: Copy web assets
+        working-directory: mobile
+        run: npm run sync:web
+
+      - name: Capacitor sync iOS
+        working-directory: mobile
+        run: npx cap sync ios
+
+      - name: Build unsigned iPhone app
+        working-directory: mobile
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -target App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package unsigned IPA
+        working-directory: mobile
+        run: |
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")
+          mkdir -p ios/package/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/App.app ios/package/Payload/App.app
+          cd ios/package
+          zip -qry "../../liuli-music-${VERSION}-ios-unsigned.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liuli-music-ios-unsigned
+          path: mobile/liuli-music-*-ios-unsigned.ipa
+          if-no-files-found: error
+
+  release-note:
+    name: Build summary
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "### 移动端构建完成" >> $GITHUB_STEP_SUMMARY
+          echo "- Android: 可安装 debug APK" >> $GITHUB_STEP_SUMMARY
+          echo "- iOS: 无签名 IPA，需用 Sideloadly / AltStore 签名安装" >> $GITHUB_STEP_SUMMARY

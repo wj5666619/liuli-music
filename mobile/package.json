@@ -1,0 +1,24 @@
+{
+  "name": "liuli-music-mobile",
+  "version": "0.38.8",
+  "private": true,
+  "type": "module",
+  "description": "琉音 Android / iOS 原生外壳",
+  "scripts": {
+    "sync:web": "node scripts/sync-web.mjs",
+    "assets": "node scripts/make-assets.mjs && capacitor-assets generate --android --ios",
+    "sync": "npm run sync:web && cap sync",
+    "build:android": "npm run sync:web && cap sync android && cd android && gradlew.bat assembleDebug",
+    "build:ios": "npm run sync:web && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.1",
+    "@capacitor/core": "8.7.1",
+    "@capacitor/ios": "8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "8.7.1",
+    "sharp": "0.34.5"
+  }
+}
