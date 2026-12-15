@@ -1667,10 +1667,6 @@ const UPDATE_HINT_SOURCES = [
   'https://cdn.jsdelivr.net/gh/wj5666619/liuli-music@main/update-routes.json',
   'https://raw.githubusercontent.com/wj5666619/liuli-music/main/update-routes.json'
 ];
-function updateHintSources() {
-  const bucket = Math.floor(Date.now() / 3600000);
-  return UPDATE_HINT_SOURCES.map(source => `${source}?v=${bucket}`);
-}
 let updateHintCache = { at: 0, assets: {} };
 
 function updateHintFile() {
@@ -1700,7 +1696,7 @@ async function fetchUpdateHints() {
   } catch (e) {}
   let data = null;
   try {
-    data = await Promise.any(updateHintSources().map(source => fetch(source, {
+    data = await Promise.any(UPDATE_HINT_SOURCES.map(source => fetch(source, {
       headers: { 'User-Agent': `LiuliMusic/${app.getVersion()}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(5000)
     }).then(async res => {
