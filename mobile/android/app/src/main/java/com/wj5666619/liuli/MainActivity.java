@@ -30,7 +30,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
-        if (isFinishing()) PlaybackService.stop(this);
+        if (!isChangingConfigurations()) PlaybackService.stop(this);
         super.onDestroy();
     }
 }

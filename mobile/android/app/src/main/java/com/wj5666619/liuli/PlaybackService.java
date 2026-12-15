@@ -49,7 +49,8 @@ public class PlaybackService extends Service {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
 
-    private String artworkKey = "";
+    private String artworkTrackId = "";
+    private String artworkSource = "";
     private Bitmap artwork;
     private State state = new State();
     private boolean stopping;
@@ -230,9 +231,13 @@ public class PlaybackService extends Service {
     private void applyState(State next) {
         if (stopping) return;
         state = next;
-        if (!next.trackId.equals(artworkKey)) {
-            artworkKey = next.trackId;
+        if (!next.trackId.equals(artworkTrackId)) {
+            artworkTrackId = next.trackId;
+            artworkSource = "";
             artwork = null;
+        }
+        if (!next.artwork.isEmpty() && !next.artwork.equals(artworkSource)) {
+            artworkSource = next.artwork;
             loadArtwork(next);
         }
         updateSession();
@@ -241,12 +246,11 @@ public class PlaybackService extends Service {
 
     private void loadArtwork(State next) {
         if (next.artwork.isEmpty()) return;
-        final String key = next.trackId;
         final String source = next.artwork;
         io.execute(() -> {
             Bitmap bitmap = decodeArtwork(source);
             mainHandler.post(() -> {
-                if (!key.equals(artworkKey)) return;
+                if (!source.equals(artworkSource)) return;
                 artwork = bitmap;
                 startForegroundCompat(buildNotification());
             });
