@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-15T08:48:48Z",
+  "updatedAt": "2026-12-15T09:09:57Z",
   "assets": {
     "LiuliMusic-0.38.6-win-x64-setup.exe": [
       {
@@ -29,6 +29,18 @@
       {
         "label": "豆包 CDN",
         "url": "https://aka.doubaocdn.com/s/LUIq2P2LGm"
+      }
+    ],
+    "LiuliMusic-0.38.8-win-x64-setup.exe": [
+      {
+        "label": "豆包 CDN",
+        "url": "https://aka.doubaocdn.com/s/TYO9Rv4v87"
+      }
+    ],
+    "LiuliMusic-0.38.8-win-x64-portable.exe": [
+      {
+        "label": "豆包 CDN",
+        "url": "https://aka.doubaocdn.com/s/gURLVs9oUK"
       }
     ]
   }
