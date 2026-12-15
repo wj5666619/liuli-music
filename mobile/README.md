@@ -2,6 +2,12 @@
 
 同一套 Web 界面通过 Capacitor 8 装进 Android 与 iOS 原生外壳，不复制业务代码。`sync-web` 只把运行所需的前端文件拷到 `www/`，原生工程在 `android/` 与 `ios/`。
 
+现成安装包随 [v0.38.8 Release](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.8) 提供：
+
+- Android：`liuli-music-0.38.8-android-debug.apk`，调试签名，可直接安装
+- iOS：`liuli-music-0.38.8-ios-unsigned.ipa`，需用 AltStore / Sideloadly / Xcode 自签
+- 校验：`SHA256SUMS-mobile.txt`
+
 ## 目录
 
 - `scripts/sync-web.mjs`：从仓库根目录收集 `index.html`、压缩后的 JS/CSS、图标、背景、内置插件，输出到 `www/`
@@ -39,7 +45,7 @@ open ios/App/App.xcodeproj
 
 ```bash
 xcodebuild -project ios/App/App.xcodeproj -target App -configuration Release -sdk iphoneos \
-  -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+  SYMROOT="$PWD/ios/build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 ```
 
 无签名 `.app` 需要自行打包成 IPA，并用 Sideloadly / AltStore 等工具重签后才能装到 iPhone；App Store 上架仍需 Apple Developer 账号与证书。
