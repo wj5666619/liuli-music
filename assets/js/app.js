@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.38.5';
+const APP_VERSION = '0.38.6';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -4525,11 +4525,18 @@ async function checkForUpdates(manual = true) {
     setProgress(0, `正在测速并选择最快线路…`);
     window.liuliDesktop.onUpdateProgress(p => {
       if (!p || userCancelled) return;
+      if (p.phase === 'probe') {
+        if (p.route) setProgress(0, `已选线路 ${p.route} · ${fmtUpdateSize(p.speed)}/s，开始分片下载…`);
+        else setProgress(0, `正在测试 ${p.routes || 1} 条线路${p.proxy ? '（走系统代理）' : ''}…`);
+        return;
+      }
       if (p.phase === 'verify') { setProgress(100, '下载完成，正在校验 SHA256…'); return; }
       if (p.phase !== 'download') return;
       const pct = p.total ? Math.round((p.received / p.total) * 100) : 0;
       const rate = p.speed > 0 ? ` · ${fmtUpdateSize(p.speed)}/s` : '';
-      setProgress(pct, `正在下载 ${pct}% · ${fmtUpdateSize(p.received)}${p.total ? ` / ${fmtUpdateSize(p.total)}` : ''}${rate}`);
+      const route = p.route ? ` · ${p.route}` : '';
+      const workers = p.workers ? ` · ${p.workers} 线程` : '';
+      setProgress(pct, `正在下载 ${pct}% · ${fmtUpdateSize(p.received)}${p.total ? ` / ${fmtUpdateSize(p.total)}` : ''}${rate}${route}${workers}`);
     });
     try {
       const dl = await window.liuliDesktop.downloadUpdate({ url: asset.url, name: asset.name, size: asset.size });

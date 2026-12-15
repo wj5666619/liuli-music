@@ -98,11 +98,12 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: 琉音 ${{ github.ref_name }}
-          body_path: docs/release-0.38.5.md
+          body_path: docs/release-0.38.6.md
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage
             artifacts/**/*.deb
             artifacts/**/*.dmg
             artifacts/**/*.zip
+            update-routes.json
             SHA256SUMS.txt

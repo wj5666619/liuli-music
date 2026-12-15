@@ -1660,27 +1660,114 @@ function rememberUpdateRoute(prefix, speed) {
   } catch (e) { /* 只是加速提示，写入失败不影响下载 */ }
 }
 
-function updateCandidates(raw) {
+/* 豆包 CDN 等直链由 update-routes.json 下发；仓库和 jsDelivr 同时试，任意一个通即可。
+   只接受 https，且最终安装包仍会与 GitHub Release 的 SHA256 对比。 */
+const UPDATE_HINT_TTL = 6 * 60 * 60 * 1000;
+const UPDATE_HINT_SOURCES = [
+  'https://cdn.jsdelivr.net/gh/wj5666619/liuli-music@main/update-routes.json',
+  'https://raw.githubusercontent.com/wj5666619/liuli-music/main/update-routes.json'
+];
+function updateHintSources() {
+  const bucket = Math.floor(Date.now() / 3600000);
+  return UPDATE_HINT_SOURCES.map(source => `${source}?v=${bucket}`);
+}
+let updateHintCache = { at: 0, assets: {} };
+
+function updateHintFile() {
+  return path.join(app.getPath('userData'), 'update-routes-cache.json');
+}
+
+function normalizeUpdateHint(item) {
+  try {
+    const url = new URL(String(item?.url || ''));
+    if (url.protocol !== 'https:' || !url.pathname) return null;
+    return {
+      url: url.href,
+      label: String(item?.label || url.hostname.replace(/^www\./, '')).slice(0, 28)
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+async function fetchUpdateHints() {
+  try {
+    const cached = JSON.parse(fs.readFileSync(updateHintFile(), 'utf8'));
+    if (Number(cached?.at) >= Date.now() - UPDATE_HINT_TTL && cached?.assets) {
+      updateHintCache = cached;
+      return cached.assets;
+    }
+  } catch (e) {}
+  let data = null;
+  try {
+    data = await Promise.any(updateHintSources().map(source => fetch(source, {
+      headers: { 'User-Agent': `LiuliMusic/${app.getVersion()}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000)
+    }).then(async res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (!json?.assets) throw new Error('线路文件格式错误');
+      return json;
+    })));
+  } catch (e) {}
+  if (!data) return updateHintCache.assets || {};
+  const assets = {};
+  for (const [name, list] of Object.entries(data.assets)) {
+    if (!Array.isArray(list)) continue;
+    const valid = list.map(normalizeUpdateHint).filter(Boolean).slice(0, 4);
+    if (valid.length) assets[String(name)] = valid;
+  }
+  updateHintCache = { at: Date.now(), assets };
+  try { fs.writeFileSync(updateHintFile(), JSON.stringify(updateHintCache)); } catch (e) {}
+  return assets;
+}
+
+async function updateHintsForAsset(name) {
+  const assets = await fetchUpdateHints();
+  return Array.isArray(assets[String(name)]) ? assets[String(name)] : [];
+}
+
+async function resolveUpdateProxy() {
+  try {
+    const rules = await session.defaultSession.resolveProxy('https://github.com/');
+    for (const rule of String(rules || '').split(';')) {
+      const m = rule.trim().match(/^(PROXY|HTTPS|SOCKS5?|SOCKS4)\s+([^:\s]+):(\d+)/i);
+      if (!m) continue;
+      return /SOCKS/i.test(m[1]) ? `socks5h://${m[2]}:${m[3]}` : `http://${m[2]}:${m[3]}`;
+    }
+  } catch (e) {}
+  const envProxy = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || process.env.all_proxy;
+  return envProxy && /^https?:\/\//i.test(envProxy) ? envProxy.replace(/\/$/, '') : '';
+}
+
+function updateCandidates(raw, hints = []) {
   const url = String(raw || '');
   const remembered = readUpdateRoute();
-  const all = [
-    { prefix: '', label: 'GitHub 直连' },
+  const direct = { prefix: '', label: 'GitHub 直连' };
+  const mirrors = [
     { prefix: 'https://ghfast.top/', label: 'ghfast' },
     { prefix: 'https://gh-proxy.com/', label: 'gh-proxy' },
-    { prefix: 'https://gh-proxy.org/', label: 'gh-proxy.org' },
-    { prefix: 'https://gh.llkk.cc/', label: 'llkk' },
-    { prefix: 'https://github.moeyy.xyz/', label: 'moeyy' }
+    { prefix: 'https://gh-proxy.org/', label: 'gh-proxy.org' }
   ];
-  const ordered = remembered && all.some(x => x.prefix === remembered.prefix)
-    ? [all.find(x => x.prefix === remembered.prefix), ...all.filter(x => x.prefix !== remembered.prefix)]
-    : all;
-  return ordered.map((x, i) => ({
-    url: x.prefix ? x.prefix + url : url,
-    prefix: x.prefix,
-    label: x.label,
-    timeout: 1800,
-    direct: i === 0
-  }));
+  const all = [
+    ...(Array.isArray(hints) ? hints.map(normalizeUpdateHint).filter(Boolean) : []),
+    direct,
+    ...mirrors
+  ].map(x => x.url
+    ? { url: x.url, prefix: x.url, label: x.label, hint: true }
+    : { url: x.prefix ? x.prefix + url : url, prefix: x.prefix, label: x.label, hint: false });
+  const dedup = [];
+  for (const c of all) {
+    if (dedup.some(x => x.url === c.url)) continue;
+    dedup.push(c);
+  }
+  const byRemembered = remembered
+    ? dedup.find(x => x.prefix === remembered.prefix)
+    : null;
+  const ordered = byRemembered && byRemembered !== dedup[0]
+    ? [dedup[0], byRemembered, ...dedup.filter(x => x !== dedup[0] && x !== byRemembered)]
+    : dedup;
+  return ordered.map((x, i) => ({ ...x, timeout: 900, direct: !x.hint && !x.prefix && i === 0 }));
 }
 
 function registerChild(token, child) {
@@ -1696,13 +1783,13 @@ function unregisterChild(token, child) {
   try { token.children?.delete(child); } catch (e) {}
 }
 
-function downloadWithCurl(url, target, timeoutSec, token, range) {
+function downloadWithCurl(url, target, timeoutSec, token, range, proxy = '') {
   return new Promise(resolve => {
     const args = [
       '-L', '--fail', '--silent', '--show-error',
       '--connect-timeout', '8', '--max-time', String(timeoutSec),
-      '--retry', '2', '--retry-delay', '1',
-      '--speed-limit', '1024', '--speed-time', '20',
+      '--retry', '1', '--retry-delay', '1',
+      '--speed-limit', '49152', '--speed-time', '15',
       '-A', `LiuliMusic/${app.getVersion()}`,
       '-o', target
     ];
@@ -1710,6 +1797,8 @@ function downloadWithCurl(url, target, timeoutSec, token, range) {
       args.push('-r', `${range.start}-${range.end}`);
       args.push('--max-filesize', String(range.end - range.start + 2048));
     }
+    if (proxy) args.push('--proxy', proxy);
+    else args.push('--noproxy', '*');
     if (process.platform === 'win32') args.push('--ssl-no-revoke');
     args.push(url);
     const child = spawn(process.platform === 'win32' ? 'curl.exe' : 'curl', args, { windowsHide: true });
@@ -1724,21 +1813,23 @@ function downloadWithCurl(url, target, timeoutSec, token, range) {
   });
 }
 
-/* 每个线路并发下载 1MB，按实测速度排序；失败或太慢的线路直接淘汰。 */
-function probeUpdateCandidate(candidate, token, slot, maxTime = 3) {
+/* 每条线路并发拉 1MB 测真实速度；不再因为直连“勉强够快”就跳过测速。 */
+function probeUpdateCandidate(candidate, token, slot, proxy = '', maxTime = 4) {
   return new Promise(resolve => {
     const probeFile = path.join(updateDownloadDir(), `probe-${process.pid}-${slot}.bin`);
     const args = [
       '-L', '--fail', '--silent', '--show-error',
-      '--connect-timeout', String(Math.min(3, maxTime)), '--max-time', String(maxTime),
+      '--connect-timeout', '3', '--max-time', String(maxTime),
       '--max-filesize', '2097152',
       '-r', '0-1048575',
       '-o', probeFile,
       '-w', '%{http_code} %{size_download} %{time_total}',
-      '-A', `LiuliMusic/${app.getVersion()}`,
-      candidate.url
+      '-A', `LiuliMusic/${app.getVersion()}`
     ];
+    if (proxy) args.push('--proxy', proxy);
+    else args.push('--noproxy', '*');
     if (process.platform === 'win32') args.push('--ssl-no-revoke');
+    args.push(candidate.url);
     const child = spawn(process.platform === 'win32' ? 'curl.exe' : 'curl', args, { windowsHide: true });
     registerChild(token, child);
     let out = '';
@@ -1759,19 +1850,13 @@ function probeUpdateCandidate(candidate, token, slot, maxTime = 3) {
   });
 }
 
-async function probeUpdateCandidates(candidates, token) {
+async function probeUpdateCandidates(candidates, token, proxy = '') {
   fs.mkdirSync(updateDownloadDir(), { recursive: true });
-  // 上次最快的线路排在最前；它仍然够快就只测一条，省下每次更新的等待。
-  const first = await probeUpdateCandidate(candidates[0], token, 0, 3);
+  const probed = await Promise.all(candidates.map((c, i) => probeUpdateCandidate(c, token, i, proxy, 4)));
   if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
-  let rest = [];
-  if (!(first.ok && first.speed >= 512 * 1024)) {
-    rest = await Promise.all(candidates.slice(1).map((c, i) => probeUpdateCandidate(c, token, i + 1, 3)));
-    if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
-  }
-  const sorted = [first, ...rest].sort((a, b) => b.speed - a.speed);
+  const sorted = probed.sort((a, b) => b.speed - a.speed);
   const best = sorted[0];
-  if (best?.ok && best.speed > 0) rememberUpdateRoute(best.prefix, best.speed);
+  if (best?.ok && best.speed >= 256 * 1024) rememberUpdateRoute(best.prefix, best.speed);
   return sorted;
 }
 
@@ -1780,10 +1865,11 @@ function removeDirSafe(dir) {
 }
 
 /* 多连接分片下载：每条线路各自持有一个 Range 连接，最后按顺序拼接。 */
-async function downloadUpdateParallel(candidates, partial, total, token, sendProgress) {
+async function downloadUpdateParallel(candidates, partial, total, token, sendProgress, proxy = '') {
   const fastest = candidates[0]?.speed || 0;
+  const bestLabel = candidates[0]?.label || '';
   let usable = candidates
-    .filter(c => c.ok && c.speed >= Math.max(32 * 1024, fastest * 0.25))
+    .filter(c => c.ok && c.speed >= Math.max(48 * 1024, fastest * 0.2))
     .slice(0, 3);
   if (!usable.length && candidates[0]?.ok) usable = [candidates[0]];
   if (!usable.length) return false;
@@ -1807,7 +1893,14 @@ async function downloadUpdateParallel(candidates, partial, total, token, sendPro
     const now = Date.now();
     const bytes = receivedBytes();
     const secs = Math.max(0.2, (now - startedAt) / 1000);
-    sendProgress({ phase: 'download', received: bytes, total, speed: bytes >= total ? 0 : Math.round(bytes / secs) });
+    sendProgress({
+      phase: 'download',
+      received: bytes,
+      total,
+      speed: bytes >= total ? 0 : Math.round(bytes / secs),
+      route: bestLabel,
+      workers: jobs.length
+    });
   }, 250);
   try {
     const runJob = async job => {
@@ -1816,7 +1909,7 @@ async function downloadUpdateParallel(candidates, partial, total, token, sendPro
         if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
         const cand = usable[(job.i + attempt) % usable.length];
         try { fs.unlinkSync(job.file); } catch (e) {}
-        const r = await downloadWithCurl(cand.url, job.file, 1200, token, { start: job.start, end: job.end });
+        const r = await downloadWithCurl(cand.url, job.file, 900, token, { start: job.start, end: job.end }, proxy);
         if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
         let size = 0;
         try { size = fs.statSync(job.file).size; } catch (e) {}
@@ -1828,7 +1921,7 @@ async function downloadUpdateParallel(candidates, partial, total, token, sendPro
     await Promise.all(jobs.map(runJob));
     clearInterval(timer);
     const finalBytes = receivedBytes();
-    sendProgress({ phase: 'download', received: finalBytes, total, speed: 0 });
+    sendProgress({ phase: 'download', received: finalBytes, total, speed: 0, route: bestLabel, workers: jobs.length });
     await new Promise((resolve, reject) => {
       const out = fs.createWriteStream(partial);
       let index = 0;
@@ -1938,6 +2031,7 @@ ipcMain.handle('app:download-update', async (event, payload = {}) => {
     fs.mkdirSync(dir, { recursive: true });
     const target = path.join(dir, rawName);
     const partial = target + '.part';
+    try { fs.unlinkSync(partial); } catch (e) {}
     const total = Number(payload.size) || 0;
     if (total > 500 * 1024 * 1024) throw new Error('更新包超过 500MB，已拒绝');
     const sendProgress = data => { try { if (!event.sender.isDestroyed()) event.sender.send('app:update-progress', data); } catch (e) {} };
@@ -1967,13 +2061,18 @@ ipcMain.handle('app:download-update', async (event, payload = {}) => {
     const timer = setInterval(tick, 300);
     let lastError = null;
     let ok = false;
-    let parallelActive = false;
+    let parallelActive = total >= 4 * 1024 * 1024;
     let parallelDone = false;
     try {
-      let candidates = updateCandidates(url);
+      const proxy = await resolveUpdateProxy();
+      const hints = total >= 4 * 1024 * 1024 ? await updateHintsForAsset(rawName) : [];
+      let candidates = updateCandidates(url, hints);
       if (total >= 4 * 1024 * 1024) {
+        sendProgress({ phase: 'probe', received: 0, total, speed: 0, routes: candidates.length, proxy: !!proxy });
         try {
-          candidates = (await probeUpdateCandidates(candidates, token)).sort((a, b) => b.speed - a.speed);
+          candidates = (await probeUpdateCandidates(candidates, token, proxy)).sort((a, b) => b.speed - a.speed);
+          const best = candidates[0];
+          if (best?.ok) sendProgress({ phase: 'probe', received: 0, total, speed: Math.round(best.speed), route: best.label, routes: candidates.length, proxy: !!proxy });
         } catch (e) {
           if (e.cancelled) throw e;
         }
@@ -1981,7 +2080,7 @@ ipcMain.handle('app:download-update', async (event, payload = {}) => {
       if (total >= 4 * 1024 * 1024) {
         parallelActive = true;
         try {
-          ok = await downloadUpdateParallel(candidates, partial, total, token, sendProgress);
+          ok = await downloadUpdateParallel(candidates, partial, total, token, sendProgress, proxy);
         } catch (e) {
           if (e.cancelled) throw e;
           lastError = e.message;
@@ -1994,7 +2093,7 @@ ipcMain.handle('app:download-update', async (event, payload = {}) => {
           if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
           try { fs.unlinkSync(partial); } catch (e) {}
           received = 0; lastSize = 0; lastTime = Date.now();
-          const r = await downloadWithCurl(candidate.url, partial, candidate.timeout, token);
+          const r = await downloadWithCurl(candidate.url, partial, candidate.timeout, token, null, proxy);
           if (token.cancelled) throw Object.assign(new Error('已取消下载'), { cancelled: true });
           if (r.ok) { ok = true; break; }
           lastError = r.error || `curl ${r.code}`;
