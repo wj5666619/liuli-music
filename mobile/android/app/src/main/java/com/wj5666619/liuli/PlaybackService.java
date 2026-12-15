@@ -52,6 +52,7 @@ public class PlaybackService extends Service {
     private String artworkTrackId = "";
     private String artworkSource = "";
     private Bitmap artwork;
+    private String notificationKey = "";
     private State state = new State();
     private boolean stopping;
 
@@ -241,7 +242,11 @@ public class PlaybackService extends Service {
             loadArtwork(next);
         }
         updateSession();
-        startForegroundCompat(buildNotification());
+        String key = next.trackId + "|" + next.title + "|" + next.artist + "|" + next.album + "|" + next.playing + "|" + next.artwork;
+        if (!key.equals(notificationKey)) {
+            notificationKey = key;
+            startForegroundCompat(buildNotification());
+        }
     }
 
     private void loadArtwork(State next) {
