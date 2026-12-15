@@ -2366,6 +2366,7 @@ body:has(.modal:not([hidden])) .main{overflow:hidden}
   }
   .topbar-right{gap:2px}
   #btnCheckUpdate,#btnTheme{display:none}
+  .mobile-hide{display:none!important}
   .search{padding:7px 10px;gap:7px}
   .search input{font-size:16px}
   .search input::placeholder{font-size:12.5px}

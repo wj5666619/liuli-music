@@ -13570,8 +13570,8 @@ function openOptionsModal() {
         <label class="switch-line"><input type="checkbox" id="optCrossfade" ${state.crossfade ? 'checked' : ''}><span>切歌淡入淡出</span><em>换歌时交叉过渡，减少突兀</em></label>
         <label class="switch-line"><input type="checkbox" id="optGapless" ${state.gapless ? 'checked' : ''}><span>本地无缝播放</span><em>提前解码下一首，接缝更小</em></label>
       </div>
-      <div class="options-hint">按 Ctrl+Alt+Q 呼出快速切歌小窗：显示当前歌名与封面，往下滑每次多加载 10 首，点击就直接切歌。</div>
-      <div class="options-actions"><button class="mini-link" data-opt-open="quick">${icon('queue')}快速切歌 · Ctrl+Alt+Q</button><button class="mini-link" data-opt-reset>恢复播放默认</button></div>
+      <div class="options-hint mobile-hide">按 Ctrl+Alt+Q 呼出快速切歌小窗：显示当前歌名与封面，往下滑每次多加载 10 首，点击就直接切歌。</div>
+      <div class="options-actions mobile-hide"><button class="mini-link" data-opt-open="quick">${icon('queue')}快速切歌 · Ctrl+Alt+Q</button><button class="mini-link" data-opt-reset>恢复播放默认</button></div>
     </section>
 
     <section class="options-section">
@@ -13582,7 +13582,7 @@ function openOptionsModal() {
       <div class="options-hint">自动会优先请求高音质；选“无损优先”会增加带宽和缓冲时间。下载音质仍单独使用下面的默认值。</div>
     </section>
 
-    <section class="options-section">
+    <section class="options-section mobile-hide">
       <div class="options-section-head"><strong>歌词</strong><em>${lyricsStyle.mode === 'text' ? '纯文字' : '完整面板'} · ${lyricRomaOn ? '音译已开' : '音译关闭'}</em></div>
       <div class="options-seg" role="group" aria-label="桌面歌词显示方式">
         <button class="${lyricsStyle.mode === 'panel' ? 'active' : ''}" data-opt-lyr="panel">完整面板</button>
