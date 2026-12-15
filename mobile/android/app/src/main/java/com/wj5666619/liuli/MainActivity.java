@@ -29,7 +29,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onDestroy() {
+    public void onDestroy() {
         if (isFinishing()) PlaybackService.stop(this);
         super.onDestroy();
     }

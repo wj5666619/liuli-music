@@ -10,7 +10,7 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioManager;
+import android.media.AudioAttributes;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -187,7 +187,10 @@ public class PlaybackService extends Service {
         session.setFlags(
             MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
         );
-        session.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
+        session.setPlaybackToLocal(new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build());
         session.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
@@ -309,8 +312,8 @@ public class PlaybackService extends Service {
         long actions = PlaybackState.ACTION_PLAY
             | PlaybackState.ACTION_PAUSE
             | PlaybackState.ACTION_PLAY_PAUSE
-            | PlaybackState.ACTION_NEXT
-            | PlaybackState.ACTION_PREVIOUS
+            | PlaybackState.ACTION_SKIP_TO_NEXT
+            | PlaybackState.ACTION_SKIP_TO_PREVIOUS
             | PlaybackState.ACTION_SEEK_TO;
         PlaybackState playback = new PlaybackState.Builder()
             .setActions(actions)
