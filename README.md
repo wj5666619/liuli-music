@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.38.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.38.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.1](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)

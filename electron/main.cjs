@@ -792,6 +792,19 @@ function trayIcon() {
   return img;
 }
 
+function windowIcon() {
+  const file = path.join(ROOT, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon-512.png');
+  return nativeImage.createFromPath(file);
+}
+
+/* Windows 通知气泡会按 DPI 放大图标，32px 图标在 150% 缩放下会糊。
+   固定给壳层一张 128px 的高清图标，由系统按需下采样。 */
+function notificationIcon() {
+  const file = path.join(ROOT, 'assets', 'icon-128.png');
+  const img = nativeImage.createFromPath(file);
+  return img.isEmpty() ? trayIcon() : img;
+}
+
 function aiTokenFile() {
   return path.join(app.getPath('userData'), 'ai-api.json');
 }
@@ -989,6 +1002,7 @@ async function createWindow() {
     show: false,
     autoHideMenuBar: true,
     title: '琉音 · LUCENT',
+    icon: windowIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -1011,7 +1025,14 @@ async function createWindow() {
     win.hide();
     try {
       if (process.platform === 'win32' && tray.displayBalloon) {
-        tray.displayBalloon({ title: '琉音', content: '已最小化到托盘，右键托盘图标可以退出。' });
+        const icon = notificationIcon();
+        tray.displayBalloon({
+          title: '琉音',
+          content: '已最小化到托盘，右键托盘图标可以退出。',
+          iconType: 'custom',
+          icon,
+          largeIcon: true
+        });
       }
     } catch (err) { /* ignore */ }
   });
@@ -1927,6 +1948,9 @@ ipcMain.on('media:state', (e, state) => {
 });
 
 app.whenReady().then(async () => {
+  /* 让 Windows 通知归到同一个 AppUserModelID，与安装包快捷方式一致，
+     这样通知左上角会使用新版多尺寸 ICO，而不是临时生成的模糊小图。 */
+  if (process.platform === 'win32') app.setAppUserModelId('com.wj5666619.liuli-music');
   registerPluginProtocol();
   // Windows / Linux：冷启动时协议链接或 .js 文件在 argv 里。
   queuePluginOpen(pluginArgsPayload(process.argv.slice(1)));
