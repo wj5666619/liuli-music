@@ -30,10 +30,10 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
-        run: sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Install mobile dependencies
         working-directory: mobile
@@ -97,7 +97,7 @@ jobs:
             -target App \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath ios/build \
+            SYMROOT="$PWD/ios/build" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -108,7 +108,7 @@ jobs:
         run: |
           VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")
           mkdir -p ios/package/Payload
-          cp -R ios/build/Build/Products/Release-iphoneos/App.app ios/package/Payload/App.app
+          cp -R ios/build/Release-iphoneos/App.app ios/package/Payload/App.app
           cd ios/package
           zip -qry "../../liuli-music-${VERSION}-ios-unsigned.ipa" Payload
 
