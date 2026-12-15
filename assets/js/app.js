@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.38.2';
+const APP_VERSION = '0.38.3';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -14897,6 +14897,10 @@ async function boot() {
     }
     if (['auto', 'lossless', 'high', 'medium', 'low'].includes(settings.mfQuality)) state.mfQuality = settings.mfQuality;
     if (typeof settings.lowMemory === 'boolean') state.lowMemory = settings.lowMemory;
+    if ([80, 120, 200, 500].includes(Number(settings.cacheLimitMB))) {
+      state.cacheLimitMB = Number(settings.cacheLimitMB);
+      if (window.liuliDesktop?.setCacheLimit) window.liuliDesktop.setCacheLimit(state.cacheLimitMB).catch(() => {});
+    }
     if (typeof settings.aggregateOnline === 'boolean') state.aggregateOnline = settings.aggregateOnline;
     if (typeof settings.watchFolder === 'string') state.watchFolder = settings.watchFolder;
     if (Array.isArray(settings.musicServers)) {

@@ -1824,9 +1824,16 @@ ipcMain.handle('app:check-update', async () => {
     if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
     const data = await res.json();
     const latest = String(data.tag_name || '').replace(/^v/i, '');
-    const assets = (data.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }));
-    let sums = {};
-    try { sums = await fetchReleaseChecksums(assets); } catch (e) { console.warn('UPDATE_CHECKSUM_FETCH_FAIL', e.message); }
+    const assets = (data.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url, digest: a.digest || '' }));
+    // GitHub 直接在 release 资产上给出 sha256 digest，比再下载 SHA256SUMS 更快，也更适合国内网络。
+    const sums = {};
+    for (const a of assets) {
+      const m = String(a.digest || '').match(/^sha256:([a-f0-9]{64})$/i);
+      if (m) sums[a.name] = m[1].toLowerCase();
+    }
+    if (!Object.keys(sums).length) {
+      try { Object.assign(sums, await fetchReleaseChecksums(assets)); } catch (e) { console.warn('UPDATE_CHECKSUM_FETCH_FAIL', e.message); }
+    }
     updateReleaseState = { name: String(data.tag_name || ''), sums, at: Date.now() };
     return {
       ok: true,
