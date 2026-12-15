@@ -198,7 +198,7 @@ html.has-theme-art .bg-noise{opacity:.22}
 .stage{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .topbar{display:flex;align-items:center;gap:12px;padding:18px 26px 10px;flex:none}
 .search{
-  flex:1;max-width:520px;display:flex;align-items:center;gap:9px;
+  flex:1;min-width:0;max-width:520px;display:flex;align-items:center;gap:9px;
   padding:9px 14px;border-radius:14px;color:var(--muted);
   background:var(--glass);border:1px solid var(--stroke);
   backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);
@@ -733,6 +733,9 @@ body.mini-mode .sidebar,body.mini-mode .topbar,body.mini-mode .main,body.mini-mo
   .hero{padding:20px;gap:14px}
   .hero-actions{width:100%;margin-left:0;justify-content:flex-start;gap:8px}
   .pill-btn{padding:8px 12px;font-size:12px}
+  /* 在线音源的 7 个入口在 880 px 下会横穿窗口，换行而不是隐藏。 */
+  .online-head{flex-wrap:wrap;gap:14px}
+  .online-head .hero-actions{width:100%;margin-left:0;justify-content:flex-start;gap:8px;flex-wrap:wrap}
 }
 @media (max-width:820px){
   :root{--row-h:58px}
