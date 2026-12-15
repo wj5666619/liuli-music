@@ -3754,10 +3754,25 @@ function fmtUpdateSize(n) {
   return `${Math.round(v / 1024)} KB`;
 }
 
+function mobilePlatform() {
+  const cap = window.Capacitor;
+  if (cap?.isNativePlatform?.()) {
+    const p = cap.getPlatform?.();
+    if (p === 'android' || p === 'ios') return p;
+  }
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  if (ua.includes('android')) return 'android';
+  if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+  return '';
+}
+
 function chooseUpdateAsset(data) {
   if (data?.asset?.url) return data.asset;
   const list = Array.isArray(data?.assets) ? data.assets : [];
   const find = part => list.find(a => String(a?.name || '').toLowerCase().includes(part));
+  const mobile = mobilePlatform();
+  if (mobile === 'android') return find('.apk') || null;
+  if (mobile === 'ios') return find('.ipa') || null;
   const ua = String(navigator.userAgent || '').toLowerCase();
   if (ua.includes('windows')) return find('win-x64-setup.exe') || find('win-x64-portable.exe') || null;
   if (ua.includes('mac os') || ua.includes('macintosh')) {
@@ -3809,6 +3824,16 @@ async function checkForUpdates(manual = true) {
   }
   const has = data.hasUpdate;
   const asset = has ? chooseUpdateAsset(data) : null;
+  const mobile = mobilePlatform();
+  const assetLabel = !asset ? '当前平台暂无安装包'
+    : mobile === 'android' ? '下载新版 APK'
+    : mobile === 'ios' ? '下载新版 IPA'
+    : '下载并安装';
+  const installHint = mobile === 'ios'
+    ? '下载后用 AltStore / Sideloadly 自签安装'
+    : mobile === 'android'
+      ? '下载后允许安装未知应用即可更新'
+      : '下载后请运行安装包';
   const card = $('modalCard');
   $('modal').hidden = false;
   card.innerHTML = `
@@ -3821,7 +3846,7 @@ async function checkForUpdates(manual = true) {
     </div>` : ''}
     <div class="modal-actions">
       <button class="btn" data-cancel>关闭</button>
-      ${has ? `<button class="btn primary" data-update-install${asset ? '' : ' disabled'}>${asset ? '下载并安装' : '当前平台暂无安装包'}</button>` : ''}
+      ${has ? `<button class="btn primary" data-update-install${asset ? '' : ' disabled'}>${assetLabel}</button>` : ''}
     </div>`;
   const notes = card.querySelector('.update-notes');
   if (notes) notes.scrollTop = 0;
@@ -3857,8 +3882,8 @@ async function checkForUpdates(manual = true) {
       a.click();
       a.remove();
       install.disabled = true;
-      install.textContent = '已开始下载安装包';
-      setProgress(0, `浏览器正在下载 ${asset.name}${asset.size ? ` · ${fmtUpdateSize(asset.size)}` : ''}，下载后请运行安装包`);
+      install.textContent = mobile ? '已开始下载新版安装包' : '已开始下载安装包';
+      setProgress(0, `浏览器正在下载 ${asset.name}${asset.size ? ` · ${fmtUpdateSize(asset.size)}` : ''}，${installHint}`);
       return;
     }
     install.disabled = true;
@@ -3895,7 +3920,7 @@ async function checkForUpdates(manual = true) {
       downloading = false;
       install.disabled = false;
       if (!userCancelled) cancel.disabled = false;
-      install.textContent = '重新下载并安装';
+      install.textContent = mobile ? '重新下载新版安装包' : '重新下载并安装';
       if (userCancelled || e.message === '已取消下载') {
         setProgress(0, '已取消下载');
         return;

@@ -6,6 +6,10 @@ on:
     branches: [main]
     paths:
       - 'mobile/**'
+      - 'assets/**'
+      - 'index.html'
+      - 'manifest.webmanifest'
+      - 'sw.js'
       - '.github/workflows/mobile.yml'
 
 permissions:
