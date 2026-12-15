@@ -213,7 +213,7 @@
 - **全球电台**：基于 Radio Browser 公开 API，按点击量拉取热门电台；搜索时先按台名查，没有再按风格 / 国家查。每条结果显示国家与 tags，标注「公开电台」许可，可直接播放或离线缓存。无需 API Key，CORS 开放。
 - **内容指纹去重**：「批量与清理」新增「计算指纹」。对本地音频取首尾各 64KB，加上文件大小与时长做 SHA-256，得到一个与标签无关的指纹；同一份音频即使改了标题、歌手或专辑也会落进同一组。扫描完成后可按内容清理副本，保留时长最长的一首，并同步修正歌单、队列和洗牌池。指纹会写回曲库，下次扫描直接复用。
 - **手机 / 局域网入口**：侧边栏新增「手机 / 局域网」，列出本机所有非回环 IPv4 地址（如 `http://192.168.x.x:5180/`），一键复制。手机与电脑连同一 Wi-Fi，用手机浏览器打开即可使用同一套界面；桌面端内置只读 HTTP 服务已支持 Range 拖动。注意：曲库按浏览器 origin 分开保存，手机端需要自己导入音频或安装音源插件，不会自动同步电脑的 IndexedDB。
-- **仍未做**：Capacitor 打包 Android / iOS 需要 Android SDK 与 Xcode 构建环境，本仓库只提供 PWA 安装方式；跨设备同步曲库（而不只是打开界面）需要额外的账号 / 同步服务，当前只提供 WebDAV 索引备份作为折中。
+- **原生移动端**：`mobile/` 使用 Capacitor 8.7.1 把同一套 Web 播放器装进 Android 与 iOS 原生壳，产物随 Release 提供 APK 与无签名 IPA；桌面端脚本不再兼职打包手机。跨设备同步曲库（而不只是打开界面）仍需额外的账号 / 同步服务，当前只提供 WebDAV 索引备份作为折中。
 
 ![插件市场](docs/preview-market.png)
 
@@ -851,7 +851,7 @@ Last.fm 和 Discord 都需要用户自己的应用凭据（Last.fm API account�
 | Windows / macOS / Linux | Electron 桌面版 | `npm run desktop`，或安装打包产物 |
 | macOS | 双击 `启动.command`；或 `打包-macOS.command` 生成 `.app` | 也可用 CI 产出的 `.dmg` |
 | Linux | `sh 启动.sh`；`bash install-linux.sh` 写入应用菜单 | 也可用 CI 产出的 `.AppImage` / `.deb` |
-| 手机 / 平板 | 浏览器访问后"添加到主屏幕" | PWA；用 GitHub Pages 的 HTTPS 地址才能真正离线安装 |
+| 手机 / 平板 | Android 安装 APK；iPhone 用自签工具安装 IPA；也可浏览器"添加到主屏幕" | Capacitor 原生壳；PWA 用 GitHub Pages 的 HTTPS 地址才能真正离线安装 |
 
 **Windows · 轻量启动器（已验证）**：双击 `琉璃音乐.exe`。它把静态服务、托盘图标和「打开琉璃音乐」按钮打包在一起，**不依赖 Node 也不依赖 Python**；关窗口只是收进托盘继续播放，点「退出」才停服务。
 
@@ -881,6 +881,17 @@ npm run pack:linux     # Linux：AppImage + deb
 macOS 的 dmg 必须在 macOS 上打；Linux 包同理。仓库带了 `.github/workflows/build.yml`，推一个 `v*` tag（或在 Actions 里手动运行 `build-desktop`），会分别在三台 GitHub 托管的机器上构建，产物在 workflow 的 Artifacts 里下载。国内网络如果卡在 Electron 下载，先设 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 再执行。当前构建未做代码签名：Windows SmartScreen、macOS Gatekeeper 会提示，需要自行右键打开或配置证书。
 
 手机端的 HTTPS 版本用 `.github/workflows/pages.yml`（`deploy-web`）发布到 GitHub Pages；在仓库 Settings → Pages 把 Source 选为 GitHub Actions 即可。
+
+**Android / iOS 原生壳**：
+
+```bash
+cd mobile
+npm install
+npm run sync:web       # 把根目录运行所需前端拷到 mobile/www
+npx cap sync android   # 或 npx cap sync ios
+```
+
+Android 用 `mobile/android` 的 Gradle 工程构建 debug APK；iOS 用 `mobile/ios/App/App.xcodeproj`，最低 iOS 15。两端共用 `mobile/scripts/sync-web.mjs` 的 30 个文件载荷，不复制桌面端 Electron 依赖。`.github/workflows/mobile.yml` 在 Ubuntu 与 macOS 上分别产出 APK 和无签名 IPA，随 `v0.38.8` Release 提供；iOS 包需要 AltStore、Sideloadly 或 Xcode 自签后才能安装，App Store 签名不随仓库分发。
 
 **纯浏览器 / 局域网（不装桌面版）**：
 
@@ -1035,7 +1046,11 @@ B1/
 │   ├── main.cjs               # 桌面外壳（本地静态服务、媒体代理、歌词窗）
 │   ├── preload.cjs            # 暴露 liuliDesktop
 │   └── tags.cjs               # MP3 / FLAC 标签写回
-├── .github/workflows/         # 三平台构建 + Release 资产回填
+├── mobile/                    # Capacitor 8 原生壳（Android / iOS）
+│   ├── android/               # Gradle 工程，minSdk 24，targetSdk 36
+│   ├── ios/                   # Xcode 工程，最低 iOS 15，后台音频
+│   └── scripts/sync-web.mjs   # 只拷运行所需前端，生成 mobile/www
+├── .github/workflows/         # 三平台桌面构建 + 移动端 APK / IPA + Release 资产回填
 ├── serve.mjs                  # 零依赖静态服务（Node，Range / 自动开浏览器）
 ├── serve.ps1                  # 同一套服务的 PowerShell 兜底版（无 Node/Python 时用）
 ├── 琉璃音乐.exe                # Windows 启动器（内嵌服务 + 托盘，已编译好）

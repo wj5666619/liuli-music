@@ -635,13 +635,14 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
       <div class="download-head">
         <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>LATEST RELEASE · 2026.12.15</span></div>
         <h2>把琉音，<em>带回去。</em></h2>
-        <p>免费、开源、无账号。Windows、macOS 与 Linux 用同一个代码库，你的曲库和设置留在本机。</p>
+        <p>免费、开源、无账号。Windows、macOS、Linux、Android 与 iOS 用同一个代码库，你的曲库和设置留在本机。</p>
       </div>
       <div class="dl-shell reveal">
         <div class="dl-tabs" role="tablist" aria-label="选择操作系统">
           <button class="dl-tab" id="dlWin" role="tab" aria-selected="true" aria-controls="panelWin"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.6 10.6 4.5v7.1H3V5.6Zm8.6-1.2L21 3v8.6h-9.4V4.4ZM3 12.6h7.6v7.1L3 18.6v-6Zm8.6 0H21v8.6l-9.4-1.3v-7.3Z"/></svg><span>Windows</span></button>
           <button class="dl-tab" id="dlMac" role="tab" aria-selected="false" aria-controls="panelMac"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16.2 12.7c0-2.4 2-3.6 2-3.6-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.6.9-.8 0-2.1-1-3.5-.9-1.8.3-3.4 2.1-3.4 5.3 0 3.7 2.7 7.4 4.4 7.4 1 0 1.5-.7 2.8-.7 1.3 0 1.8.7 2.9.7 1.7 0 3.1-2.4 3.9-4.2-2.2-1-2-3-2-3Z"/><path d="M13.6 5.1c.9-1 1.3-2.2 1.2-3.1-1 .1-2.3.7-3 1.6-.7.8-1.3 2-1.2 3 1.1.1 2.2-.5 3-1.5Z"/></svg><span>macOS</span></button>
           <button class="dl-tab" id="dlLinux" role="tab" aria-selected="false" aria-controls="panelLinux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 4c0 4-5 5.5-5 12 0 3 2 5 5 5h6c3 0 5-2 5-5 0-6.5-5-8-5-12"/><path d="M9 17.5c.5-1 1.5-1.5 3-1.5s2.5.5 3 1.5M7 10h.1M17 10h.1"/></svg><span>Linux</span></button>
+          <button class="dl-tab" id="dlMobile" role="tab" aria-selected="false" aria-controls="panelMobile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.4"/><path d="M9.5 5.5h5M10 18.5h4"/></svg><span>Android / iOS</span></button>
         </div>
         <div class="dl-panels">
           <div class="dl-panel" id="panelWin" role="tabpanel">
@@ -675,6 +676,17 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
             <div class="dl-actions">
               <a class="dl-main" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8.AppImage"><span>下载 AppImage</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
               <a class="dl-sub" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8.deb"><span>Debian / Ubuntu · deb</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+            </div>
+          </div>
+          <div class="dl-panel" id="panelMobile" role="tabpanel" hidden>
+            <div class="dl-panel-copy">
+              <h3>Android 7+ / iOS 15+</h3>
+              <p>安卓下载 APK 直接安装。iPhone 提供无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签后才能装；App Store 上架签名不在开源仓库内。</p>
+              <div class="dl-meta"><span>APK 5.4 MB</span><span>IPA 1.5 MB</span><span>ARM64</span><span>离线曲库</span></div>
+            </div>
+            <div class="dl-actions">
+              <a class="dl-main" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8-android-debug.apk"><span>下载 Android APK</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://github.com/wj5666619/liuli-music/releases/download/v0.38.8/liuli-music-0.38.8-ios-unsigned.ipa"><span>iOS · 无签名 IPA</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
             </div>
           </div>
         </div>
@@ -892,12 +904,14 @@ tabListen.addEventListener('click', () => setMode('listen'));
 const dlTabs = {
   windows: document.getElementById('dlWin'),
   mac: document.getElementById('dlMac'),
-  linux: document.getElementById('dlLinux')
+  linux: document.getElementById('dlLinux'),
+  mobile: document.getElementById('dlMobile')
 };
 const dlPanels = {
   windows: document.getElementById('panelWin'),
   mac: document.getElementById('panelMac'),
-  linux: document.getElementById('panelLinux')
+  linux: document.getElementById('panelLinux'),
+  mobile: document.getElementById('panelMobile')
 };
 function setPlatform(platform) {
   Object.keys(dlTabs).forEach(key => {
@@ -909,7 +923,7 @@ function setPlatform(platform) {
 Object.entries(dlTabs).forEach(([key, tab]) => tab.addEventListener('click', () => setPlatform(key)));
 const ua = navigator.userAgent.toLowerCase();
 const isMobile = /iphone|ipad|ipod|android|mobile/.test(ua);
-const platformGuess = isMobile ? 'windows' : (/macintosh|mac os x/.test(ua) ? 'mac' : (/linux|x11/.test(ua) ? 'linux' : 'windows'));
+const platformGuess = isMobile ? 'mobile' : (/macintosh|mac os x/.test(ua) ? 'mac' : (/linux|x11/.test(ua) ? 'linux' : 'windows'));
 setPlatform(platformGuess);
 
 // 键盘切换模式标签
