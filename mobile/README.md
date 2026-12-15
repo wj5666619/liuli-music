@@ -52,7 +52,13 @@ xcodebuild -project ios/App/App.xcodeproj -target App -configuration Release -sd
 
 ## 已做的移动端适配
 
-- 状态栏与手势条使用深色、背景 `#070B13`，Android 通过 SystemBars 注入安全区
+- 状态栏与手势条使用深色、背景 `#070B13`；Android 通过 SystemBars 的 `insetsHandling: css` 注入 `--safe-area-inset-*`，页面四边统一读取安全区
+- 顶栏、侧栏、底栏、悬浮播放条与全屏播放器都避让刘海、灵动岛和手势条；iPhone 横屏同样启用移动导航
+- 弹窗在手机上改为底部抽屉，长内容可滚动，按钮落在拇指可及区域
+- 搜索框移动端使用 16px 字号，避免 iOS 聚焦时自动放大
+- Android 返回键优先关闭弹窗、播放器、均衡器、侧栏和菜单，再双击退出
+- 移动端更新改用系统浏览器（`@capacitor/browser`）承接 APK / IPA 下载，避免 WebView 内点击无声失败
+- 低端机关闭常驻装饰动画、降低大面积模糊；触控热区扩大，底栏与播放器控件按 40–48px 设计
 - iOS 声明 `UIBackgroundModes: audio`，启动时设置 `AVAudioSession.playback`，支持锁屏与蓝牙继续播放
 - Android 注册 `WAKE_LOCK`，WebView 开启硬件加速
 - 图标、启动图从现有琉音 SVG 生成，不另做一套品牌

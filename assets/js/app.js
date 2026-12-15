@@ -3766,6 +3766,17 @@ function mobilePlatform() {
   return '';
 }
 
+function capacitorPlugin(name) {
+  const cap = window.Capacitor;
+  if (!cap) return null;
+  if (cap.Plugins?.[name]) return cap.Plugins[name];
+  try {
+    return typeof cap.registerPlugin === 'function' ? cap.registerPlugin(name) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function chooseUpdateAsset(data) {
   if (data?.asset?.url) return data.asset;
   const list = Array.isArray(data?.assets) ? data.assets : [];
@@ -3873,6 +3884,22 @@ async function checkForUpdates(manual = true) {
     if (status) status.textContent = text;
   };
   if (install && asset) install.onclick = async () => {
+    if (mobile) {
+      const nativeBrowser = capacitorPlugin('Browser');
+      if (nativeBrowser?.open) {
+        install.disabled = true;
+        try {
+          await nativeBrowser.open({ url: asset.url });
+          install.textContent = mobile === 'ios' ? '已在浏览器打开 IPA' : '已在浏览器打开 APK';
+          setProgress(0, `已交给系统浏览器下载 ${asset.name}${asset.size ? ` · ${fmtUpdateSize(asset.size)}` : ''}，${installHint}`);
+        } catch (e) {
+          install.disabled = false;
+          setProgress(0, `打开系统浏览器失败：${e.message || '未知错误'}`);
+          toast('打开系统浏览器失败：' + (e.message || '未知错误'), true, 3600);
+        }
+        return;
+      }
+    }
     if (!window.liuliDesktop?.downloadUpdate) {
       const a = document.createElement('a');
       a.href = asset.url;
@@ -12105,6 +12132,11 @@ function bindEvents() {
   };
   $('nbLyrics').onclick = openOverlay;
   $('nbCover').onclick = openOverlay;
+  const nbNow = document.querySelector('.nb-now');
+  if (nbNow) nbNow.addEventListener('click', e => {
+    if (e.target.closest('button')) return;
+    openOverlay();
+  });
   const setStage = on => {
     state.stage = !!on;
     $('overlay').classList.toggle('stage-mode', state.stage);
@@ -12332,8 +12364,35 @@ function bindEvents() {
     window.liuliDesktop.onMediaCommand(handleDesktopMediaCommand);
   }
 
+  // Android 返回键：先关弹层，再双击退出
+  installMobileBack();
+
   // 窗口尺寸
   window.addEventListener('resize', () => { if (state.overlay) { if (state.stage) drawStage(); else drawSpectrum(); } });
+}
+
+function installMobileBack() {
+  const cap = window.Capacitor;
+  if (!cap?.isNativePlatform?.()) return;
+  const appPlugin = capacitorPlugin('App');
+  if (!appPlugin?.addListener) return;
+  let lastBack = 0;
+  appPlugin.addListener('backButton', () => {
+    const modal = $('modal');
+    const overlay = $('overlay');
+    const eq = $('eqPop');
+    const ctx = $('ctxMenu');
+    const open = (modal && !modal.hidden) || (overlay && overlay.classList.contains('open')) ||
+      (eq && !eq.hidden) || (ctx && !ctx.hidden) || document.body.classList.contains('drawer-open');
+    if (ctx && !ctx.hidden) { ctx.hidden = true; return; }
+    if (open) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return;
+    }
+    if (Date.now() - lastBack < 1800) { appPlugin.exitApp?.(); return; }
+    lastBack = Date.now();
+    toast('再按一次返回键退出琉音');
+  });
 }
 
 function handleDesktopMediaCommand(cmd) {

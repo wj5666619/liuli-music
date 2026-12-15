@@ -2346,3 +2346,192 @@ body:has(.modal:not([hidden])) .main{overflow:hidden}
   .search input{font-size:12.5px}
   .tabbar button{font-size:9.5px;gap:3px}
 }
+
+/* ================= 手机端专项优化 ================= */
+/* 安全区：兼容 env() 与 Capacitor SystemBars 注入的变量 */
+:root{
+  --sat:max(var(--safe-area-inset-top,0px),env(safe-area-inset-top,0px));
+  --sab:max(var(--safe-area-inset-bottom,0px),env(safe-area-inset-bottom,0px));
+  --sal:max(var(--safe-area-inset-left,0px),env(safe-area-inset-left,0px));
+  --sar:max(var(--safe-area-inset-right,0px),env(safe-area-inset-right,0px));
+}
+
+@media (max-width:900px){
+  html{-webkit-text-size-adjust:100%}
+  body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+
+  .topbar{
+    padding:calc(10px + var(--sat)) max(12px,var(--sal)) 8px max(12px,var(--sar));
+    gap:8px;
+  }
+  .topbar-right{gap:2px}
+  #btnCheckUpdate,#btnTheme{display:none}
+  .search{padding:7px 10px;gap:7px}
+  .search input{font-size:16px}
+  .search input::placeholder{font-size:12.5px}
+
+  .sidebar{
+    padding-top:calc(14px + var(--sat));
+    padding-left:max(14px,var(--sal));
+    padding-bottom:calc(24px + var(--sab));
+  }
+  body.drawer-open .nowbar,
+  body.drawer-open .tabbar{display:none}
+
+  .main{padding:4px max(14px,var(--sal)) calc(164px + var(--sab)) max(14px,var(--sar))}
+
+  .tabbar{
+    height:calc(64px + var(--sab));
+    padding:6px var(--sar) max(6px,var(--sab)) var(--sal);
+    background:rgba(10,12,18,.94);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+  }
+  [data-theme="light"] .tabbar{background:rgba(255,255,255,.94)}
+  .tabbar button{min-height:52px;gap:4px;font-size:10px}
+  .tabbar button:active{transform:scale(.94)}
+
+  .nowbar{
+    left:max(8px,var(--sal));
+    right:max(8px,var(--sar));
+    bottom:calc(66px + var(--sab));
+    padding:9px 10px;
+    border-radius:18px;
+    backdrop-filter:blur(16px);
+    -webkit-backdrop-filter:blur(16px);
+  }
+  .nb-now{cursor:pointer;min-width:0}
+  .nb-now:active{opacity:.8}
+  .nb-cover{flex:none;width:42px;height:42px;border-radius:12px}
+
+  /* 全屏播放器 */
+  .overlay{
+    padding:calc(10px + var(--sat)) max(16px,var(--sal)) calc(14px + var(--sab)) max(16px,var(--sar));
+    gap:10px;
+    background:linear-gradient(180deg,rgba(5,7,12,.94),rgba(5,7,12,.99));
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+    overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior:contain;
+  }
+  [data-theme="light"] .overlay{background:linear-gradient(180deg,rgba(244,246,252,.96),rgba(236,240,248,.99))}
+  .ov-close{
+    top:calc(10px + var(--sat));
+    right:max(12px,var(--sar));
+    width:44px;height:44px;border-radius:14px;
+  }
+  .ov-left{gap:14px}
+  .overlay:not(.stage-mode) .ov-cover{width:min(56vw,220px);border-radius:24px}
+  .ov-info h1{font-size:clamp(24px,7.2vw,34px)}
+  .ov-sub{font-size:13px}
+  .ov-controls{justify-content:center;gap:20px}
+  .ov-controls .icon-btn{width:46px;height:46px}
+  .ov-controls .icon-btn .ic{width:21px;height:21px}
+  #ovMode,#ovRate,#ovAB,.spectrum{display:none}
+  #btnDesktopLyrics,#btnDesktopLyricsText,#btnStage,#btnSceneMode{display:none}
+  .ov-right{min-height:38dvh}
+  .ov-lyrics-head{flex-direction:column;align-items:stretch;gap:8px;padding:0 2px}
+  .lyr-tools{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;width:100%}
+  .lyr-tools .mini-link{
+    width:100%;min-height:40px;padding:0 4px;justify-content:center;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .lyr-tools .mini-link span{display:none}
+  .lyr-tools .lrc-offset{grid-column:span 2;width:100%;justify-content:space-between}
+  .lyr-tools .lrc-offset button{height:40px;flex:1;min-width:0;padding:0 2px}
+  .lyrics{padding:4vh 14px 32vh;border-radius:20px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overscroll-behavior:contain}
+  .lyr-line{font-size:16px;line-height:1.72}
+
+  /* 弹窗改为底部抽屉 */
+  .modal{
+    padding:calc(8px + var(--sat)) max(8px,var(--sal)) calc(8px + var(--sab)) max(8px,var(--sar));
+    place-items:end center;
+    background:rgba(4,6,10,.62);
+    backdrop-filter:blur(4px);
+    -webkit-backdrop-filter:blur(4px);
+  }
+  .modal-card{
+    width:100%;max-width:560px;
+    max-height:calc(100dvh - var(--sat) - var(--sab) - 16px);
+    border-radius:22px 22px 16px 16px;
+    padding:16px 18px calc(16px + var(--sab));
+    overflow-y:auto;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior:contain;
+  }
+  .modal-card::before{
+    content:"";display:block;width:34px;height:4px;border-radius:99px;
+    margin:-4px auto 12px;background:rgba(255,255,255,.22);
+  }
+  [data-theme="light"] .modal-card::before{background:rgba(19,22,32,.18)}
+  .modal-card:focus,.modal-card:focus-visible{outline:none}
+
+  /* 低端机减负：关闭装饰性常驻动画与重模糊 */
+  .bg-glow{animation:none!important;filter:blur(44px);opacity:.4}
+  .home-mosaic,.appearance-hero-art,.appearance-hero::after,.pack-art,.pack-shot{animation:none!important}
+  .home-hero-bg{filter:blur(24px) saturate(150%);opacity:.34}
+  body.drawer-open::after{backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+
+  /* 扩大触控热区，不改变图标视觉尺寸 */
+  .icon-btn,.mini-link,.mode-btn,.rate-btn{position:relative}
+  .icon-btn::after,.mini-link::after{
+    content:"";position:absolute;inset:-6px;border-radius:inherit;
+  }
+}
+
+@media (hover:none){
+  .row:hover{background:transparent}
+  .browse-card:hover,.pack-card:hover{transform:none}
+}
+
+/* 横屏手机：844×390 这类宽度会超过 820，单独补齐移动导航 */
+@media (max-width:960px) and (max-height:540px) and (pointer:coarse){
+  .only-mobile{display:grid}
+  .sidebar{
+    position:fixed;inset:0 auto 0 0;width:min(80vw,280px);z-index:30;
+    transform:translateX(-102%);transition:transform .3s cubic-bezier(.2,.8,.2,1);
+    padding-top:calc(10px + var(--sat));
+    padding-bottom:calc(12px + var(--sab));
+  }
+  body.drawer-open .sidebar{transform:translateX(0)}
+  .topbar{padding:calc(6px + var(--sat)) max(10px,var(--sal)) 6px max(10px,var(--sar))}
+  .main{padding:2px max(12px,var(--sal)) calc(126px + var(--sab)) max(12px,var(--sar))}
+  .tabbar{
+    display:flex;position:fixed;left:0;right:0;bottom:0;z-index:35;
+    height:calc(54px + var(--sab));
+    padding:4px var(--sar) max(4px,var(--sab)) var(--sal);
+    align-items:flex-start;justify-content:space-around;
+    background:rgba(10,12,18,.94);backdrop-filter:blur(14px);
+  }
+  .tabbar button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;line-height:1;flex:1;padding:0;min-height:46px}
+  .tabbar button.active{color:var(--accent)}
+  .tabbar .ic{width:18px;height:18px}
+  .nowbar{
+    position:fixed;left:max(8px,var(--sal));right:max(8px,var(--sar));
+    bottom:calc(58px + var(--sab));padding:6px 8px;border-radius:16px;
+    grid-template-columns:minmax(0,1fr) auto;gap:6px;
+  }
+  .nb-center{display:flex;flex-direction:row;align-items:center;justify-content:flex-end}
+  .nb-progress{display:none}
+  .nb-controls{gap:2px}
+  .nb-controls .mode-btn,.nb-controls .rate-btn,.nb-controls .icon-btn{display:none}
+  .nb-right{display:none}
+  .hero{padding:18px;gap:14px;border-radius:22px}
+  .hero-text h2{font-size:20px}
+  .hero-actions{display:none}
+  .overlay{
+    grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);
+    grid-template-rows:1fr;align-items:center;
+    padding:calc(8px + var(--sat)) max(14px,var(--sal)) calc(10px + var(--sab)) max(14px,var(--sar));
+    gap:12px;
+  }
+  .overlay:not(.stage-mode) .ov-cover{width:min(30vh,190px)}
+  .ov-left{gap:8px}
+  .ov-right{min-height:0;height:calc(100dvh - var(--sat) - var(--sab) - 16px)}
+  .lyrics{padding:2vh 12px 26vh}
+  .lyr-line{font-size:14px}
+  .ov-close{top:calc(6px + var(--sat));right:max(10px,var(--sar));width:40px;height:40px}
+  .modal{place-items:center;padding:calc(6px + var(--sat)) 12px calc(6px + var(--sab))}
+  .modal-card{max-height:calc(100dvh - var(--sat) - var(--sab) - 12px);border-radius:18px}
+}
