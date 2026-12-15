@@ -7,7 +7,7 @@
  * IndexedDB 中执行，请只安装你信任的来源。
  * ============================================================ */
 
-export const PLUGIN_CATALOG_VERSION = 3;
+export const PLUGIN_CATALOG_VERSION = 4;
 
 const GH = 'hebijunge/musicfree-plugins';
 const FILE_ROOT = {
@@ -43,11 +43,11 @@ const builtin = (id, name, version, file, badge, desc, region = 'global') => ({
 
 /* 默认安装：国内主流音乐 + 有声平台。启动时只保证这一组可用。 */
 export const PLUGIN_CATALOG = [
-  entry('netease', '网易云音乐', '1.9.66', 'netease-source.plugin.js', '音乐 · 热歌',
+  entry('netease', '网易云音乐', '1.9.67', 'netease-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、歌词、评论与多档音质；部分 VIP / 版权曲目会失败或只给试听。'),
-  entry('qq', 'QQ 音乐', '1.9.51', 'qq-source.plugin.js', '音乐 · 热歌',
+  entry('qq', 'QQ 音乐', '1.9.52', 'qq-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；支持多档音质与登录态。'),
-  entry('kugou', '酷狗音乐', '1.9.59', 'kugou-source.plugin.js', '音乐 · 热歌',
+  entry('kugou', '酷狗音乐', '1.9.60', 'kugou-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；VIP / 下架曲目可能无法取链。'),
   entry('kuwo', '酷我音乐', '1.9.47', 'kuwo-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；支持常用音质档位。'),
@@ -109,6 +109,36 @@ export const PLUGIN_CATALOG = [
     '央视节目音频与回听；内容以新闻、纪录片为主。', true),
   entry('xiangsheng', '相声评书', '1.0.3', 'xiangsheng-pingshu-source.plugin.js', '扩展 · 曲艺',
     '相声、评书与曲艺专辑；适合单独作为听书源。', true),
+
+  // DJ / 电音 / 串烧站点：全部是社区公开插件，免费搜索，不绕过付费下载。
+  entry('djcsj', 'DJ 串烧集', '1.0.1', 'djcsj-source.plugin.js', '扩展 · DJ',
+    '长时间 DJ 串烧合集，适合派对与健身；单曲时长通常较长。', true),
+  entry('pgdjz', '皮狗 DJ', '1.2.0', 'pgdjz-source.plugin.js', '扩展 · DJ',
+    'DJ 舞曲与慢摇；免费搜索，站点广告较多但不影响取链。', true),
+  entry('djkk', 'DJKK', '1.2.0', 'djkk-source.plugin.js', '扩展 · DJ',
+    'DJ 舞曲、串烧与remix；公开曲目可试听。', true),
+  entry('ddddj', '清风 DJ', '1.3.0', 'ddddj-source.plugin.js', '扩展 · DJ',
+    '清风 DJ 舞曲库；免费公开曲目，适合车载与派对。', true),
+  entry('qqdjs', 'QQDJ', '1.2.3', 'qqdjs-source.plugin.js', '扩展 · DJ',
+    'QQDJ 舞曲与串烧；站点免费试听，部分曲目需登录。', true),
+  entry('36dj', '36DJ', '1.3.1', '36dj-source.plugin.js', '扩展 · DJ',
+    '36DJ 电音舞曲；免费公开曲目可直接播放。', true),
+  entry('172mix', '172Mix', '1.3.1', '172mix-source.plugin.js', '扩展 · DJ',
+    '172Mix 混音与串烧；免费公开曲目。', true),
+  entry('djyyy', 'DJ 耶耶耶', '1.1.2', 'djyyy-source.plugin.js', '扩展 · DJ',
+    'DJ 耶耶耶舞曲库；免费搜索与试听。', true),
+  entry('54dj', '我是 DJ', '1.2.0', '54dj-source.plugin.js', '扩展 · DJ',
+    '我是 DJ 舞曲社区；免费试听，部分资源为外链。', true),
+  entry('dianyinge', '电音阁', '1.2.0', 'dianyinge-source.plugin.js', '扩展 · DJ',
+    '电音阁中文电音与 DJ 舞曲；免费公开曲目。', true),
+  entry('mixdj', 'MixDJ', '1.1.1', 'mixdj-source.plugin.js', '扩展 · DJ',
+    'MixDJ 混音与串烧；免费公开曲目。', true),
+  entry('bobidj', '波比 DJ', '1.1.1', 'bobidj-source.plugin.js', '扩展 · DJ',
+    '波比 DJ 舞曲与 remix；免费公开曲目。', true),
+  entry('djmei', '魅力 DJ', '1.0.4', 'djmei-source.plugin.js', '扩展 · DJ',
+    '魅力 DJ 舞曲库；免费试听。', true),
+  entry('djyule', 'DJ 娱乐', '1.3.1', 'djyule-source.plugin.js', '扩展 · DJ',
+    'DJ 娱乐舞曲与串烧；免费公开曲目。', true),
 
   // 海外公开音源：内置的是官方公开接口，不破解会员 / DRM。
   builtin('audius', 'Audius', '0.1.0', 'assets/plugins/audius.plugin.js', '海外 · 完整曲目',

@@ -25,13 +25,77 @@ const AI_PORT = Number(process.env.LIULI_API_PORT) || 4789;
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv = [], workingDirectory = '') => {
     if (win) {
       if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
     }
+    queuePluginOpen(pluginArgsPayload(argv, workingDirectory));
   });
+}
+
+/* MusicFree 1.0 支持 musicfree://install/<url> 与“用琉音打开 .js”。
+   桌面端把协议和文件打开都转给渲染层，由它走同一套插件安装与风险确认。 */
+const PLUGIN_SCHEMES = ['musicfree', 'liuli'];
+let pendingPluginOpen = { links: [], files: [] };
+
+function pluginArgsPayload(argv = [], cwd = process.cwd()) {
+  const links = [];
+  const files = [];
+  for (const raw of argv) {
+    const arg = String(raw || '').trim();
+    if (!arg) continue;
+    if (PLUGIN_SCHEMES.some(scheme => new RegExp(`^${scheme}:\\/\\/install\\/`, 'i').test(arg))) {
+      links.push(arg);
+      continue;
+    }
+    if (/\.js$/i.test(arg)) {
+      try {
+        const file = path.isAbsolute(arg) ? arg : path.join(cwd || process.cwd(), arg);
+        if (!fs.existsSync(file)) continue;
+        const stat = fs.statSync(file);
+        if (!stat.isFile() || stat.size > 8 * 1024 * 1024) continue;
+        files.push({ name: path.basename(file), path: file, code: fs.readFileSync(file, 'utf8') });
+      } catch (e) {
+        console.warn('PLUGIN_FILE_READ_FAIL', arg, e.message);
+      }
+    }
+  }
+  return { links, files };
+}
+
+function queuePluginOpen(payload = {}) {
+  const links = Array.isArray(payload.links) ? payload.links : [];
+  const files = Array.isArray(payload.files) ? payload.files : [];
+  if (!links.length && !files.length) return;
+  pendingPluginOpen = {
+    links: [...pendingPluginOpen.links, ...links],
+    files: [...pendingPluginOpen.files, ...files]
+  };
+  flushPluginOpen();
+}
+
+function flushPluginOpen() {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return;
+  if (!pendingPluginOpen.links.length && !pendingPluginOpen.files.length) return;
+  const payload = pendingPluginOpen;
+  pendingPluginOpen = { links: [], files: [] };
+  win.webContents.send('plugin:open', payload);
+}
+
+function registerPluginProtocol() {
+  for (const scheme of PLUGIN_SCHEMES) {
+    try {
+      if (process.defaultApp && process.argv[1]) {
+        app.setAsDefaultProtocolClient(scheme, process.execPath, [path.resolve(process.argv[1])]);
+      } else {
+        app.setAsDefaultProtocolClient(scheme);
+      }
+    } catch (e) {
+      console.warn('PLUGIN_PROTOCOL_FAIL', scheme, e.message);
+    }
+  }
 }
 
 if (SMOKE) app.disableHardwareAcceleration();
@@ -953,6 +1017,7 @@ async function createWindow() {
   });
 
   win.webContents.once('did-finish-load', async () => {
+    flushPluginOpen();
     if (!SMOKE) return;
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const out = process.env.LIULI_SMOKE_OUT || path.join(ROOT, '.tmp');
@@ -1862,12 +1927,25 @@ ipcMain.on('media:state', (e, state) => {
 });
 
 app.whenReady().then(async () => {
+  registerPluginProtocol();
+  // Windows / Linux：冷启动时协议链接或 .js 文件在 argv 里。
+  queuePluginOpen(pluginArgsPayload(process.argv.slice(1)));
   await createWindow();
   registerSceneKeys();
   registerQuickKey();
   setupAiApi();
   startMprisService();
   macNowPlaying = startMacNowPlaying();
+});
+
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  queuePluginOpen(pluginArgsPayload([url]));
+});
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  queuePluginOpen(pluginArgsPayload([filePath]));
 });
 
 app.on('activate', () => {

@@ -845,13 +845,20 @@ body.mini-mode .sidebar,body.mini-mode .topbar,body.mini-mode .main,body.mini-mo
 .plug-main span{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .plug-toggle{flex:none;font-size:10.5px;padding:5px 9px;border-radius:9px;border:1px solid rgba(255,255,255,.16);color:var(--muted)}
 .plug-toggle.on{color:var(--accent);border-color:var(--accent-soft);background:var(--accent-soft)}
-.market-head{display:flex;align-items:center;justify-content:space-between;margin:12px 0 2px;font-size:11px;letter-spacing:.12em;color:var(--faint)}
-.market-head em{font-style:normal;letter-spacing:0;font-size:10px;color:var(--faint)}
+.market-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;margin:12px 0 2px;font-size:11px;letter-spacing:.12em;color:var(--faint)}
+.market-title{white-space:nowrap}
+.market-head em{font-style:normal;letter-spacing:0;font-size:10px;color:var(--faint);white-space:nowrap}
+.market-actions{width:100%;justify-content:flex-end;flex-wrap:wrap}
 .market-list{max-height:30vh}
 .market-row{display:flex;align-items:center;gap:10px;padding:10px;border-radius:13px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06)}
 .market-row:hover{background:rgba(255,255,255,.08)}
 .market-badge{font-style:normal;font-size:9px;font-weight:400;padding:2px 6px;border-radius:999px;background:var(--accent-soft);color:var(--accent)}
 .risk-badge{font-style:normal;font-size:9px;font-weight:500;padding:2px 6px;border-radius:999px;background:rgba(255,99,99,.16);color:#ff8d8d;border:1px solid rgba(255,99,99,.3)}
+.market-actions{display:flex;align-items:center;gap:8px}
+.market-health{font-style:normal;font-size:9px;font-weight:400;padding:2px 6px;border-radius:999px;margin-left:6px;background:rgba(255,255,255,.06);color:var(--faint)}
+.market-health.ok{background:rgba(70,210,140,.14);color:#69dba1}
+.market-health.warn{background:rgba(255,196,90,.14);color:#ffd06a}
+.market-health.bad{background:rgba(255,110,110,.14);color:#ff9292}
 .market-row .mini-link{flex:none}
 .market-row .mini-link[disabled]{opacity:.4;cursor:default}
 .market-url{display:flex;align-items:center;gap:7px;margin:8px 0 2px}

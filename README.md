@@ -2,12 +2,12 @@
 
 本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化、本地无缝播放、Last.fm / ListenBrainz 记录与 Discord Presence，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 17 个国内平台音源和 3 个海外公开音源；另有 11 个国内扩展、6 个海外插件，可在「音源插件」里一键装齐。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
+这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 17 个国内平台音源和 3 个海外公开音源；另有 11 个国内扩展、14 个实测可播放的 DJ / 电音源、6 个海外插件，可在「音源插件」里一键装齐。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或自建音乐服务器。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.37.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.37.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.35.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.38.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -74,8 +74,8 @@
 | ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
 | 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
-| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」按国内 / 海外 / 扩展分组，共 37 个目录条目；支持单个安装、一键安装全部，失败项自动补装一轮；顶部「一行导入」支持插件地址、订阅 JSON 或多个链接 |
-| MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动 |
+| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」按国内 / 海外 / 扩展分组，共 51 个目录条目；支持单个安装、一键安装 / 更新全部（按插件版本识别上游更新），失败项自动补装一轮；新增「音源体检」逐个搜索并取链，结果直接标在列表上；顶部「一行导入」支持插件地址、订阅 JSON、多个链接与 `musicfree://install/...` 深链 |
+| MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；同步 MusicFree 1.0.1 的 `romanization` 音译字段、`isBackground` 和声行与结构化歌词能力；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动；系统 `musicfree://install/<url>` 深链和「用琉音打开 `.js`」都会走同一套风险确认 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
 | 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC / QRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
 | 伴唱 / 和声对齐 | MusicFree / 自建 | 支持本地 LRC 的 `//`、`【和声】`、`[和声]`、`（和声）`、`和声：`、`伴唱：`、`合唱：` 等显式标记；同时间戳和声吸附到主行，主歌词页显示为下一层，桌面 / 游戏歌词以 `和声·...` 追加到副行 |

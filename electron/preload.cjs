@@ -84,5 +84,9 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   onQuickPlay: cb => {
     ipcRenderer.removeAllListeners('quick:play-main');
     ipcRenderer.on('quick:play-main', (_e, payload) => cb(payload || {}));
+  },
+  onPluginOpen: cb => {
+    ipcRenderer.removeAllListeners('plugin:open');
+    ipcRenderer.on('plugin:open', (_e, payload) => cb(payload || {}));
   }
 });
