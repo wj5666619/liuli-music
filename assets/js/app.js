@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.38.9';
+const APP_VERSION = '0.39.0';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -9296,6 +9296,73 @@ async function readM3UFile(file) {
   }
 }
 
+function userPlaylists() {
+  return state.playlists.filter(p => p && !p.smart && !p.hotChart);
+}
+
+function uniquePlaylistName(base, excludeId = '') {
+  const stem = String(base || '导入歌单').slice(0, 40);
+  let name = stem;
+  let n = 2;
+  while (state.playlists.some(p => p.id !== excludeId && p.name === name)) name = `${stem} ${n++}`;
+  return name;
+}
+
+function pickPlaylistTarget({ defaultName = '导入歌单', count = 0, onlineCount = 0 } = {}) {
+  return new Promise(resolve => {
+    const card = $('modalCard');
+    const playlists = userPlaylists();
+    $('modal').hidden = false;
+    card.className = 'modal-card';
+    card.innerHTML = `
+      <h3>导入到</h3>
+      <p>已匹配 ${count} 首${onlineCount ? `，其中在线 ${onlineCount} 首` : ''}。选一个保存位置：我喜欢只接收本地曲目，在线曲目请放进歌单。</p>
+      <div class="migrate-form">
+        <div class="backup-select import-targets">
+          <label><input type="radio" name="impTarget" value="new" checked><span>新建歌单<em>把这次导入保存成一个独立歌单</em></span></label>
+          <label><input type="radio" name="impTarget" value="fav"><span>我喜欢<em>直接加入收藏，不新建歌单</em></span></label>
+          <label><input type="radio" name="impTarget" value="existing" ${playlists.length ? '' : 'disabled'}><span>我的歌单<em>${playlists.length ? '追加到已有歌单，重复曲目会自动跳过' : '还没有可追加的歌单，先新建一个'}</em></span></label>
+        </div>
+        <label id="impNameRow">歌单名称<input type="text" id="impName" maxlength="40" value="${esc(defaultName)}"></label>
+        <label id="impExistingRow" hidden>选择歌单<select id="impPlaylist">${playlists.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${(p.trackIds || []).length + (p.remoteTracks || []).length} 首</option>`).join('')}</select></label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" data-imp-cancel>取消</button>
+        <button class="btn primary" data-imp-ok>导入</button>
+      </div>`;
+
+    let settled = false;
+    const cleanup = () => {
+      $('modal').hidden = true;
+      $('modal').onclick = null;
+      card.className = 'modal-card';
+    };
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const sync = () => {
+      const target = card.querySelector('input[name="impTarget"]:checked')?.value || 'new';
+      card.querySelector('#impNameRow').hidden = target !== 'new';
+      card.querySelector('#impExistingRow').hidden = target !== 'existing';
+    };
+    card.querySelectorAll('input[name="impTarget"]').forEach(el => el.onchange = sync);
+    card.querySelector('[data-imp-cancel]').onclick = () => finish(null);
+    card.querySelector('[data-imp-ok]').onclick = () => {
+      const target = card.querySelector('input[name="impTarget"]:checked')?.value || 'new';
+      if (target === 'existing' && !playlists.length) { toast('还没有可追加的歌单', true); return; }
+      const name = String(card.querySelector('#impName')?.value || '').trim().slice(0, 40) || defaultName;
+      const playlistId = target === 'existing' ? String(card.querySelector('#impPlaylist')?.value || '') : '';
+      if (target === 'existing' && !playlists.some(p => p.id === playlistId)) { toast('请选择一个歌单', true); return; }
+      finish({ type: target, name, playlistId });
+    };
+    $('modal').onclick = e => { if (e.target === $('modal')) finish(null); };
+    sync();
+  });
+}
+
 async function importM3U(file) {
   let text = '';
   try { text = await readM3UFile(file); } catch (e) { toast('读取 M3U 失败：' + e.message, true); return; }
@@ -9320,9 +9387,43 @@ async function importM3U(file) {
   }
 
   const base = baseName(file.name).slice(0, 40) || '导入歌单';
-  let name = base;
-  let n = 2;
-  while (state.playlists.some(p => p.name === name)) name = `${base} ${n++}`;
+  const dest = await pickPlaylistTarget({ defaultName: uniquePlaylistName(base), count: unique.length });
+  if (!dest) return;
+
+  if (dest.type === 'fav') {
+    let changed = 0;
+    for (const id of unique) {
+      const t = trackById(id);
+      if (!t) continue;
+      if (!t.fav) { t.fav = true; changed++; }
+      await dbPut('tracks', t).catch(() => {});
+    }
+    renderAll();
+    setView('favorites');
+    toast(`已把 ${unique.length} 首导入「我喜欢」${missing ? `，${missing} 首未在曲库找到` : ''}${changed < unique.length ? `（${unique.length - changed} 首原本已喜欢）` : ''}`, missing > 0, 4200);
+    return;
+  }
+
+  if (dest.type === 'existing') {
+    const pl = userPlaylists().find(p => p.id === dest.playlistId);
+    if (!pl) { toast('目标歌单不存在', true); return; }
+    let added = 0;
+    for (const id of unique) {
+      if (!(pl.trackIds || []).includes(id)) { pl.trackIds = [...(pl.trackIds || []), id]; added++; }
+    }
+    for (const e of linked) {
+      if (!e.id && !(pl.entries || []).some(x => x.path === e.path)) {
+        pl.entries = [...(pl.entries || []), e];
+      }
+    }
+    await dbPut('playlists', pl);
+    renderAll();
+    setView('playlist', pl.id);
+    toast(`已把 ${added} 首加入「${pl.name}」${unique.length - added ? `，跳过 ${unique.length - added} 首重复` : ''}${missing ? `，${missing} 首未在曲库找到` : ''}`, missing > 0, 4200);
+    return;
+  }
+
+  const name = uniquePlaylistName(dest.name);
   const pl = { id: uid(), name, trackIds: unique, entries: linked, createdAt: Date.now() };
   state.playlists.push(pl);
   await dbPut('playlists', pl);
@@ -9639,9 +9740,66 @@ async function runMigrationSearch() {
 
 async function finishMigration() {
   if (!migration) return;
-  const name = String($('migName')?.value || '').trim().slice(0, 40) || '搬家歌单';
+  const target = String($('migTarget')?.value || 'new');
   const chosen = migration.rows.filter(r => r.match && r.include !== false);
   if (!chosen.length) { toast('没有可导入的曲目', true); return; }
+  const closeModal = () => {
+    migration = null;
+    $('modal').hidden = true;
+    $('modal').onclick = null;
+    $('modalCard').className = 'modal-card';
+  };
+
+  if (target === 'fav') {
+    const locals = chosen.filter(r => r.kind === 'local' && r.match?.id);
+    const online = chosen.filter(r => r.kind === 'online').length;
+    if (!locals.length) {
+      toast(online ? '这次匹配到的都是在线曲目，不能加入「我喜欢」；请选择新建歌单或我的歌单' : '没有可加入「我喜欢」的本地曲目', true, 4800);
+      return;
+    }
+    let changed = 0;
+    for (const r of locals) {
+      const t = trackById(r.match.id);
+      if (!t) continue;
+      if (!t.fav) { t.fav = true; changed++; }
+      await dbPut('tracks', t).catch(() => {});
+    }
+    closeModal();
+    renderAll();
+    setView('favorites');
+    toast(`已导入「我喜欢」· ${locals.length} 首本地${changed < locals.length ? `（${locals.length - changed} 首原本已喜欢）` : ''}${online ? `；${online} 首在线曲目已跳过，在线歌曲请放进歌单` : ''}`, online > 0, 4800);
+    return;
+  }
+
+  if (target === 'existing') {
+    const pl = userPlaylists().find(p => p.id === String($('migPlaylist')?.value || ''));
+    if (!pl) { toast('请选择一个目标歌单', true); return; }
+    let addedLocal = 0;
+    let addedRemote = 0;
+    for (const r of chosen) {
+      if (r.kind === 'local' && r.match.id) {
+        if (!(pl.trackIds || []).includes(r.match.id)) {
+          pl.trackIds = [...(pl.trackIds || []), r.match.id];
+          addedLocal++;
+        }
+      } else if (r.kind === 'online' && r.match.id) {
+        const snap = remoteTrackSnapshot(r.match);
+        if (!(pl.remoteTracks || []).some(x => x.id === snap.id)) {
+          pl.remoteTracks = [...(pl.remoteTracks || []), snap];
+          onlineMap.set(snap.id, { ...snap, remote: true });
+          addedRemote++;
+        }
+      }
+    }
+    await persistPlaylist(pl);
+    closeModal();
+    renderAll();
+    setView('playlist', pl.id);
+    toast(`已加入「${pl.name}」· ${addedLocal} 首本地${addedRemote ? ` · ${addedRemote} 首在线` : ''}${addedLocal + addedRemote < chosen.length ? `，跳过 ${chosen.length - addedLocal - addedRemote} 首重复` : ''}`, false, 3800);
+    return;
+  }
+
+  const name = uniquePlaylistName(String($('migName')?.value || '').trim().slice(0, 40) || '搬家歌单');
   const pl = {
     id: uid(), name, trackIds: [], remoteTracks: [], createdAt: Date.now()
   };
@@ -9656,10 +9814,7 @@ async function finishMigration() {
   }
   state.playlists.push(pl);
   await persistPlaylist(pl);
-  migration = null;
-  $('modal').hidden = true;
-  $('modal').onclick = null;
-  $('modalCard').className = 'modal-card';
+  closeModal();
   setView('playlist', pl.id);
   toast(`已导入「${pl.name}」· ${pl.trackIds.length} 首本地${pl.remoteTracks.length ? ` · ${pl.remoteTracks.length} 首在线` : ''}`, false, 3200);
 }
@@ -10281,11 +10436,20 @@ function openMigrateModal() {
   $('modal').hidden = false;
   migration = null;
   card.className = 'modal-card migrate-card';
+  const playlists = userPlaylists();
   card.innerHTML = `
     <h3>歌单搬家 2.0</h3>
-    <p>把其他软件里的歌单贴进来：每行「歌名 - 歌手」，也支持 M3U / TXT / CSV。先做本地匹配，再用已安装的在线音源补缺，确认后再建歌单。</p>
+    <p>把其他软件里的歌单贴进来：每行「歌名 - 歌手」，也支持 M3U / TXT / CSV。先做本地匹配，再用已安装的在线音源补缺，最后选择导入到新歌单、我喜欢或已有歌单。</p>
     <div class="migrate-form">
-      <label>歌单名称<input type="text" id="migName" maxlength="40" placeholder="例如：从网易云搬来的歌单"></label>
+      <label>导入到
+        <select id="migTarget">
+          <option value="new">新建歌单</option>
+          <option value="fav">我喜欢</option>
+          <option value="existing" ${playlists.length ? '' : 'disabled'}>我的歌单（追加）</option>
+        </select>
+      </label>
+      <label id="migNameRow">新歌单名称<input type="text" id="migName" maxlength="40" placeholder="例如：从网易云搬来的歌单"></label>
+      <label id="migPlaylistRow" hidden>选择歌单<select id="migPlaylist">${playlists.map(p => `<option value="${esc(p.id)}">${esc(p.name)} · ${(p.trackIds || []).length + (p.remoteTracks || []).length} 首</option>`).join('')}</select></label>
       <label>列表内容<textarea id="migText" rows="7" placeholder="晴天 - 周杰伦&#10;夜曲 - 周杰伦&#10;起风了 - 买辣椒也用券"></textarea></label>
       <div class="mig-file-row">
         <button class="mini-link" data-mig-file>${icon('import')}选择文件</button>
@@ -10300,7 +10464,7 @@ function openMigrateModal() {
     </div>
     <div class="modal-actions">
       <button class="btn" data-close>取消</button>
-      <button class="btn primary" id="migImport" disabled>导入为歌单</button>
+      <button class="btn primary" id="migImport" disabled>导入</button>
     </div>`;
   const close = () => {
     migration = null;
@@ -10308,6 +10472,13 @@ function openMigrateModal() {
     $('modal').onclick = null;
     card.className = 'modal-card';
   };
+  const syncTarget = () => {
+    const target = String(card.querySelector('#migTarget').value || 'new');
+    card.querySelector('#migNameRow').hidden = target !== 'new';
+    card.querySelector('#migPlaylistRow').hidden = target !== 'existing';
+  };
+  card.querySelector('#migTarget').onchange = syncTarget;
+  syncTarget();
   card.querySelector('[data-close]').onclick = close;
   card.querySelector('[data-mig-file]').onclick = () => card.querySelector('#migFile').click();
   card.querySelector('#migFile').onchange = async e => {

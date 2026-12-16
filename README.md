@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.38.9](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.9)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.9](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.9)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.39.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.39.0)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.39.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.39.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -90,6 +90,13 @@
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
 | 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面只在视口附近懒加载，48 张上限按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
 | 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
+
+## 0.39.0 歌单导入可选目标
+
+- **导入到我喜欢**：歌单搬家的本地匹配曲目可以直接标记为喜欢，不再强制新建歌单。
+- **追加到已有歌单**：选择“我的歌单”后，本地曲目与在线曲目都能并入目标歌单，重复曲目自动跳过。
+- **M3U 导入**：选择 M3U / M3U8 文件后先选目标，可新建、加入我喜欢或追加到已有歌单。
+- **在线曲目边界**：在线歌曲不能直接进入“我喜欢”，界面会提示改选歌单；混合导入时只把本地曲目加入喜欢。
 
 ## 0.38.9 手机端批量操作与更新线路
 
@@ -899,7 +906,7 @@ npm run sync:web       # 把根目录运行所需前端拷到 mobile/www
 npx cap sync android   # 或 npx cap sync ios
 ```
 
-Android 用 `mobile/android` 的 Gradle 工程构建 debug APK；iOS 用 `mobile/ios/App/App.xcodeproj`，最低 iOS 15。两端共用 `mobile/scripts/sync-web.mjs` 的 30 个文件载荷，不复制桌面端 Electron 依赖。`.github/workflows/mobile.yml` 在 Ubuntu 与 macOS 上分别产出 APK 和无签名 IPA，随 `v0.38.9` Release 提供 Android 包；iOS 0.38.9 构建待补，当前仍提供 0.38.8 无签名 IPA，需要 AltStore、Sideloadly 或 Xcode 自签后才能安装，App Store 签名不随仓库分发。
+Android 用 `mobile/android` 的 Gradle 工程构建 debug APK；iOS 用 `mobile/ios/App/App.xcodeproj`，最低 iOS 15。两端共用 `mobile/scripts/sync-web.mjs` 的 30 个文件载荷，不复制桌面端 Electron 依赖。`.github/workflows/mobile.yml` 在 Ubuntu 与 macOS 上分别产出 APK 和无签名 IPA，随 `v0.39.0` Release 提供；iOS 包需要 AltStore、Sideloadly 或 Xcode 自签后才能安装，App Store 签名不随仓库分发。
 
 **纯浏览器 / 局域网（不装桌面版）**：
 
