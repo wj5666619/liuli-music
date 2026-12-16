@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.39.0';
+const APP_VERSION = '0.39.1';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -152,6 +152,8 @@ const EQ_BANDS = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const LYRICS_STYLE_KEY = 'liuli-lyrics-style';
 const LYRIC_TRANS_KEY = 'liuli-lyric-trans';
 const LYRIC_ROMA_KEY = 'liuli-lyric-roma';
+const LYRIC_FONT_KEY = 'liuli-lyric-font-scale';
+const LYRIC_FOLLOW_KEY = 'liuli-lyric-follow';
 const DEFAULT_LYRICS_STYLE = { fontSize: 34, opacity: 1, color: 'accent', lines: 'triple', mode: 'panel', align: 'center', stroke: false, strokeWidth: .65, strokeColor: '#0b0d12' };
 const LYRICS_COLORS = {
   accent: null,
@@ -189,6 +191,8 @@ function readLyricsStyle() {
 let lyricsStyle = readLyricsStyle();
 let lyricTransOn = localStorage.getItem(LYRIC_TRANS_KEY) === '1';
 let lyricRomaOn = localStorage.getItem(LYRIC_ROMA_KEY) === '1';
+let lyricFontScale = clamp(Number(localStorage.getItem(LYRIC_FONT_KEY)) || 1, 0.8, 1.3);
+let lyricFollow = localStorage.getItem(LYRIC_FOLLOW_KEY) !== '0';
 const EQ_PRESETS = {
   flat: { label: '平直', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
   pop: { label: '流行', gains: [0, 1, 2, 1, 0, 0, 1, 2, 1, 0] },
@@ -7388,7 +7392,68 @@ if (lyricsChan) {
 }
 
 /* ---------------- 歌词 ---------------- */
+function lyricSourceLabel(t) {
+  if (!t) return '';
+  if (!state.lyrics.length) return t.remote ? '在线曲目 · 暂无歌词' : '暂无歌词';
+  let src = String(t.lrcSource || (t.lrc ? '本地歌词' : '在线歌词')).trim();
+  if (/^LRCLIB/i.test(src)) src = 'LRCLIB';
+  else if (/^MusicFree|音源/i.test(src)) src = '音源歌词';
+  else if (!src) src = t.remote ? '在线歌词' : '本地歌词';
+  if (src.length > 12) src = src.slice(0, 12) + '…';
+  return `${src} · ${state.lyrics.length} 行`;
+}
+
+function renderLyricMeta() {
+  const el = $('lyrMeta');
+  if (!el) return;
+  const t = currentTrack();
+  el.textContent = t ? lyricSourceLabel(t) : '未播放';
+  el.title = t?.lrcSource ? `歌词来源：${t.lrcSource}` : '';
+}
+
+function applyLyricFont() {
+  const box = $('lyrics');
+  if (box) box.style.setProperty('--lyr-scale', lyricFontScale.toFixed(2));
+  const out = $('lyrFontVal');
+  if (out) {
+    out.textContent = `${Math.round(lyricFontScale * 100)}%`;
+    out.title = lyricFontScale === 1 ? '当前为默认字号' : '点击恢复默认字号';
+  }
+}
+
+function stepLyricFont(delta) {
+  lyricFontScale = clamp(Math.round((lyricFontScale + delta) * 100) / 100, 0.8, 1.3);
+  try { localStorage.setItem(LYRIC_FONT_KEY, String(lyricFontScale)); } catch (e) { /* ignore */ }
+  applyLyricFont();
+  const line = state.lyricEls[state.lyricIndex];
+  if (line) {
+    state.userScrollAt = 0;
+    autoScroll(line);
+  }
+}
+
+function syncLyricFollowButton() {
+  const btn = $('btnLyricFollow');
+  if (!btn) return;
+  btn.classList.toggle('on', lyricFollow);
+  btn.setAttribute('aria-pressed', lyricFollow ? 'true' : 'false');
+  btn.title = lyricFollow ? '跟随当前歌词行；点击可自由浏览' : '跟随已关闭；点击回到当前歌词行';
+}
+
+function setLyricFollow(on) {
+  lyricFollow = !!on;
+  try { localStorage.setItem(LYRIC_FOLLOW_KEY, lyricFollow ? '1' : '0'); } catch (e) { /* ignore */ }
+  syncLyricFollowButton();
+  if (lyricFollow) {
+    state.userScrollAt = 0;
+    const line = state.lyricEls[state.lyricIndex];
+    if (line) autoScroll(line);
+  }
+}
+
 function renderLyrics() {
+  applyLyricFont();
+  renderLyricMeta();
   const box = $('lyrics');
   if (!state.lyrics.length) {
     box.innerHTML = `<div class="lyr-empty">${icon('lyrics')}
@@ -7417,6 +7482,7 @@ function renderLyrics() {
 }
 
 function autoScroll(line) {
+  if (!lyricFollow) return;
   if (Date.now() - state.userScrollAt < 3500) return;
   const box = $('lyrics');
   const r = line.getBoundingClientRect();
@@ -12543,6 +12609,19 @@ function bindEvents() {
   if ($('btnLyricTrans')) $('btnLyricTrans').onclick = () => toggleLyricTranslation();
   if ($('btnLyricRoma')) $('btnLyricRoma').onclick = () => toggleLyricRoma();
   syncLyricTransButton();
+  syncLyricRomaButton();
+  applyLyricFont();
+  syncLyricFollowButton();
+  if ($('btnLyricFollow')) $('btnLyricFollow').onclick = () => setLyricFollow(!lyricFollow);
+  if ($('lyrFontMinus')) $('lyrFontMinus').onclick = () => stepLyricFont(-0.05);
+  if ($('lyrFontPlus')) $('lyrFontPlus').onclick = () => stepLyricFont(0.05);
+  if ($('lyrFontVal')) $('lyrFontVal').onclick = () => {
+    lyricFontScale = 1;
+    try { localStorage.setItem(LYRIC_FONT_KEY, '1'); } catch (e) { /* ignore */ }
+    applyLyricFont();
+    const line = state.lyricEls[state.lyricIndex];
+    if (line) { state.userScrollAt = 0; autoScroll(line); }
+  };
   if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => checkForUpdates(true);
   $('lrcMinus').onclick = () => stepLrcOffset(-0.5);
   $('lrcPlus').onclick = () => stepLrcOffset(0.5);
@@ -14984,7 +15063,7 @@ async function boot() {
 
   // 轻量调试 / 扩展入口：控制台里可直接用 liuli.* 操作播放器
   window.liuli = {
-    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette,
+    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette, renderLyrics, renderLyricMeta,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, openSceneTune, toggleSceneMode, applySceneState, sceneSettings: () => sceneSettings, lyricsStyle: () => lyricsStyle,
