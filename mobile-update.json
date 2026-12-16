@@ -1,43 +1,43 @@
 {
-  "version": "0.39.2",
-  "tag": "v0.39.2",
-  "name": "琉音 0.39.2 · 音源中文名",
-  "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.39.2",
-  "publishedAt": "2026-12-16T02:25:00Z",
-  "notes": "在线音源全部改为中文显示名，并压紧音源按钮间距；44 个音源在 1500 宽下由 4 行收为 3 行，未加载的音源不再显示 0 计数。",
+  "version": "0.40.0",
+  "tag": "v0.40.0",
+  "name": "琉音 0.40.0 · 全平台兼容，老系统也能用",
+  "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0",
+  "publishedAt": "2026-12-16T03:12:00Z",
+  "notes": "新增 Windows 7 / 8.1 与 macOS 10.15 兼容包；旧系统、低内存和低核心设备自动进入轻量模式，关闭毛玻璃与动态光晕，收紧封面与在线缓存。Android 7+ 与 iOS 15+ 边界不变。",
   "assets": {
     "android": {
-      "name": "liuli-music-0.39.2-android-debug.apk",
-      "size": 4850714,
-      "sha256": "25ac330b449c86dd70678ab530cd48ba5d901cd629fbe1cef41551b3cc3667de",
-      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.39.2/liuli-music-0.39.2-android-debug.apk",
+      "name": "liuli-music-0.40.0-android-debug.apk",
+      "size": 4851002,
+      "sha256": "afe45d06281faaae98e24263b0357e7190e52fd901c2a9253f8c6b75e9f52dc9",
+      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.40.0/liuli-music-0.40.0-android-debug.apk",
       "routes": [
         {
           "label": "国内加速 · gh-proxy",
-          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.39.2/liuli-music-0.39.2-android-debug.apk",
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.40.0/liuli-music-0.40.0-android-debug.apk",
           "domestic": true
         },
         {
           "label": "国内加速 · hk.gh-proxy",
-          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.39.2/liuli-music-0.39.2-android-debug.apk",
+          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.40.0/liuli-music-0.40.0-android-debug.apk",
           "domestic": true
         }
       ]
     },
     "ios": {
-      "name": "liuli-music-0.39.2-ios-unsigned.ipa",
-      "size": 1579945,
-      "sha256": "5b94bc07f209ddf33971ac3f0fcab0400e09d0108fef2a4e347db7481cad59c2",
-      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.39.2/liuli-music-0.39.2-ios-unsigned.ipa",
+      "name": "liuli-music-0.40.0-ios-unsigned.ipa",
+      "size": 1580316,
+      "sha256": "c2f7b36889186a4b015bedae9ebf1a893577e3624f64b2cae0a24fc22fca0194",
+      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.40.0/liuli-music-0.40.0-ios-unsigned.ipa",
       "routes": [
         {
           "label": "国内加速 · gh-proxy",
-          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.39.2/liuli-music-0.39.2-ios-unsigned.ipa",
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.40.0/liuli-music-0.40.0-ios-unsigned.ipa",
           "domestic": true
         },
         {
           "label": "国内加速 · hk.gh-proxy",
-          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.39.2/liuli-music-0.39.2-ios-unsigned.ipa",
+          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.40.0/liuli-music-0.40.0-ios-unsigned.ipa",
           "domestic": true
         }
       ]
