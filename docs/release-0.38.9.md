@@ -26,5 +26,5 @@
 ## 安装说明
 
 - Android：覆盖安装即可，签名与 0.38.8 固定签名一致；如果之前装过更早的随机签名包，需要先卸载一次。
-- iOS：仍是无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签。
+- iOS：本轮 iOS 构建未产出，暂时继续提供 0.38.8 无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签。
 - 桌面端：Windows / macOS / Linux 安装包与 0.38.9 同步构建。
