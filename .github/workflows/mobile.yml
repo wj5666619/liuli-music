@@ -13,7 +13,7 @@ on:
       - '.github/workflows/mobile.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android:
@@ -132,6 +132,25 @@ jobs:
     needs: [android, ios]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Read version
+        id: version
+        run: |
+          VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./mobile/package.json','utf8')).version")
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+      - name: List packages
+        run: find artifacts -type f -printf '%f %s bytes\n'
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          files: |
+            artifacts/*.apk
+            artifacts/*.ipa
+          make_latest: false
       - run: |
           echo "### 移动端构建完成" >> $GITHUB_STEP_SUMMARY
           echo "- Android: 可安装 debug APK" >> $GITHUB_STEP_SUMMARY
