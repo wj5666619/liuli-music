@@ -1,0 +1,41 @@
+{
+  "version": "0.38.9",
+  "tag": "v0.38.9",
+  "name": "琉音 0.38.9 · 手机端批量操作与更新线路",
+  "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.38.9",
+  "publishedAt": "2026-12-16T12:00:00Z",
+  "notes": "手机端新增列表多选与批量加入歌单、批量喜欢、批量下一首、批量下载、从歌单移出；音源页恢复聚合搜索与浏览专辑/榜单，其他入口收进“更多”；新增静态更新清单与国内/海外线路测速；切歌预取提前并同时预热后 3 首；精简手机端次要入口。",
+  "assets": {
+    "android": {
+      "name": "liuli-music-0.38.9-android-debug.apk",
+      "size": 4845578,
+      "sha256": "3868dfbb2b2d8dab01070030689d2e69db1f7dc04c78da71aaf86d55cb5b3d49",
+      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.38.9/liuli-music-0.38.9-android-debug.apk",
+      "routes": [
+        {
+          "label": "国内加速 · gh-proxy",
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.38.9/liuli-music-0.38.9-android-debug.apk",
+          "domestic": true
+        },
+        {
+          "label": "国内加速 · hk.gh-proxy",
+          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.38.9/liuli-music-0.38.9-android-debug.apk",
+          "domestic": true
+        }
+      ]
+    },
+    "ios": {
+      "name": "liuli-music-0.38.9-ios-unsigned.ipa",
+      "size": 4845578,
+      "sha256": "3868dfbb2b2d8dab01070030689d2e69db1f7dc04c78da71aaf86d55cb5b3d49",
+      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.38.9/liuli-music-0.38.9-ios-unsigned.ipa",
+      "routes": [
+        {
+          "label": "国内加速 · gh-proxy",
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.38.9/liuli-music-0.38.9-ios-unsigned.ipa",
+          "domestic": true
+        }
+      ]
+    }
+  }
+}
