@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.3';
+const APP_VERSION = '0.41.4';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -8807,6 +8807,15 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
       toast(`无法播放：${err.message || '格式不受支持'}`, true);
     });
     scrobbleStart(t);
+  }
+  /* 预取过的下一首在换入当前播放器时不会再触发 loadedmetadata，
+   * 这里补一次实际时长检查，避免 30 秒试听被无缝预取“带过去”。 */
+  if (autoplay && Number(el.duration) > 0 && looksLikePreview(t, el.duration)) {
+    setTimeout(() => {
+      if (state.currentId !== t.id || player() !== el) return;
+      if (isRemote) repairRemotePreview(t, el.duration);
+      else recoverLocalTrack(t, { preview: true, actual: el.duration });
+    }, 180);
   }
   updateMediaSession(t);
   publishDesktopMedia(true);
