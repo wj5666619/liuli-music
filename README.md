@@ -2,14 +2,14 @@
 
 本地优先、全平台、轻量的网页音乐播放器。封面取色的液态毛玻璃背景、沉浸歌词页、桌面歌词窗、10 段均衡器、频谱可视化、本地无缝播放、Last.fm / ListenBrainz 记录与 Discord Presence，Windows / macOS / Linux / Android / iOS 用同一个代码库。
 
-这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 17 个国内平台音源和 3 个海外公开音源；另有 11 个国内扩展、14 个实测可播放的 DJ / 电音源、6 个海外插件，可在「音源插件」里一键装齐。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或安装的音源插件。
+这是一个**参考 GitHub 上成熟开源播放器的架构与“优点功能”重新实现的独立作品**，不内置、不分发任何版权音源。0.14.0 起，随包只带一份「华语热歌榜 Top 30」的歌名 / 歌手 / 封面元数据，首次启动会自动安装 15 个国内核心音源和 3 个海外公开音源；另有 40 个国内扩展源（含 13 个免费 DJ / 电音源）和 6 个海外插件，可在「音源插件」里一键装齐。音频由这些插件解析，不随包分发版权录音。其余音乐来自你的本地文件或安装的音源插件。
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)
-- Windows 7 / 8.1 兼容包（x64 / 32 位）：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)（文件名含 `win7`）
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
-- macOS 10.15 Catalina 兼容包：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)（文件名含 `catalina-x64`）
+- Windows 安装包与便携版：[Releases v0.41.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.41.0)
+- Windows 7 / 8.1 兼容包（x64 / 32 位）：[Releases v0.41.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.41.0)（文件名含 `win7`）
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.41.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.41.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- macOS 10.15 Catalina 兼容包：[Releases v0.41.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.41.0)（文件名含 `catalina-x64`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -65,7 +65,7 @@
 | 随机不重复 | LX Music / foobar2000 | 随机播放改为洗牌池：一轮内每首只出现一次，播完再重新洗牌，避免连续抽到同一首 |
 | A-B 循环 | museeks / foobar2000 | 沉浸页按当前时间设 A、B 两点，循环播放这一小段；再点一次关闭 |
 | 音源插件加载器 | MusicFree | 自带插件运行时（`liuli.registerSource`），插件以本地 JS / 网络地址安装、可启停删除；首次启动自动装好国内平台音源与 3 个海外基础源 |
-| 国内平台音源目录 | MusicFree / 社区插件 | 默认 17 个国内平台音源：网易云、QQ、酷狗、酷我、咪咕、汽水、千千、华为、5sing、B 站、喜马拉雅、蜻蜓、荔枝、番茄、猫耳、快手、音悦台；另 11 个扩展 |
+| 国内平台音源目录 | MusicFree / 社区插件 | 默认 15 个国内平台音源：网易云、QQ、酷狗、酷我、咪咕、汽水、千千、华为、5sing、B 站、喜马拉雅、蜻蜓、荔枝、番茄、猫耳；快手、音悦台与 13 个 DJ / 电音源放在可选扩展 |
 | 跨平台自动换源 | MusicFree / Musicdl | 热歌榜只带元数据；播放时先试原平台，失败后按「歌名 + 歌手」在其它已装平台搜索同曲并解析，命中后自动切源；会员 / 下架 / 同名不同版本会给出简短原因，完整诊断收进「详情」，不把插件原始日志铺满主界面 |
 | 在线歌词匹配 | YesPlayMusic / MusicFree | 一键从 LRCLIB 搜索同步 LRC，按标题、歌手与时长打分，只采用带时间轴的结果；写入曲目并即时刷新沉浸歌词页 |
 | 自动封面 / 元数据 | YesPlayMusic / MusicFree | 右键「补封面 / 专辑」从 iTunes Search API 匹配封面、专辑与年份，封面转 data URL 存进曲库，离线也能显示 |
@@ -74,7 +74,7 @@
 | ReplayGain 音量标准化 | MusicPlayer2 / foobar2000 | 读取 MP3 TXXX 与 FLAC Vorbis Comment 的 `REPLAYGAIN_TRACK_GAIN` / `ALBUM_GAIN`，在均衡器弹层里开关，按曲目增益自动校正音量 |
 | WebDAV 云备份 | museeks / 自建 | 在「备份 / 恢复」里填自己的 WebDAV 地址、远端文件名和账号，直接上传 / 拉取同一份曲库索引；桌面版由主进程请求，避开浏览器跨域限制 |
 | 递归文件夹监听 | MusicPlayer2 / museeks | Windows / macOS 使用系统递归监听；Linux 为每个子目录单独挂 watcher，新建目录后自动补挂，停止监听时统一释放句柄 |
-| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」按国内 / 海外 / 扩展分组，共 51 个目录条目；支持单个安装、一键安装 / 更新全部（按插件版本识别上游更新），失败项自动补装一轮；新增「音源体检」逐个搜索并取链，结果直接标在列表上；顶部「一行导入」支持插件地址、订阅 JSON、多个链接与 `musicfree://install/...` 深链 |
+| 音源插件市场 / 一行订阅 | MusicFree | 「音源插件」按国内 / 海外 / 扩展分组，共 64 个目录条目；支持单个安装、一键安装 / 更新全部（按插件真实版本识别上游更新），失败项自动补装一轮；新增「音源体检」逐个搜索并取链，结果直接标在列表上；顶部「一行导入」支持插件地址、订阅 JSON、多个链接与 `musicfree://install/...` 深链 |
 | MusicFree 单文件插件兼容 | MusicFree | 直接安装 MusicFree 的 `module.exports` 插件：内置 axios / cheerio / crypto-js / dayjs / he 运行时，映射搜索、专辑 / 歌手 / 歌单 / 排行榜 / 推荐、单曲与歌单导入、评论分页、歌曲信息等协议方法，并兼容 `sheet` / `getMusicSheetInfo` / `getRecommendSheetTags` 等旧命名；同步 MusicFree 1.0.1 的 `romanization` 音译字段、`isBackground` 和声行与结构化歌词能力；播放地址经本机代理转发，支持 Referer / UA 与 Range 拖动；系统 `musicfree://install/<url>` 深链和「用琉音打开 `.js`」都会走同一套风险确认 |
 | 平台链接解析 | MusicFree | 「链接解析」把单曲 / 歌单 / 专辑链接交给已安装的 MusicFree 插件；B 站单视频可直接解析 BV 号，结果可勾选后一键导入为歌单，在线曲目随歌单持久化 |
 | 歌词翻译 / 音译 | YesPlayMusic / MusicFree | 支持双语 LRC、网易云翻译与罗马音、本地 KRC / QRC 逐字歌词；主歌词页与桌面歌词逐行显示，两个开关独立记忆 |
@@ -92,6 +92,14 @@
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
 | 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面只在视口附近懒加载，48 张上限按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
 | 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
+
+## 0.41.0 音源全量更新与聚合搜索提速
+
+- **音源目录 v5**：网易云 `1.9.68`、QQ `1.9.53`、汽水 `1.9.61`、JOOX `1.1.7`、酷狗 `1.9.60`；按插件文件自身版本校准，不盲信上游清单。
+- **64 个音源**：15 个默认国内核心源 + 3 个内置海外源 + 46 个可选扩展；新增 DJ多多、Y2002电音、火龙DJ、DJ秀、djuu、DJ766、82DJ、宝贝DJ、黑色音频、SpaceDJ、DJ6、73DJ、小熊电音。
+- **增量升级**：只更新版本落后或缺失的默认源与已装扩展，不再删全部重装；失败项下次启动自动重试。
+- **聚合搜索渐进显示**：每个源返回就追加，首屏约 1 秒出结果；新增扫描进度、5 分钟单源缓存、相关性排序和简化词补搜。
+- **跨音源歌单搜索**：一次查所有支持歌单的音源，卡片显示来源 / 曲目数，点开直接进歌单详情，支持分页与 8 分钟缓存。
 
 ## 0.40.0 全平台兼容与老系统模式
 

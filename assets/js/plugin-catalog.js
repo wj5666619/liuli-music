@@ -7,7 +7,7 @@
  * IndexedDB 中执行，请只安装你信任的来源。
  * ============================================================ */
 
-export const PLUGIN_CATALOG_VERSION = 4;
+export const PLUGIN_CATALOG_VERSION = 5;
 
 const GH = 'hebijunge/musicfree-plugins';
 const FILE_ROOT = {
@@ -43,9 +43,9 @@ const builtin = (id, name, version, file, badge, desc, region = 'global') => ({
 
 /* 默认安装：国内主流音乐 + 有声平台。启动时只保证这一组可用。 */
 export const PLUGIN_CATALOG = [
-  entry('netease', '网易云音乐', '1.9.67', 'netease-source.plugin.js', '音乐 · 热歌',
+  entry('netease', '网易云音乐', '1.9.68', 'netease-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、歌词、评论与多档音质；部分 VIP / 版权曲目会失败或只给试听。'),
-  entry('qq', 'QQ 音乐', '1.9.52', 'qq-source.plugin.js', '音乐 · 热歌',
+  entry('qq', 'QQ 音乐', '1.9.53', 'qq-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；支持多档音质与登录态。'),
   entry('kugou', '酷狗音乐', '1.9.60', 'kugou-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；VIP / 下架曲目可能无法取链。'),
@@ -53,7 +53,7 @@ export const PLUGIN_CATALOG = [
     '搜索、歌单、排行榜、歌词与评论；支持常用音质档位。'),
   entry('migu', '咪咕音乐', '1.9.39', 'migu-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜与歌词；部分版权曲目需要会员。'),
-  entry('qishui', '汽水音乐', '1.9.60', 'qishui-source.plugin.js', '音乐 · 热歌',
+  entry('qishui', '汽水音乐', '1.9.61', 'qishui-source.plugin.js', '音乐 · 热歌',
     '抖音系曲库，搜索、歌单与歌词；部分内容受版权限制。'),
   entry('qianqian', '千千音乐', '1.1.2', 'qianqian-source.plugin.js', '音乐',
     '搜索、专辑、排行榜与歌单；当前平台曲库接口不稳定，搜索结果可能为空。'),
@@ -74,9 +74,9 @@ export const PLUGIN_CATALOG = [
   entry('missevan', '猫耳 FM', '1.2.0', 'missevan-source.plugin.js', '有声',
     '广播剧、有声漫画与配音内容；DRM 内容无法播放。'),
   official('kuaishou', '快手', '0.0.2', 'kuaishou/index.js', '音乐 · 短视频',
-    '快手短视频热门音乐、翻唱与片段搜索；部分作品只提供视频音轨。'),
+    '快手短视频热门音乐、翻唱与片段搜索；部分作品只提供视频音轨。', true),
   official('yinyuetai', '音悦台', '0.0.1', 'yinyuetai/index.js', '音乐 · MV',
-    'MV、现场与华语歌曲目录；老接口稳定性有限，部分曲目可能失效。'),
+    'MV、现场与华语歌曲目录；老接口稳定性有限，部分曲目可能失效。', true),
 
   /* 可选扩展：不随默认启动安装，用户自己按需点。 */
   entry('1ting', '一听音乐', '1.1.0', '1ting-source.plugin.js', '扩展 · 音乐',
@@ -93,7 +93,7 @@ export const PLUGIN_CATALOG = [
     'YouTube Music 搜索、播放与歌词；0.1.0 早期版本，部分地区需要代理，版权曲目可能只给片段。', true, 'global'),
   entry('agg', '聚合音源', '1.9.22', 'agg-source.plugin.js', '扩展 · 聚合',
     '聚合多个平台的搜索结果与取链；单个平台失败时会尝试其他源。', true),
-  entry('joox', 'JOOX 音乐', '1.1.6', 'joox-source.plugin.js', '扩展 · 音乐',
+  entry('joox', 'JOOX 音乐', '1.1.7', 'joox-source.plugin.js', '扩展 · 音乐',
     '东南亚曲库，搜索与歌单；部分版权曲目需要登录或会员。', true, 'global'),
   entry('htqyy', '好听轻音乐', '1.2.3', 'htqyy-source.plugin.js', '扩展 · 轻音乐',
     '轻音乐、纯音乐与放松歌单；适合作为背景音乐补充。', true),
@@ -139,6 +139,32 @@ export const PLUGIN_CATALOG = [
     '魅力 DJ 舞曲库；免费试听。', true),
   entry('djyule', 'DJ 娱乐', '1.3.1', 'djyule-source.plugin.js', '扩展 · DJ',
     'DJ 娱乐舞曲与串烧；免费公开曲目。', true),
+  entry('djduoduo', 'DJ多多', '1.1.0', 'djduoduo-source.plugin.js', '扩展 · DJ',
+    'DJ多多舞曲与慢摇；免费公开曲目，站点广告偏多。', true),
+  entry('y2002', 'Y2002电音', '1.1.1', 'y2002-source.plugin.js', '扩展 · DJ',
+    'Y2002 中文电音与舞曲；免费试听，部分曲目需跳转站点。', true),
+  entry('huolongdj', '火龙DJ', '1.0.4', 'huolongdj-source.plugin.js', '扩展 · DJ',
+    '火龙DJ 舞曲库；免费公开曲目。', true),
+  entry('djshow', 'DJ秀', '1.0.6', 'djshow.plugin.js', '扩展 · DJ',
+    'DJ秀 舞曲与串烧；免费公开曲目。', true),
+  entry('djuu', 'djuu DJ', '1.2.1', 'djuu-source.plugin.js', '扩展 · DJ',
+    'djuu 电音与舞曲；免费公开曲目。', true),
+  entry('dj766', 'DJ766', '1.4.3', 'dj766-source.plugin.js', '扩展 · DJ',
+    'DJ766 舞曲与串烧；免费试听，部分资源为外链。', true),
+  entry('82dj', '82DJ', '1.2.4', '82dj-source.plugin.js', '扩展 · DJ',
+    '82DJ 舞曲库；免费公开曲目。', true),
+  entry('bibdj', '宝贝DJ', '1.3.1', 'bibdj-source.plugin.js', '扩展 · DJ',
+    '宝贝DJ 舞曲与慢摇；免费公开曲目。', true),
+  entry('hy57', '黑色音频', '1.2.0', 'hy57-source.plugin.js', '扩展 · DJ',
+    '黑色音频电音与舞曲；免费公开曲目。', true),
+  entry('spacedj', 'SpaceDJ', '1.1.2', 'spacedj-source.plugin.js', '扩展 · DJ',
+    'SpaceDJ 电音舞曲；免费公开曲目。', true),
+  entry('dj6', 'DJ6', '1.1.0', 'dj6-source.plugin.js', '扩展 · DJ',
+    'DJ6 舞曲与串烧；免费公开曲目。', true),
+  entry('73dj', '73DJ', '1.1.0', '73dj-source.plugin.js', '扩展 · DJ',
+    '73DJ 舞曲库；免费公开曲目。', true),
+  entry('xxedm', '小熊电音', '1.0.4', 'xxedm-source.plugin.js', '扩展 · DJ',
+    '小熊电音中文电音与舞曲；免费公开曲目。', true),
 
   // 海外公开音源：内置的是官方公开接口，不破解会员 / DRM。
   builtin('audius', 'Audius', '0.1.0', 'assets/plugins/audius.plugin.js', '海外 · 完整曲目',

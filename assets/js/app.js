@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.40.0';
+const APP_VERSION = '0.41.0';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -113,6 +113,7 @@ const state = {
   onlineSource: null,
   onlineList: [],
   onlineLoading: false,
+  onlineProgress: null,
   aggregateOnline: false,
   selectMode: false,
   selectedIds: new Set(),
@@ -2759,6 +2760,14 @@ function onlineHTML() {
       <span>${esc(s.name)}</span>${s.items?.length ? `<em>${s.items.length}</em>` : ''}
     </button>`).join('');
 
+  const playlistReady = playlistSearchSources().length;
+  const scan = state.onlineLoading && state.onlineProgress;
+  const scanDone = scan ? Math.min(scan.done, scan.total) : 0;
+  const scanPct = scan?.total ? Math.round(scanDone / scan.total * 100) : 0;
+  const countText = state.onlineList?.length
+    ? `${state.onlineList.length} 条内容${scan ? ` · 已扫描 ${scanDone}/${scan.total} 源` : ''}`
+    : (scan ? `已扫描 ${scanDone}/${scan.total} 源` : (active.loading ? '加载中…' : (active.searchOnly ? '搜索后出结果' : '待加载')));
+
   const head = `
     <div class="online-head">
       <div class="oh-text">
@@ -2766,13 +2775,14 @@ function onlineHTML() {
         <h2>${esc(active.name)}</h2>
         <div class="hero-stats">
           <span><b>${sources.length}</b> 个音源</span>
-          <span>${state.onlineList?.length ? state.onlineList.length + ' 条内容' : (active.loading ? '加载中…' : (active.searchOnly ? '搜索后出结果' : '待加载'))}</span>
+          <span>${countText}</span>
           <span>${esc(active.desc || '本地插件提供')}</span>
         </div>
       </div>
       <div class="hero-actions online-actions">
         <button class="pill-btn om-core ${state.selectMode ? 'primary' : ''}" data-online="select" title="批量选择">${icon('check')}<span class="om-label">${state.selectMode ? '完成' : '多选'}</span></button>
         <button class="pill-btn om-core ${state.aggregateOnline ? 'primary' : ''}" data-online="aggregate" title="一次搜索全部音源">${icon('search')}<span class="om-label">${state.aggregateOnline ? '聚合已开' : '聚合搜索'}</span></button>
+        ${playlistReady ? `<button class="pill-btn om-core" data-online="sheet" title="跨音源搜索歌单">${icon('queue')}<span class="om-label">搜歌单</span></button>` : ''}
         ${active.mf ? `<button class="pill-btn om-core" data-online="browse" title="浏览专辑与榜单">${icon('chart')}<span class="om-label">浏览专辑 / 榜单</span></button>` : ''}
         <button class="pill-btn om-core" data-online="more" title="更多音源操作">${icon('more')}<span class="om-label">更多</span></button>
       </div>
@@ -2780,10 +2790,10 @@ function onlineHTML() {
     <div class="src-chips">${chips}</div>
     ${active.searchOnly ? `<div class="genre-chips">${ONLINE_GENRES.map(g => `<button class="genre-chip" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}`;
 
-  if (state.onlineLoading || active.loading) {
+  if ((state.onlineLoading && !state.onlineList.length) || active.loading) {
     return `${head}<div class="empty" style="padding:48px 0"><p>正在向音源取内容…</p></div>`;
   }
-  if (active.error) {
+  if (active.error && !state.onlineList.length) {
     return `${head}<div class="empty" style="padding:48px 0">
       <div class="empty-orb">${icon('globe')}</div>
       <h3>这个音源没取到内容</h3>
@@ -2791,7 +2801,7 @@ function onlineHTML() {
       <div class="empty-actions"><button class="pill-btn" data-online="reload">${icon('import')}再试一次</button></div>
     </div>`;
   }
-  return `${head}<div class="list">
+  return `${head}${scan ? `<div class="online-scan"><span>正在并行搜索 ${scan.total} 个音源</span><span class="online-scan-track"><i style="width:${scanPct}%"></i></span><em>${scanDone}/${scan.total}</em></div>` : ''}<div class="list">
     <div class="list-head"><span></span><span></span><span>标题</span><span class="h-album">来源</span><span>时长</span><span style="text-align:right">操作</span></div>
     ${onlineRowsHTML()}</div>`;
 }
@@ -2844,6 +2854,52 @@ const ONLINE_LIST_MAX = 200;
 const ONLINE_GENRES = ['华语流行', '摇滚', '民谣', '电子', '说唱', 'R&B', '爵士', '古典', 'ACG', '纯音乐'];
 let onlineSearchToken = 0;
 
+/* 搜索结果缓存：同一关键词在短时间内重复搜索时直接复用，切源/改错字不再重打全部接口。 */
+const ONLINE_SEARCH_CACHE_TTL = 5 * 60 * 1000;
+const ONLINE_SEARCH_CACHE_MAX = 28;
+const PLAYLIST_SEARCH_CACHE_TTL = 8 * 60 * 1000;
+const PLAYLIST_SEARCH_CACHE_MAX = 24;
+const onlineSearchCache = new Map();
+const playlistSearchCache = new Map();
+let onlineRenderTimer = null;
+
+function normalizeOnlineQuery(q) {
+  return String(q || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+}
+
+function compactSearchText(value) {
+  return String(value || '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+
+function searchTokens(value) {
+  return String(value || '').normalize('NFKC').toLowerCase().split(/\s+/).map(compactSearchText).filter(Boolean);
+}
+
+function simplifyOnlineQuery(q) {
+  const value = normalizeOnlineQuery(q)
+    .replace(/[（(【\[][^）)】\]]*[）)】\]]/g, ' ')
+    .replace(/[·\-—–_/|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return value.length >= 2 && value !== normalizeOnlineQuery(q) ? value : '';
+}
+
+function searchCacheKey(src, q, page = 1) {
+  return `${src?.sourceId || ''}|${page}|${normalizeOnlineQuery(q).toLowerCase()}`;
+}
+
+function cacheGet(map, key, ttl) {
+  const row = map.get(key);
+  if (!row) return null;
+  if (Date.now() - row.at > ttl) { map.delete(key); return null; }
+  return row.value;
+}
+
+function cacheSet(map, key, value, max) {
+  map.set(key, { at: Date.now(), value });
+  while (map.size > max) map.delete(map.keys().next().value);
+}
+
 function onlineRowKey(t) {
   return `${t.id || ''}|${t.title || ''}|${t.artist || ''}|${t.album || ''}|${String(t.url || '').split('?')[0]}`;
 }
@@ -2863,6 +2919,66 @@ function addOnlineRows(rows, src, seen) {
   return added;
 }
 
+function onlineMatchScore(t, q) {
+  const needle = compactSearchText(q);
+  if (!needle) return 0;
+  const title = compactSearchText(t.title);
+  const artist = compactSearchText(t.artist);
+  const album = compactSearchText(t.album);
+  const haystack = `${title} ${artist} ${album}`;
+  let score = 0;
+  if (title === needle) score += 130;
+  else if (title.startsWith(needle)) score += 100;
+  else if (title.includes(needle)) score += 72;
+  else if (needle.includes(title) && title.length >= 2) score += 48;
+  if (artist === needle) score += 60;
+  else if (artist.includes(needle)) score += 30;
+  if (album.includes(needle)) score += 8;
+  const tokens = searchTokens(q);
+  if (tokens.length > 1 && tokens.every(token => haystack.includes(token))) score += 16;
+  if (String(t.format || '').toUpperCase() === 'LOSSLESS') score += 3;
+  return score;
+}
+
+function sortOnlineRowsByRelevance(q) {
+  if (!state.onlineList?.length) return;
+  const scored = state.onlineList.map((t, i) => ({ t, i, score: onlineMatchScore(t, q) }));
+  scored.sort((a, b) => b.score - a.score || a.i - b.i);
+  state.onlineList = scored.map(row => row.t);
+}
+
+function scheduleOnlineProgressiveRender() {
+  if (onlineRenderTimer || !state.onlineLoading) return;
+  onlineRenderTimer = setTimeout(() => {
+    onlineRenderTimer = null;
+    if (state.onlineLoading) renderMain();
+  }, 110);
+}
+
+/* 单个音源取数：统一缓存、超时、健康记录。搜索接口和 list() 音源都走这里。 */
+async function collectOnlineSource(src, q, timeoutMs = 8000) {
+  const key = searchCacheKey(src, q);
+  const cached = cacheGet(onlineSearchCache, key, ONLINE_SEARCH_CACHE_TTL);
+  if (cached) return { src, rows: cached, cached: true };
+  try {
+    let rows = [];
+    if (typeof src.search === 'function') {
+      rows = await withTimeout(Promise.resolve(src.search.call(src, q)), timeoutMs, '搜索超时');
+    } else if (typeof src.list === 'function') {
+      rows = src.items || await withTimeout(Promise.resolve(src.list.call(src)), timeoutMs, '读取列表超时');
+      const needle = compactSearchText(q);
+      rows = (rows || []).filter(x => compactSearchText(`${x.title || ''} ${x.artist || ''} ${x.album || ''}`).includes(needle));
+    }
+    rows = Array.isArray(rows) ? rows : (rows?.data || []);
+    pluginSuccess(pluginHealthKeyForSource(src));
+    cacheSet(onlineSearchCache, key, rows, ONLINE_SEARCH_CACHE_MAX);
+    return { src, rows };
+  } catch (e) {
+    pluginFailure(pluginHealthKeyForSource(src), e.message || String(e));
+    return { src, rows: [], error: e };
+  }
+}
+
 /* 第 2 页只补“更多版本/翻唱/Live”，首屏先出来，不让人干等。 */
 async function loadMoreOnline(q, token, sources = activeSources()) {
   const moreSources = sources.filter(src => typeof src.searchType === 'function' && !sourceCooling(src));
@@ -2878,7 +2994,7 @@ async function loadMoreOnline(q, token, sources = activeSources()) {
     }
   });
   if (token !== onlineSearchToken) return;
-  if (state.view.type !== 'online' || String(state.search || '').trim() !== q) return;
+  if (state.view.type !== 'online' || normalizeOnlineQuery(state.search || '') !== normalizeOnlineQuery(q)) return;
   const seen = new Set((state.onlineList || []).map(onlineRowKey));
   let added = 0;
   for (const r of results) {
@@ -2886,11 +3002,14 @@ async function loadMoreOnline(q, token, sources = activeSources()) {
     added += addOnlineRows(r.rows, r.src, seen);
   }
   if (!added) return;
+  sortOnlineRowsByRelevance(q);
+  pruneOnlineMap();
   renderMain();
   toast(`又补了 ${added} 个版本 / 翻唱 / Live`, false, 2200);
 }
 
 async function searchAllOnline(q, token = ++onlineSearchToken) {
+  const query = normalizeOnlineQuery(q);
   const allSources = activeSources();
   if (!allSources.length) return;
   const sources = allSources.filter(src => !sourceCooling(src));
@@ -2899,59 +3018,93 @@ async function searchAllOnline(q, token = ++onlineSearchToken) {
     toast('已安装音源都在冷却中，点“体检已装”或稍后再试', true, 4000);
     return;
   }
+  const active = sourceById(state.onlineSource);
+  if (active) active.error = null;
   state.onlineLoading = true;
-  renderMain();
-  const results = await mapLimit(sources, 4, async src => {
-    try {
-      let rows = [];
-      if (typeof src.search === 'function') {
-        rows = await withTimeout(Promise.resolve(src.search.call(src, q)), 8000, '搜索超时');
-      } else if (typeof src.list === 'function') {
-        rows = src.items || await withTimeout(Promise.resolve(src.list.call(src)), 8000, '读取列表超时');
-        const needle = q.toLowerCase();
-        rows = (rows || []).filter(x => `${x.title || ''} ${x.artist || ''} ${x.album || ''}`.toLowerCase().includes(needle));
-      }
-      pluginSuccess(pluginHealthKeyForSource(src));
-      return { src, rows: Array.isArray(rows) ? rows : [] };
-    } catch (e) {
-      pluginFailure(pluginHealthKeyForSource(src), e.message || String(e));
-      return { src, rows: [], error: e };
-    }
-  });
-  if (token !== onlineSearchToken) return;
   state.onlineList = [];
+  state.onlineProgress = { done: 0, total: sources.length };
+  renderMain();
   const seen = new Set();
   let failed = 0;
-  for (const r of results) {
-    if (!r || r.error) { failed += 1; continue; }
-    addOnlineRows(r.rows, r.src, seen);
+  let cachedHits = 0;
+  const runSource = async src => {
+    const result = await collectOnlineSource(src, query);
+    if (token !== onlineSearchToken) return;
+    state.onlineProgress.done += 1;
+    if (result.error) failed += 1;
+    else {
+      if (result.cached) cachedHits += 1;
+      addOnlineRows(result.rows, src, seen);
+    }
+    scheduleOnlineProgressiveRender();
+  };
+  await mapLimit(sources, 4, runSource);
+  if (token !== onlineSearchToken) return;
+
+  let altQuery = '';
+  if (!state.onlineList.length) {
+    altQuery = simplifyOnlineQuery(query);
+    if (altQuery) {
+      const altSources = sources.slice(0, Math.min(8, sources.length));
+      state.onlineProgress = { done: 0, total: altSources.length };
+      renderMain();
+      await mapLimit(altSources, 4, async src => {
+        const result = await collectOnlineSource(src, altQuery);
+        if (token !== onlineSearchToken) return;
+        state.onlineProgress.done += 1;
+        if (!result.error) addOnlineRows(result.rows, src, seen);
+        scheduleOnlineProgressiveRender();
+      });
+    }
   }
+  if (token !== onlineSearchToken) return;
   state.onlineLoading = false;
+  state.onlineProgress = null;
+  sortOnlineRowsByRelevance(query);
+  pruneOnlineMap();
   renderMain();
   const skip = cooling ? `，跳过 ${cooling} 个冷却源` : '';
-  toast(`聚合 ${sources.length} 个音源，找到 ${state.onlineList.length} 条${failed ? `，${failed} 个源失败` : ''}${skip}`, !state.onlineList.length, 3400);
-  loadMoreOnline(q, token, sources);
+  const altText = altQuery && state.onlineList.length ? `（原词无结果，用「${altQuery}」补搜）` : '';
+  const cacheText = cachedHits ? `，${cachedHits} 个命中缓存` : '';
+  toast(`聚合 ${sources.length} 个音源，找到 ${state.onlineList.length} 条${altText}${failed ? `，${failed} 个源失败` : ''}${cacheText}${skip}`, !state.onlineList.length, 3600);
+  if (state.onlineList.length) loadMoreOnline(query, token, sources);
 }
 
 async function searchOnline(q) {
+  const query = normalizeOnlineQuery(q);
   const src = sourceById(state.onlineSource) || activeSources()[0];
   if (!src) return;
-  if (!q) { loadOnlineSource(src.sourceId, true); return; }
+  if (!query) { loadOnlineSource(src.sourceId, true); return; }
   const token = ++onlineSearchToken;
-  if (state.aggregateOnline && activeSources().length) { await searchAllOnline(q, token); return; }
+  if (state.aggregateOnline && activeSources().length) { await searchAllOnline(query, token); return; }
   if (typeof src.search !== 'function') {
-    const items = (src.items || []).filter(t => `${t.title} ${t.artist}`.toLowerCase().includes(q.toLowerCase()));
+    const needle = compactSearchText(query);
+    const items = (src.items || []).filter(t => compactSearchText(`${t.title} ${t.artist} ${t.album}`).includes(needle));
     state.onlineList = items;
     renderMain();
     return;
   }
+  const cached = cacheGet(onlineSearchCache, searchCacheKey(src, query), ONLINE_SEARCH_CACHE_TTL);
+  if (cached?.length) {
+    state.onlineList = cached.map(x => normOnline(x, src)).filter(t => !!t.url);
+    src.items = state.onlineList;
+    sortOnlineRowsByRelevance(query);
+    state.onlineLoading = false;
+    state.onlineProgress = null;
+    renderMain();
+    loadMoreOnline(query, token, [src]);
+    return;
+  }
   state.onlineLoading = true;
+  state.onlineProgress = null;
   renderMain();
   if (sourceCooling(src)) toast('这个音源刚连续失败 3 次，正在冷却；本次是手动重试', false, 2800);
   try {
-    const res = await withTimeout(Promise.resolve(src.search.call(src, q)), 12000, '搜索超时');
+    const res = await withTimeout(Promise.resolve(src.search.call(src, query)), 12000, '搜索超时');
     if (token !== onlineSearchToken) return;
-    state.onlineList = (Array.isArray(res) ? res : []).map(x => normOnline(x, src));
+    const rows = Array.isArray(res) ? res : (res?.data || []);
+    cacheSet(onlineSearchCache, searchCacheKey(src, query), rows, ONLINE_SEARCH_CACHE_MAX);
+    state.onlineList = rows.map(x => normOnline(x, src)).filter(t => !!t.url);
     src.items = state.onlineList;
     src.error = null;
     pluginSuccess(pluginHealthKeyForSource(src));
@@ -2961,8 +3114,10 @@ async function searchOnline(q) {
     state.onlineList = [];
   } finally {
     state.onlineLoading = false;
+    sortOnlineRowsByRelevance(query);
+    pruneOnlineMap();
     renderMain();
-    if (token === onlineSearchToken) loadMoreOnline(q, token, [src]);
+    if (token === onlineSearchToken) loadMoreOnline(query, token, [src]);
   }
 }
 
@@ -5815,7 +5970,8 @@ async function installCatalogGroup(entries, { quiet = false, force = false, labe
     });
   }
   if (trackVersion) {
-    await dbSetSetting('pluginCatalogVersion', PLUGIN_CATALOG_VERSION).catch(() => {});
+    // 有失败项时不写目录版本，下次启动会继续只补失败/落后条目，避免一次网络抖动被永久跳过。
+    if (!fail) await dbSetSetting('pluginCatalogVersion', PLUGIN_CATALOG_VERSION).catch(() => {});
     await dbSetSetting('pluginCatalogFailures', errors).catch(() => {});
     await dbSetSetting('pluginCatalogInstalledAt', Date.now()).catch(() => {});
   }
@@ -5947,16 +6103,19 @@ async function ensureDomesticPlugins(savedSettings = {}) {
     if (!coreReady) await installCatalogGroup(CORE_GLOBAL_PLUGIN_MARKET, { quiet: true, label: '海外基础音源' });
     return;
   }
-  // 只替换默认目录里的旧条目，保留用户自己导入的插件和可选扩展音源。
-  const defaultIds = new Set(DEFAULT_PLUGIN_MARKET.map(entry => entry.id));
-  const oldCatalog = state.plugins.filter(p => defaultIds.has(p.catalogId) || defaultIds.has(p.marketId));
-  for (const def of oldCatalog) await removePluginDef(def);
-  const result = await installAllDomesticPlugins({ quiet: true, force: true });
+  // 增量升级：默认音源 + 用户已经装过的扩展音源一起检查版本；
+  // 没装过的扩展不会偷偷下载，用户自己点“一键安装扩展”即可。
+  const installedCatalogIds = new Set(state.plugins.map(p => p.catalogId || p.marketId).filter(Boolean));
+  const targets = [
+    ...DEFAULT_PLUGIN_MARKET,
+    ...EXTENDED_PLUGIN_MARKET.filter(entry => installedCatalogIds.has(entry.id))
+  ];
+  const result = await installCatalogGroup(targets, { quiet: true, label: '音源目录', trackVersion: true });
   await installCatalogGroup(CORE_GLOBAL_PLUGIN_MARKET, { quiet: true, label: '海外基础音源' });
-  if (oldCatalog.length && result.ok) {
-    toast(`已更新 ${oldCatalog.length} 个音源，保留其他插件；新增 ${result.ok} 个国内源 + 3 个海外基础源`, false, 4800);
+  if (result.ok) {
+    toast(`音源目录已升级：更新/补齐 ${result.ok} 个音源${result.skip ? `，${result.skip} 个已是最新` : ''}`, false, 4600);
   } else if (result.fail) {
-    toast(`有 ${result.fail} 个国内平台音源安装失败，可在「音源插件」里重试`, true, 5200);
+    toast(`有 ${result.fail} 个音源更新失败，下次启动会自动重试，也可在「音源插件」里手动安装`, true, 5200);
   }
 }
 
@@ -6476,7 +6635,202 @@ function mfBrowseDownloadTrack(track) {
   downloadOnline(normOnline(track, mfBrowse.source));
 }
 
-async function openMFBrowser(sourceId) {
+/* ---------------- 跨音源歌单搜索 ---------------- */
+let sheetFinder = null;
+let sheetRenderTimer = null;
+
+function playlistSearchSources() {
+  return activeSources().filter(src => {
+    if (!src.mf || typeof src.searchType !== 'function') return false;
+    const types = typeof src.mfTypes === 'function' ? src.mfTypes() : ['music'];
+    return types.includes('playlist');
+  });
+}
+
+function scheduleSheetFinderRender() {
+  if (sheetRenderTimer || !sheetFinder?.loading) return;
+  sheetRenderTimer = setTimeout(() => {
+    sheetRenderTimer = null;
+    if (sheetFinder?.loading) renderSheetFinder();
+  }, 120);
+}
+
+function sheetMatchScore(row, q) {
+  const needle = compactSearchText(q);
+  if (!needle) return 0;
+  const title = compactSearchText(row.title);
+  let score = title === needle ? 100 : title.startsWith(needle) ? 70 : title.includes(needle) ? 45 : 0;
+  if (Number(row.count) > 0) score += Math.min(12, Math.log10(Number(row.count) + 1) * 3);
+  return score;
+}
+
+function sheetFinderCards() {
+  if (!sheetFinder?.rows?.length) return '';
+  return `<div class="mf-grid gsheet-grid">${sheetFinder.rows.map((row, i) => `
+    <button class="mf-card gsheet-item" data-gsheet-open="${i}" title="${esc(row.title)}">
+      <span class="mf-card-cover">${mfBrowseCover(row.cover)}</span>
+      <span class="mf-card-main">
+        <strong>${esc(row.title || '未命名歌单')}</strong>
+        <small>${esc([row.sourceName, row.count ? `${row.count} 首` : '', row.description].filter(Boolean).join(' · ') || '歌单')}</small>
+      </span>
+      <span class="mf-card-kind">歌单</span>
+    </button>`).join('')}</div>`;
+}
+
+function renderSheetFinder() {
+  if (!sheetFinder) return;
+  const body = $('gsheetBody');
+  const foot = $('gsheetFoot');
+  const meta = $('gsheetMeta');
+  if (!body) return;
+  const state = sheetFinder;
+  const done = Math.min(state.progress?.done || 0, state.progress?.total || 0);
+  const total = state.progress?.total || 0;
+  if (meta) {
+    meta.innerHTML = `<span>${state.query ? `「${esc(state.query)}」` : '输入关键词'}</span><span>${done}/${total} 个音源 · ${state.rows.length} 个歌单${state.errors ? ` · ${state.errors} 个失败` : ''}</span>`;
+  }
+  if (!state.rows.length) {
+    body.innerHTML = `<div class="mf-status${state.errors && !state.loading ? ' error' : ''}">${state.loading ? `正在并行查询 ${total} 个音源的歌单…` : (state.errors ? '这些音源的歌单搜索暂时失败，可以换个词或稍后再试。' : '没有找到相关歌单，换个关键词试试。')}</div>`;
+  } else {
+    body.innerHTML = `${sheetFinderCards()}${state.loading ? `<div class="gsheet-loading">正在继续查询其他音源… ${done}/${total}</div>` : ''}`;
+  }
+  if (foot) {
+    if (state.loading) foot.innerHTML = '';
+    else if (state.rows.length && state.isEnd === false) foot.innerHTML = `<button class="btn" data-gsheet-more>加载更多歌单</button>`;
+    else foot.innerHTML = state.rows.length ? `<span class="gsheet-foot-note">已显示 ${state.rows.length} 个歌单</span>` : '';
+  }
+}
+
+async function collectPlaylistSource(src, q, page = 1) {
+  const key = searchCacheKey(src, q, page);
+  const cached = cacheGet(playlistSearchCache, key, PLAYLIST_SEARCH_CACHE_TTL);
+  if (cached) return { src, rows: cached.rows || [], isEnd: cached.isEnd !== false, cached: true };
+  try {
+    const res = await withTimeout(Promise.resolve(src.searchType.call(src, q, page, 'playlist')), 9000, '歌单搜索超时');
+    const rows = Array.isArray(res?.data) ? res.data : [];
+    const isEnd = res?.isEnd !== false;
+    if (rows.length || isEnd) cacheSet(playlistSearchCache, key, { rows, isEnd }, PLAYLIST_SEARCH_CACHE_MAX);
+    pluginSuccess(pluginHealthKeyForSource(src));
+    return { src, rows, isEnd };
+  } catch (e) {
+    pluginFailure(pluginHealthKeyForSource(src), e.message || String(e));
+    return { src, rows: [], isEnd: true, error: e };
+  }
+}
+
+async function runSheetSearch(page = 1, append = false) {
+  const input = $('gsheetQuery');
+  const query = normalizeOnlineQuery(input?.value || '');
+  if (!query) { toast('先输入歌单关键词', true); return; }
+  const allSources = playlistSearchSources();
+  if (!allSources.length) { toast('当前没有支持歌单搜索的 MusicFree 音源', true, 4000); return; }
+  if (!append || !sheetFinder || sheetFinder.query !== query) {
+    sheetFinder = {
+      query, rows: [], seen: new Set(), page: 1,
+      token: uid(), loading: true, isEnd: true, errors: 0,
+      sources: allSources.slice(), ended: new Set(),
+      progress: { done: 0, total: allSources.length }
+    };
+  } else {
+    sheetFinder.page = page;
+    sheetFinder.loading = true;
+    sheetFinder.isEnd = true;
+    sheetFinder.errors = 0;
+  }
+  const state = sheetFinder;
+  const searchSources = page > 1 ? state.sources.filter(src => !state.ended.has(src.sourceId)) : state.sources;
+  if (!searchSources.length) {
+    state.loading = false;
+    state.isEnd = true;
+    renderSheetFinder();
+    return;
+  }
+  state.progress = { done: 0, total: searchSources.length };
+  renderSheetFinder();
+  await mapLimit(searchSources, 4, async src => {
+    const result = await collectPlaylistSource(src, query, page);
+    if (sheetFinder !== state) return;
+    state.progress.done += 1;
+    if (result.error) {
+      state.errors += 1;
+      // 这一页已经失败就不再对同一音源翻页重试，避免“加载更多”被一个坏源拖住。
+      state.ended.add(src.sourceId);
+    } else {
+      if (result.isEnd === false) state.isEnd = false;
+      else state.ended.add(src.sourceId);
+      for (const row of result.rows) {
+        const entity = { ...row, sourceName: src.name };
+        const key = `${src.sourceId}|${entity.id}`;
+        if (state.seen.has(key)) continue;
+        state.seen.add(key);
+        state.rows.push(entity);
+        if (state.rows.length >= 120) break;
+      }
+    }
+    scheduleSheetFinderRender();
+  });
+  if (sheetFinder !== state) return;
+  state.loading = false;
+  state.rows.sort((a, b) => sheetMatchScore(b, query) - sheetMatchScore(a, query));
+  renderSheetFinder();
+}
+
+function openPlaylistSearch(initialQuery = '') {
+  const sources = playlistSearchSources();
+  if (!sources.length) {
+    toast('当前没有支持歌单搜索的 MusicFree 音源；先安装网易云、QQ 音乐或酷狗等音源', true, 4400);
+    return;
+  }
+  const card = $('modalCard');
+  const q0 = normalizeOnlineQuery(initialQuery || state.search || '');
+  sheetFinder = null;
+  $('modal').hidden = false;
+  card.className = 'modal-card mf-browser-card gsheet-card';
+  card.innerHTML = `
+    <div class="mf-head">
+      <div><span class="hero-eyebrow">PLAYLIST FINDER</span><h3>跨音源搜歌单</h3><p>一次查询 ${sources.length} 个支持歌单的音源，点开即可看详情并播放。</p></div>
+      <button class="icon-btn" data-gsheet-close title="关闭">${icon('close')}</button>
+    </div>
+    <div class="mf-searchbar">
+      <input id="gsheetQuery" type="text" placeholder="搜歌单、合集、主题，比如「周杰伦」「夜跑」" value="${esc(q0)}">
+      <button class="btn primary" data-gsheet-search>${icon('search')} 搜索</button>
+    </div>
+    <div class="gsheet-meta" id="gsheetMeta"></div>
+    <div class="mf-body" id="gsheetBody"><div class="mf-status">输入关键词后，会同时搜索所有支持歌单的音源。</div></div>
+    <div class="mf-foot" id="gsheetFoot"></div>`;
+  const close = () => {
+    sheetFinder = null;
+    clearTimeout(sheetRenderTimer);
+    sheetRenderTimer = null;
+    $('modal').hidden = true;
+    $('modal').onclick = null;
+    card.className = 'modal-card';
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  card.querySelector('[data-gsheet-close]').onclick = close;
+  card.querySelector('#gsheetQuery').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); runSheetSearch(1, false); }
+  });
+  card.onclick = async e => {
+    if (e.target.closest('[data-gsheet-close]')) { close(); return; }
+    if (e.target.closest('[data-gsheet-search]')) { await runSheetSearch(1, false); return; }
+    if (e.target.closest('[data-gsheet-more]')) {
+      if (sheetFinder) await runSheetSearch(sheetFinder.page + 1, true);
+      return;
+    }
+    const open = e.target.closest('[data-gsheet-open]');
+    if (open && sheetFinder) {
+      const row = sheetFinder.rows[Number(open.dataset.gsheetOpen)];
+      if (!row) return;
+      const sourceId = row.sourceId;
+      close();
+      await openMFBrowser(sourceId, row);
+    }
+  };
+  if (q0) runSheetSearch(1, false);
+}
+
+async function openMFBrowser(sourceId, initialEntity = null) {
   const src = sourceById(sourceId);
   if (!src?._mfPlugin) { toast('这个音源不是 MusicFree 插件，无法浏览', true); return; }
   const card = $('modalCard');
@@ -6628,6 +6982,13 @@ async function openMFBrowser(sourceId) {
     }
   };
   mfBrowseSetMode(mfBrowse.mode);
+  if (initialEntity) {
+    // 从跨音源歌单结果直接进入详情，不在中间再闪一次推荐页。
+    mfBrowse.mode = 'search';
+    mfBrowseSetMode('search');
+    await mfBrowseOpenDetail(initialEntity, initialEntity.kind || 'playlist');
+    return;
+  }
   if (hasTags) await mfBrowseLoadTags();
   else if (hasTop) await mfBrowseLoadTop();
   else {
@@ -12508,7 +12869,7 @@ function bindEvents() {
       state.search = v;
       if (state.view.type === 'online') searchOnline(v);
       else { renderMain(); $('main').scrollTop = 0; if (vlist) updateVlist(true); }
-    }, 180);
+    }, 280);
   });
   $('clearSearch').onclick = () => {
     searchInput.value = '';
@@ -12803,6 +13164,7 @@ function bindEvents() {
       if (kind === 'more') { openOnlineMore(); return; }
       if (kind === 'link') openLinkModal();
       if (kind === 'browse') openMFBrowser(state.onlineSource);
+      if (kind === 'sheet') openPlaylistSearch(state.search || '');
       if (kind === 'account') openAccountModal();
       if (kind === 'manage') openPluginManager();
       if (kind === 'aggregate') {
