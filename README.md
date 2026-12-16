@@ -6,8 +6,8 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.38.8](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.8)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.8](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.8)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.38.9](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.9)
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.38.9](https://github.com/wj5666619/liuli-music/releases/tag/v0.38.9)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -90,6 +90,14 @@
 | 几千首级别的大曲库 | MusicPlayer2 / museeks | 超过 200 首自动切虚拟列表，只渲染视口附近的行，滚动与点击仍按真实曲目索引 |
 | 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面只在视口附近懒加载，48 张上限按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
 | 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
+
+## 0.38.9 手机端批量操作与更新线路
+
+- **批量选择**：曲库、喜欢、最近、歌单、播放队列与在线音源都能进入多选；支持批量加入我的歌单、批量喜欢、排到下一首、批量下载、从当前歌单移出。
+- **切歌提速**：原音源直链等待从 6 秒缩到约 2.2 秒，0.65 秒后并行启动备用搜索；播放后 0.5–1.3 秒开始预取，一次预热后 3 首。
+- **音源页**：顶部恢复“聚合搜索”“浏览专辑 / 榜单”，链接解析、账号、下载全部、管理插件收进“更多”。
+- **手机精简**：隐藏 M3U 导出、主题切换与 3D 封面流入口，保留检查更新；选项中心新增“版本与更新”。
+- **更新线路**：新增 `mobile-update.json` 静态清单，先读 jsDelivr，再回退 gh-proxy / GitHub raw；下载前测速 GitHub 直连、gh-proxy、hk.gh-proxy，自动选最快线路。
 
 ## 0.38.8 版本显示与残留清理
 
@@ -891,7 +899,7 @@ npm run sync:web       # 把根目录运行所需前端拷到 mobile/www
 npx cap sync android   # 或 npx cap sync ios
 ```
 
-Android 用 `mobile/android` 的 Gradle 工程构建 debug APK；iOS 用 `mobile/ios/App/App.xcodeproj`，最低 iOS 15。两端共用 `mobile/scripts/sync-web.mjs` 的 30 个文件载荷，不复制桌面端 Electron 依赖。`.github/workflows/mobile.yml` 在 Ubuntu 与 macOS 上分别产出 APK 和无签名 IPA，随 `v0.38.8` Release 提供；iOS 包需要 AltStore、Sideloadly 或 Xcode 自签后才能安装，App Store 签名不随仓库分发。
+Android 用 `mobile/android` 的 Gradle 工程构建 debug APK；iOS 用 `mobile/ios/App/App.xcodeproj`，最低 iOS 15。两端共用 `mobile/scripts/sync-web.mjs` 的 30 个文件载荷，不复制桌面端 Electron 依赖。`.github/workflows/mobile.yml` 在 Ubuntu 与 macOS 上分别产出 APK 和无签名 IPA，随 `v0.38.9` Release 提供 Android 包；iOS 0.38.9 构建待补，当前仍提供 0.38.8 无签名 IPA，需要 AltStore、Sideloadly 或 Xcode 自签后才能安装，App Store 签名不随仓库分发。
 
 **纯浏览器 / 局域网（不装桌面版）**：
 
