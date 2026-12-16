@@ -716,7 +716,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
             <li><i aria-hidden="true"></i><span>已解析地址 5 分钟内复用，预取和点击不再重复打音源接口。</span></li>
             <li><i aria-hidden="true"></i><span>下一首只预取第一首并优先进备用 deck，避免三首并发被平台限流。</span></li>
             <li><i aria-hidden="true"></i><span>在线流媒体出错先刷新原音源直链，仍失败才跨平台换源，不再直接报“自动换源失败”。</span></li>
-            <li><i aria-hidden="true"></i><span>预取地址失效会自动删除缓存并在后台修复；实测预热后切歌 29–65ms，长 DJ 串烧约 1 秒内出声。</span></li>
+            <li><i aria-hidden="true"></i><span>预取地址失效会自动删除缓存并在后台修复；实测预热后切歌 29–65ms，类似长 DJ 串烧在预取修复后约 1 秒内出声。</span></li>
           </ul>
           <a class="release-link" href="#download"><span>回到下载</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
         </div>
