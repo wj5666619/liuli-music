@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.2';
+const APP_VERSION = '0.41.3';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -5846,7 +5846,7 @@ function waitRemotePlayable(el, timeout = 2600) {
 }
 
 async function retryRemoteTrack(t) {
-  if (!t || t.file || t._retrying) return;
+  if (!t || (t.file && !t._useRemoteFallback) || t._retrying) return;
   t._retrying = true;
   const oldUrl = t.url;
   const oldSourceId = t.sourceId;
@@ -5894,7 +5894,7 @@ const bindRemoteError = el => {
   el.addEventListener('error', () => {
     if (el !== player()) return;
     const t = trackById(state.currentId) || (lastLoadedTrack && lastLoadedTrack.id === state.currentId ? lastLoadedTrack : null);
-    if (!t || t.file || !t.url) return;
+    if (!t || (t.file && !t._useRemoteFallback) || !t.url) return;
     if (remoteRetryState.id !== t.id) {
       remoteRetryState.id = t.id;
       remoteRetryState.count = 0;
@@ -5905,6 +5905,112 @@ const bindRemoteError = el => {
   });
 };
 bindRemoteError(streamAudio);
+
+/* 有些平台只给 30 秒试听片段，元数据却写着完整时长。
+ * 这类地址播起来不报错，但用户会以为歌被截断了，所以按实际时长识别并换源。 */
+function looksLikePreview(t, actual) {
+  const a = Number(actual) || 0;
+  const want = Number(t?.duration) || 0;
+  if (!isFinite(a) || a <= 0) return false;
+  if (want >= 120) return a < Math.min(95, want * 0.6);
+  if (want >= 90) return a >= 5 && a < want * 0.55;
+  return false;
+}
+
+async function recoverLocalTrack(t, opts = {}) {
+  if (!t || t._localRecovering) return;
+  t._localRecovering = true;
+  const preview = !!opts.preview;
+  toast(preview
+    ? `本地文件只有 ${Math.round(Number(opts.actual) || 0)} 秒，正在寻找完整版本…`
+    : '本地文件无法解码，正在寻找在线音源…', false, 3600);
+  /* 用一份临时副本去搜索，避免把在线音源字段直接写进本地曲目，
+   * 导致下次启动时本地条目被当成在线条目。 */
+  const probe = {
+    id: `probe:${t.id}`,
+    title: t.title,
+    artist: t.artist,
+    album: t.album,
+    duration: t.duration,
+    needsResolve: true,
+    remote: true,
+    url: '',
+    sourceId: '',
+    sourceName: '',
+    platform: ''
+  };
+  try {
+    await ensureMusicFreeResolved(probe, { searchDelay: 150 });
+    if (!probe.url) throw new Error('没有拿到播放地址');
+    t.url = probe.url;
+    t.sourceId = probe.sourceId || '';
+    t.sourceName = probe.sourceName || '';
+    t.platform = probe.platform || '';
+    t.mfItem = probe.mfItem || t.mfItem;
+    t.format = probe.format || t.format;
+    t.quality = probe.quality || t.quality;
+    t.needsResolve = false;
+    t._useRemoteFallback = true;
+    t._previewCheckedUrl = t.url;
+    await loadTrack(t, true, true);
+    await waitRemotePlayable(player(), 2800);
+    toast(preview ? '本地文件是试听片段，已换到在线完整版本' : '本地文件无法解码，已切换到在线音源', false, 3200);
+  } catch (e) {
+    state.playing = false;
+    setPlayIcons();
+    toast(preview ? '本地文件只有试听片段，在线也没找到完整版本' : '本地文件无法播放，在线也没找到可用版本', true, 5200, e?.detail || '');
+  } finally {
+    t._localRecovering = false;
+  }
+}
+
+async function repairRemotePreview(t, actual) {
+  if (!t || t._previewRepairing) return;
+  if (t._previewCheckedUrl && t._previewCheckedUrl === t.url) return;
+  if ((t._previewRepairCount || 0) >= 2) {
+    toast('这首歌在当前音源里只提供试听片段', false, 4200);
+    return;
+  }
+  t._previewRepairing = true;
+  t._previewCheckedUrl = t.url;
+  const old = {
+    url: t.url, sourceId: t.sourceId, sourceName: t.sourceName, platform: t.platform,
+    mfItem: t.mfItem, format: t.format, quality: t.quality
+  };
+  toast(`当前音源只有 ${Math.round(Number(actual) || 0)} 秒试听，正在寻找完整版本…`, false, 3600);
+  try {
+    for (let i = 0; i < 2; i++) {
+      t._previewRepairCount = (t._previewRepairCount || 0) + 1;
+      t.needsResolve = true;
+      t.url = '';
+      remoteResolveCache.delete(remoteResolveKey(t));
+      await ensureMusicFreeResolved(t, { excludeSourceId: t.sourceId, searchDelay: 140 });
+      await loadTrack(t, true, true);
+      await waitRemotePlayable(player(), 2800);
+      const got = Number(player()?.duration) || 0;
+      if (!looksLikePreview(t, got)) {
+        t._previewCheckedUrl = t.url;
+        t._previewRepairCount = 0;
+        toast('已换到完整音源', false, 2400);
+        return;
+      }
+    }
+    t._previewCheckedUrl = t.url;
+    toast('这首歌在可用音源里只有试听片段，已保留试听播放', false, 4600);
+  } catch (e) {
+    /* 换源失败时不要把用户正在听的试听片段也停掉，恢复旧地址继续播。 */
+    Object.assign(t, old);
+    t.needsResolve = false;
+    try {
+      await loadTrack(t, true, true);
+      await waitRemotePlayable(player(), 2400);
+    } catch (err) { /* ignore */ }
+    t._previewCheckedUrl = t.url;
+    toast('没有找到完整版本，先播放试听片段', false, 4600);
+  } finally {
+    t._previewRepairing = false;
+  }
+}
 bindRemoteError(remoteSpare);
 
 /* 在线音源统一中文显示名：插件内部仍用平台 id，界面不暴露英文 slug。 */
@@ -8603,7 +8709,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   clearGaplessPreload();
   rememberPosition();
 
-  const isRemote = !t.file;
+  const isRemote = !t.file || !!t._useRemoteFallback;
   if (isRemote && !remoteMode) audio.pause();  if (!isRemote && remoteMode) streamAudio.pause();
   const oldRemote = remoteMode;
   if (isRemote && !oldRemote) {
@@ -8691,6 +8797,11 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     }).catch(err => {
       /* 切歌/唤醒时旧 play() 会被新 load() 打断，这是正常竞态，不是播放失败。 */
       if (err && err.name === 'AbortError') return;
+      if (loadSeq !== loadTrackSeq || state.currentId !== t.id) return;
+      /* 在线流遇到 NotSupported / 空源时不能只弹红字：交给统一换源逻辑。
+       * 本地文件则优先去找同名在线版本，避免整首歌直接播不了。 */
+      if (isRemote) { retryRemoteTrack(t); return; }
+      if (t.file) { recoverLocalTrack(t); return; }
       state.playing = false;
       setPlayIcons();
       toast(`无法播放：${err.message || '格式不受支持'}`, true);
@@ -13729,6 +13840,11 @@ function bindEvents() {
         }
         return;
       }
+      const local = currentTrack() || lastLoadedTrack;
+      if (local && local.file && !local._useRemoteFallback) {
+        recoverLocalTrack(local);
+        return;
+      }
       toast('这个文件读不出来，可能已被移动或格式不支持', true);
     });
   });
@@ -13738,18 +13854,23 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { statFlush(); scrobbleFinalize(); rememberPosition(); }
   });
-  [audio, spareAudio].forEach(deck => {
+  [audio, spareAudio, streamAudio, remoteSpare].forEach(deck => {
     deck.addEventListener('loadedmetadata', () => {
       if (deck !== player()) return;
       const t = currentTrack();
-      if (t && (!t.duration || Math.abs(t.duration - audio.duration) > 1) && isFinite(audio.duration)) {
-        t.duration = audio.duration;
+      if (t && looksLikePreview(t, deck.duration)) {
+        if (remoteMode) repairRemotePreview(t, deck.duration);
+        else recoverLocalTrack(t, { preview: true, actual: deck.duration });
+        return;
+      }
+      if (t && (!t.duration || Math.abs(t.duration - deck.duration) > 1) && isFinite(deck.duration)) {
+        t.duration = deck.duration;
         dbPut('tracks', t).catch(() => {});
         const row = document.querySelector(`.row[data-id="${t.id}"] .row-dur`);
         if (row) row.textContent = fmtTime(t.duration);
       }
       if (pendingSeek > 0) {
-        try { audio.currentTime = pendingSeek; } catch (e) { /* ignore */ }
+        try { deck.currentTime = pendingSeek; } catch (e) { /* ignore */ }
         if (pendingSeek > 8) toast(`从 ${fmtTime(pendingSeek)} 继续播放`);
         pendingSeek = 0;
       }
@@ -15818,10 +15939,3 @@ setInterval(() => { if (!scrobbleQueueBusy) scheduleScrobbleFlush(0); }, 5 * 60 
 setTimeout(() => scheduleScrobbleFlush(0), 12000);
 
 boot();
-
-
-
-
-
-
-
