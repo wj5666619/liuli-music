@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.4';
+const APP_VERSION = '0.41.5';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -5822,7 +5822,7 @@ const remoteRetryState = { id: '', count: 0 };
 
 /* 在线流媒体出错后先等它真正能播，再宣布重试成功。
  * 只把 src 塞进去就提示「已接上」是假成功，用户会在 1 秒后再次听到失败提示。 */
-function waitRemotePlayable(el, timeout = 2600) {
+function waitRemotePlayable(el, timeout = 4200) {
   return new Promise((resolve, reject) => {
     if (!el || !el.src) return reject(new Error('没有拿到播放地址'));
     if (el.readyState >= 3) return resolve(el);
@@ -5831,11 +5831,17 @@ function waitRemotePlayable(el, timeout = 2600) {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearInterval(watch);
       el.removeEventListener('canplay', ok);
       el.removeEventListener('playing', ok);
       el.removeEventListener('error', fail);
       if (err) reject(err); else resolve(el);
     };
+    /* 某些 CDN 首包较慢：canplay 还没到，但音频已经在走。
+     * 这时不要再判超时，否则会把已经能听的歌误杀。 */
+    const watch = setInterval(() => {
+      if (!el.paused && Number(el.currentTime) > 0.08) finish();
+    }, 100);
     const ok = () => finish();
     const fail = () => finish(new Error('这个在线音源连不上'));
     const timer = setTimeout(() => finish(new Error('在线音源响应超时')), timeout);
@@ -5851,6 +5857,15 @@ async function retryRemoteTrack(t) {
   const oldUrl = t.url;
   const oldSourceId = t.sourceId;
   let lastErr = null;
+  /* 重新拿到同一个地址时，只改 src 不触发新的网络请求，audio 会停在旧的
+   * error 状态里，于是又误报「响应超时」。每次重试前先卸载，强制重连。 */
+  const resetStream = () => {
+    try {
+      streamAudio.pause();
+      streamAudio.removeAttribute('src');
+      streamAudio.load();
+    } catch (e) { /* ignore */ }
+  };
   try {
     /* 第一步：只刷新原音源的直链。音源地址通常 5~10 分钟过期，
      * 重新取一次远比跨平台搜「同名同版本」快，也更容易成功。 */
@@ -5859,8 +5874,9 @@ async function retryRemoteTrack(t) {
     t.url = '';
     try {
       await ensureMusicFreeResolved(t, { searchDelay: 180 });
+      resetStream();
       await loadTrack(t, true, true);
-      await waitRemotePlayable(player(), 2600);
+      await waitRemotePlayable(player(), 4200);
       remoteRetryState.id = t.id;
       remoteRetryState.count = 0;
       toast(`「${t.title}」已重新接上音源`, false, 2400);
@@ -5874,8 +5890,9 @@ async function retryRemoteTrack(t) {
     t.url = '';
     remoteResolveCache.delete(remoteResolveKey(t));
     await ensureMusicFreeResolved(t, { excludeSourceId: oldSourceId, searchDelay: 160 });
+    resetStream();
     await loadTrack(t, true, true);
-    await waitRemotePlayable(player(), 2600);
+    await waitRemotePlayable(player(), 4200);
     remoteRetryState.id = t.id;
     remoteRetryState.count = 0;
     toast(`「${t.title}」已自动换到其它音源`, false, 2600);
@@ -5885,7 +5902,9 @@ async function retryRemoteTrack(t) {
     t.needsResolve = false;
     state.playing = false;
     setPlayIcons();
-    toast(`自动换源失败：${(e && e.message) || (lastErr && lastErr.message) || '没有可用音源'}`, true, 5200, (e && e.detail) || (lastErr && lastErr.detail) || '');
+    if (state.currentId === t.id) {
+      toast(`自动换源失败：${(e && e.message) || (lastErr && lastErr.message) || '没有可用音源'}`, true, 5200, (e && e.detail) || (lastErr && lastErr.detail) || '');
+    }
   } finally {
     t._retrying = false;
   }
@@ -5953,7 +5972,7 @@ async function recoverLocalTrack(t, opts = {}) {
     t._useRemoteFallback = true;
     t._previewCheckedUrl = t.url;
     await loadTrack(t, true, true);
-    await waitRemotePlayable(player(), 2800);
+    await waitRemotePlayable(player(), 4200);
     toast(preview ? '本地文件是试听片段，已换到在线完整版本' : '本地文件无法解码，已切换到在线音源', false, 3200);
   } catch (e) {
     state.playing = false;
@@ -5986,7 +6005,7 @@ async function repairRemotePreview(t, actual) {
       remoteResolveCache.delete(remoteResolveKey(t));
       await ensureMusicFreeResolved(t, { excludeSourceId: t.sourceId, searchDelay: 140 });
       await loadTrack(t, true, true);
-      await waitRemotePlayable(player(), 2800);
+      await waitRemotePlayable(player(), 4200);
       const got = Number(player()?.duration) || 0;
       if (!looksLikePreview(t, got)) {
         t._previewCheckedUrl = t.url;
@@ -6003,7 +6022,7 @@ async function repairRemotePreview(t, actual) {
     t.needsResolve = false;
     try {
       await loadTrack(t, true, true);
-      await waitRemotePlayable(player(), 2400);
+      await waitRemotePlayable(player(), 4200);
     } catch (err) { /* ignore */ }
     t._previewCheckedUrl = t.url;
     toast('没有找到完整版本，先播放试听片段', false, 4600);
@@ -8756,6 +8775,11 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
 
   if (isRemote) {
     preconnectStream(t.url);
+    /* 地址没变但元素已经处于 error 状态时，直接赋同一个 src 不会重新请求；
+     * 先卸载再设，用户手点重播和自动重试都能真正重连。 */
+    if (streamAudio.src === t.url && streamAudio.error) {
+      try { streamAudio.removeAttribute('src'); streamAudio.load(); } catch (e) { /* ignore */ }
+    }
     if (streamAudio.src !== t.url) streamAudio.src = t.url;
   } else {
     ensureGraph();
@@ -13843,10 +13867,6 @@ function bindEvents() {
       if (remoteMode && el === streamAudio) {
         /* 在线流的错误由 retryRemoteTrack 统一处理：先刷原音源，再换平台。
          * 重试期间不要先弹「连不上」，否则用户会先看到红色报错、几秒后又播起来。 */
-        const t = trackById(state.currentId) || lastLoadedTrack;
-        if (t && remoteRetryState.id === t.id && remoteRetryState.count >= 2) {
-          toast('这个在线音源连不上，换个音源或稍后再试', true);
-        }
         return;
       }
       const local = currentTrack() || lastLoadedTrack;
