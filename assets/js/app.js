@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.39.1';
+const APP_VERSION = '0.39.2';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
@@ -2740,7 +2740,7 @@ function onlineHTML() {
 
   const chips = sources.map(s => `
     <button class="src-chip ${s.sourceId === active.sourceId ? 'active' : ''}" data-src="${s.sourceId}">
-      ${icon('globe')}<span>${esc(s.name)}</span>${s.items ? `<em>${s.items.length}</em>` : ''}
+      <span>${esc(s.name)}</span>${s.items?.length ? `<em>${s.items.length}</em>` : ''}
     </button>`).join('');
 
   const head = `
@@ -5553,6 +5553,36 @@ const bindRemoteError = el => {
 bindRemoteError(streamAudio);
 bindRemoteError(remoteSpare);
 
+/* 在线音源统一中文显示名：插件内部仍用平台 id，界面不暴露英文 slug。 */
+const SOURCE_NAME_ZH = {
+  audius: '奥帝斯', itunes: '苹果音乐目录', apple: '苹果音乐', 'apple-music': '苹果音乐目录',
+  'apple music 目录': '苹果音乐目录', 'radio-browser': '全球网络电台',
+  netease: '网易云音乐', qq: 'QQ 音乐', kugou: '酷狗音乐', kuwo: '酷我音乐', migu: '咪咕音乐',
+  qishui: '汽水音乐', qianqian: '千千音乐', huawei: '华为音乐', '5sing': '五星原创',
+  bilibili: '哔哩哔哩', ximalaya: '喜马拉雅', qingting: '蜻蜓 FM', lizhi: '荔枝 FM',
+  fanqie: '番茄畅听', missevan: '猫耳 FM', '猫耳fm': '猫耳 FM', kuaishou: '快手', yinyuetai: '音悦台',
+  '1ting': '一听音乐', lting: '一听音乐', streetvoice: '街声', kuaiyin: '快音',
+  jamendo: 'Jamendo 独立', ytmusic: '优兔音乐', youtube: '优兔视频', joox: 'JOOX 音乐',
+  agg: '聚合音源', htqyy: '好听轻音乐', 'fanqie-audio': '番茄有声书', lrts: '懒人听书',
+  lrcs: '懒人听书', bokantingshu: '博看听书', bookan: '博看听书', neteaseradio: '网易云电台',
+  cctv: '央视听音', xiangsheng: '相声评书', djcsj: 'DJ 串烧集', djci: 'DJ 串烧集',
+  pgdjz: '皮狗 DJ', djkk: 'DJKK 舞曲', ddddj: '清风 DJ', qqdjs: 'QQDJ 舞曲',
+  '36dj': '36DJ 舞曲', '172mix': '172 混音', djyyy: 'DJ 耶耶耶', '54dj': '我是 DJ',
+  dianyinge: '电音阁', mixdj: '混音电台', bobidj: '波比 DJ', djmei: '魅力 DJ',
+  djyule: 'DJ 娱乐', audiomack: '奥迪马克'
+};
+
+function sourceDisplayName(raw, id, pluginId) {
+  const candidates = [id, pluginId, raw].filter(Boolean).map(v => String(v).trim().toLowerCase());
+  for (const c of candidates) {
+    const parts = c.split(':');
+    for (const key of [c, ...parts]) {
+      if (SOURCE_NAME_ZH[key]) return SOURCE_NAME_ZH[key];
+    }
+  }
+  return raw || id || pluginId || '在线音源';
+}
+
 function activatePlugin(def) {
   let list;
   if (def.kind === 'musicfree') {
@@ -5569,7 +5599,8 @@ function activatePlugin(def) {
       sourceId,
       pluginId: def.id,
       pluginName: def.name,
-      name: s.name || def.name
+      rawName: s.name || def.name,
+      name: sourceDisplayName(s.name, s.id, def.id)
     });
   });
 }
@@ -15063,7 +15094,7 @@ async function boot() {
 
   // 轻量调试 / 扩展入口：控制台里可直接用 liuli.* 操作播放器
   window.liuli = {
-    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette, renderLyrics, renderLyricMeta,
+    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette, renderLyrics, renderLyricMeta, sourceDisplayName,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, openSceneTune, toggleSceneMode, applySceneState, sceneSettings: () => sceneSettings, lyricsStyle: () => lyricsStyle,
