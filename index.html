@@ -22,6 +22,7 @@
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20.3 20.3 16.5 16.5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5"/></symbol>
   <symbol id="i-mini" viewBox="0 0 24 24"><path d="M3 9h7V3M21 9h-7V3M3 15h7v6M21 15h-7v6"/></symbol>
@@ -231,6 +232,24 @@
     <button data-view="online"><svg class="ic"><use href="#i-globe"/></svg><span>音源</span></button>
     <button data-view="playlists"><svg class="ic"><use href="#i-music"/></svg><span>歌单</span></button>
   </nav>
+
+  <div class="bulk-bar" id="bulkBar" hidden>
+    <div class="bulk-head">
+      <strong id="bulkCount">点曲目开始选择</strong>
+      <div class="bulk-mini">
+        <button data-bulk="all" id="bulkAll">全选</button>
+        <button data-bulk="clear">清空</button>
+        <button data-bulk="exit">完成</button>
+      </div>
+    </div>
+    <div class="bulk-actions">
+      <button data-bulk="playlist"><svg class="ic"><use href="#i-plus"/></svg><span>歌单</span></button>
+      <button data-bulk="fav" id="bulkFav"><svg class="ic"><use href="#i-heart"/></svg><span>喜欢</span></button>
+      <button data-bulk="next" id="bulkNext"><svg class="ic"><use href="#i-queue"/></svg><span>下一首</span></button>
+      <button data-bulk="download" id="bulkDownload" hidden><svg class="ic"><use href="#i-import"/></svg><span>下载</span></button>
+      <button data-bulk="remove" id="bulkRemove" hidden><svg class="ic"><use href="#i-trash"/></svg><span>移出歌单</span></button>
+    </div>
+  </div>
 </div>
 
 <div class="overlay" id="overlay" aria-hidden="true">

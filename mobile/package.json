@@ -1,6 +1,6 @@
 {
   "name": "liuli-music-mobile",
-  "version": "0.38.8",
+  "version": "0.38.9",
   "private": true,
   "type": "module",
   "description": "琉音 Android / iOS 原生外壳",

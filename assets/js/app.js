@@ -46,10 +46,15 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.38.8';
+const APP_VERSION = '0.38.9';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
+const MOBILE_UPDATE_MANIFESTS = [
+  'https://cdn.jsdelivr.net/gh/wj5666619/liuli-music@main/mobile-update.json',
+  'https://gh-proxy.org/https://raw.githubusercontent.com/wj5666619/liuli-music/main/mobile-update.json',
+  'https://raw.githubusercontent.com/wj5666619/liuli-music/main/mobile-update.json'
+];
 const BRAND_PALETTE = { accent: [265, 78, 66], accent2: [195, 85, 62] };
 const THEME_PACKS = {
   liuli: { name: '琉璃紫', desc: '品牌主色 · 随封面呼吸', accent: [265, 78, 66], accent2: [195, 85, 62] },
@@ -93,6 +98,8 @@ const state = {
   onlineList: [],
   onlineLoading: false,
   aggregateOnline: false,
+  selectMode: false,
+  selectedIds: new Set(),
   watchFolder: '',
   watchSyncing: false,
   plugins: [],
@@ -1482,6 +1489,207 @@ function renderPlaylists() {
     </div>`).join('');
 }
 
+function selectionContextTracks() {
+  if (state.view.type === 'online') return Array.isArray(state.onlineList) ? state.onlineList : [];
+  return visibleTracks();
+}
+
+function selectionContextIds() {
+  return new Set(selectionContextTracks().map(t => t && t.id).filter(Boolean));
+}
+
+function syncSelectionUI() {
+  document.querySelectorAll('.row[data-id], .online-row[data-oid]').forEach(el => {
+    const id = el.dataset.id || el.dataset.oid;
+    const on = state.selectedIds.has(id);
+    el.classList.toggle('selected', on);
+    el.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  updateBulkBar();
+}
+
+function updateBulkBar() {
+  const bar = $('bulkBar');
+  document.body.classList.toggle('selecting', state.selectMode);
+  if (!bar) return;
+  bar.hidden = !state.selectMode;
+  if (!state.selectMode) return;
+  const count = state.selectedIds.size;
+  const tracks = [...state.selectedIds].map(trackById).filter(Boolean);
+  const remote = tracks.filter(t => t.remote).length;
+  const inPlaylist = state.view.type === 'playlist';
+  if ($('bulkCount')) $('bulkCount').textContent = count ? `已选 ${count} 首` : '点曲目开始选择';
+  if ($('bulkAll')) $('bulkAll').textContent = count && count >= selectionContextIds().size ? '取消全选' : '全选';
+  if ($('mobileSelectCount')) $('mobileSelectCount').textContent = count;
+  if ($('bulkFav')) $('bulkFav').hidden = !tracks.some(t => !t.remote);
+  if ($('bulkNext')) $('bulkNext').hidden = !count;
+  if ($('bulkDownload')) $('bulkDownload').hidden = !remote;
+  if ($('bulkRemove')) $('bulkRemove').hidden = !(inPlaylist && count);
+}
+
+function setSelectMode(on) {
+  state.selectMode = !!on;
+  if (!on) state.selectedIds.clear();
+  syncSelectionUI();
+  renderMain();
+}
+
+function resetSelection() {
+  state.selectMode = false;
+  state.selectedIds.clear();
+  document.body.classList.remove('selecting');
+  const bar = $('bulkBar');
+  if (bar) bar.hidden = true;
+}
+
+function toggleSelected(id, force) {
+  if (!id) return;
+  const on = force === undefined ? !state.selectedIds.has(id) : !!force;
+  if (on) state.selectedIds.add(id);
+  else state.selectedIds.delete(id);
+  syncSelectionUI();
+}
+
+function bulkSelectAll() {
+  const ids = selectionContextIds();
+  const all = ids.size > 0 && [...ids].every(id => state.selectedIds.has(id));
+  state.selectedIds.clear();
+  if (!all) ids.forEach(id => state.selectedIds.add(id));
+  syncSelectionUI();
+}
+
+function selectedTracksInOrder() {
+  return selectionContextTracks().filter(t => t && state.selectedIds.has(t.id));
+}
+
+function addTrackToPlaylist(pl, t) {
+  if (!pl || !t) return false;
+  if (t.remote) {
+    pl.remoteTracks = Array.isArray(pl.remoteTracks) ? pl.remoteTracks : [];
+    if (pl.remoteTracks.some(x => x && x.id === t.id)) return false;
+    pl.remoteTracks.push(remoteTrackSnapshot(t));
+    onlineMap.set(t.id, { ...t, remote: true, colors: t.colors || hashPalette(t.title || 'online') });
+  } else {
+    pl.trackIds = Array.isArray(pl.trackIds) ? pl.trackIds : [];
+    if (pl.trackIds.includes(t.id)) return false;
+    pl.trackIds.push(t.id);
+  }
+  return true;
+}
+
+async function openBulkPlaylistPicker() {
+  const tracks = selectedTracksInOrder();
+  if (!tracks.length) { toast('先选中曲目', true); return; }
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.innerHTML = `
+    <h3>加入歌单</h3>
+    <p>把已选的 <strong>${tracks.length}</strong> 首放到：</p>
+    <div class="modal-list" id="plPick">
+      ${state.playlists.filter(p => !p.smart).map(p => `<button data-pick="${p.id}">${icon('music')}<span>${esc(p.name)}</span><span class="n">${(p.trackIds || []).length + (p.remoteTracks || []).length}</span></button>`).join('') || '<div class="pl-empty">还没有歌单</div>'}
+    </div>
+    <div class="modal-actions">
+      <button class="btn" data-close>取消</button>
+      <button class="btn primary" data-newpl>新建歌单并加入</button>
+    </div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; };
+  card.querySelector('[data-close]').onclick = close;
+  card.onclick = async e => {
+    const pick = e.target.closest('[data-pick]');
+    if (pick) {
+      const pl = state.playlists.find(p => p.id === pick.dataset.pick);
+      if (pl) {
+        let added = 0;
+        for (const t of tracks) if (addTrackToPlaylist(pl, t)) added++;
+        await persistPlaylist(pl);
+        setSelectMode(false);
+        renderAll();
+        toast(added ? `已把 ${added} 首加入「${pl.name}」` : `「${pl.name}」里已经都有这些歌`);
+      }
+      close();
+      return;
+    }
+    if (e.target.closest('[data-newpl]')) {
+      close();
+      const name = await promptModal({ title: '新建歌单并加入', desc: `为这 ${tracks.length} 首歌起个名字。`, placeholder: '例如：通勤 / 深夜循环', confirm: '创建并加入' });
+      if (!name) return;
+      const pl = { id: uid(), name: name.trim().slice(0, 40), trackIds: [], remoteTracks: [], createdAt: Date.now() };
+      for (const t of tracks) addTrackToPlaylist(pl, t);
+      state.playlists.push(pl);
+      await dbPut('playlists', pl);
+      setSelectMode(false);
+      renderAll();
+      toast(`已创建「${pl.name}」并加入 ${tracks.length} 首`);
+    }
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+}
+
+function queueSelectedNext() {
+  const tracks = selectedTracksInOrder().filter(t => t.id !== state.currentId);
+  if (!tracks.length) { toast('选中的歌已经在播放或为空', true); return; }
+  const ids = tracks.map(t => t.id);
+  const keep = state.queue.filter(id => !ids.includes(id));
+  const cur = keep.indexOf(state.currentId);
+  keep.splice(cur >= 0 ? cur + 1 : 0, 0, ...ids);
+  state.queue = keep;
+  state.qIndex = state.currentId ? keep.indexOf(state.currentId) : -1;
+  if (state.mode === 'shuffle') resetShufflePool();
+  renderNav();
+  if (state.view.type === 'queue') renderMain();
+  setSelectMode(false);
+  toast(`已把 ${ids.length} 首排到当前歌曲之后`);
+}
+
+async function bulkFavSelected() {
+  const tracks = selectedTracksInOrder().filter(t => !t.remote);
+  if (!tracks.length) { toast('在线曲目不能直接加入「我喜欢」', true); return; }
+  let changed = 0;
+  for (const t of tracks) {
+    if (!t.fav) { t.fav = true; changed++; }
+    await dbPut('tracks', t).catch(() => {});
+  }
+  setSelectMode(false);
+  renderAll();
+  toast(changed ? `已喜欢 ${tracks.length} 首` : '这些歌已经在「我喜欢」里');
+}
+
+function bulkDownloadSelected() {
+  const tracks = selectedTracksInOrder().filter(t => t.remote);
+  if (!tracks.length) { toast('选中的曲目里没有在线歌曲', true); return; }
+  setSelectMode(false);
+  queueDownloads(tracks, { open: true });
+  toast(`已把 ${tracks.length} 首加入下载队列`);
+}
+
+async function bulkRemoveSelected() {
+  if (state.view.type !== 'playlist') return;
+  const pl = state.playlists.find(p => p.id === state.view.id);
+  const tracks = selectedTracksInOrder();
+  if (!pl || !tracks.length) return;
+  const localIds = new Set(tracks.filter(t => !t.remote).map(t => t.id));
+  const remoteIds = new Set(tracks.filter(t => t.remote).map(t => t.id));
+  const before = (pl.trackIds || []).length + (pl.remoteTracks || []).length;
+  pl.trackIds = (pl.trackIds || []).filter(id => !localIds.has(id));
+  pl.remoteTracks = (pl.remoteTracks || []).filter(t => !remoteIds.has(t.id));
+  await persistPlaylist(pl);
+  setSelectMode(false);
+  renderAll();
+  toast(`已从「${pl.name}」移出 ${before - (pl.trackIds.length + (pl.remoteTracks || []).length)} 首`);
+}
+
+function handleBulkAction(kind) {
+  if (kind === 'all') bulkSelectAll();
+  else if (kind === 'clear') { state.selectedIds.clear(); syncSelectionUI(); }
+  else if (kind === 'exit') setSelectMode(false);
+  else if (kind === 'playlist') openBulkPlaylistPicker();
+  else if (kind === 'fav') bulkFavSelected();
+  else if (kind === 'next') queueSelectedNext();
+  else if (kind === 'download') bulkDownloadSelected();
+  else if (kind === 'remove') bulkRemoveSelected();
+}
+
+
 function heroHTML(list) {
   const t = list[0];
   const total = list.reduce((s, x) => s + (x.duration || 0), 0);
@@ -1503,17 +1711,18 @@ function heroHTML(list) {
   const ambient = bgTrack && bgTrack.cover
     ? `<div class="hero-ambient" style="background-image:url('${esc(coverURL(bgTrack))}')"></div>`
     : '';
+  const selectBtn = `<button class="pill-btn ${state.selectMode ? 'primary' : ''}" data-hero="select">${icon('check')}${state.selectMode ? '退出多选' : '多选'}</button>`;
   const actions = state.view.type === 'queue'
-    ? `<button class="pill-btn" data-hero="exportm3u">${icon('export')}导出 M3U</button>
+    ? `${selectBtn}<button class="pill-btn" data-hero="exportm3u">${icon('export')}导出 M3U</button>
        <button class="pill-btn" data-hero="clearqueue">${icon('trash')}清空队列</button>
        <button class="pill-btn primary" data-hero="playall">${icon('play')}从头播放</button>`
     : pl
-    ? `<button class="pill-btn" data-hero="rename">${icon('edit')}重命名</button>
+    ? `${selectBtn}<button class="pill-btn" data-hero="rename">${icon('edit')}重命名</button>
        <button class="pill-btn" data-hero="removepl">${icon('trash')}删除歌单</button>
        ${relink}
        <button class="pill-btn" data-hero="exportm3u">${icon('export')}导出 M3U</button>
        <button class="pill-btn primary" data-hero="playall">${icon('play')}播放全部</button>`
-    : `${back}<button class="pill-btn primary" data-hero="playall">${icon('play')}播放全部</button>
+    : `${selectBtn}${back}<button class="pill-btn primary" data-hero="playall">${icon('play')}播放全部</button>
        <button class="pill-btn" data-hero="shuffle">${icon('music')}随机一首</button>
        <button class="pill-btn" data-hero="exportm3u">${icon('export')}导出 M3U</button>`;
   return `
@@ -1542,10 +1751,13 @@ function rowHTML(t, i, top = null) {
   const variants = trackVariants(t);
   const bestVariant = variants.slice().sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality))[0];
   const qualityBadge = bestVariant ? `<span class="q-badge ${qualityRank(bestVariant.quality) >= 4 ? 'lossless' : ''}">${qualityLabel(bestVariant.quality)}</span>` : '';
+  const selecting = !!state.selectMode;
+  const picked = selecting && state.selectedIds.has(t.id);
   return `
-  <div class="row ${t.id === state.currentId ? 'playing' : ''}${top === null ? '' : ' vrow'}${canDrag ? ' queue-drag' : ''}" data-id="${t.id}" data-i="${i}" draggable="${canDrag}" title="${canDrag ? '拖动调整队列顺序' : ''}"${top === null ? '' : ` style="top:${top}px"`}>
+  <div class="row ${t.id === state.currentId ? 'playing' : ''}${top === null ? '' : ' vrow'}${canDrag ? ' queue-drag' : ''}${selecting ? ' selectable' : ''}${picked ? ' selected' : ''}" data-id="${t.id}" data-i="${i}" draggable="${canDrag}" aria-selected="${picked ? 'true' : 'false'}" title="${canDrag ? '拖动调整队列顺序' : selecting ? '点按选择' : ''}"${top === null ? '' : ` style="top:${top}px"`}>
     <div class="row-num">${i + 1}</div>
     <div class="row-cover">${cover}
+      <span class="row-check">${icon('check')}</span>
       <span class="row-prog"><i style="width:${pp.toFixed(1)}%"></i></span>
       <div class="eq"><div class="eq-bars"><i></i><i></i><i></i><i></i></div></div>
     </div>
@@ -2194,7 +2406,7 @@ function renderMainView() {
     vlist = null;
     return;
   }
-  const header = `<div class="list-head"><span></span><span></span><span>标题</span><span class="h-album">专辑</span><span>时长</span><span style="text-align:right">操作</span></div>`;
+  const header = `${mobileSelectToolsHTML()}<div class="list-head"><span></span><span></span><span>标题</span><span class="h-album">专辑</span><span>时长</span><span style="text-align:right">操作</span></div>`;
   if (list.length <= VLIST_LIMIT) {
     vlist = null;
     listBox.innerHTML = header + list.map(rowHTML).join('');
@@ -2437,9 +2649,9 @@ function pruneOnlineMap() {
 
 function onlineRowsHTML() {
   const rows = state.onlineList.map((t, i) => `
-    <div class="row online-row ${t.id === state.currentId ? 'playing' : ''}" data-oid="${t.id}" data-i="${i}">
+    <div class="row online-row ${t.id === state.currentId ? 'playing' : ''}${state.selectMode ? ' selectable' : ''}${state.selectMode && state.selectedIds.has(t.id) ? ' selected' : ''}" data-oid="${t.id}" data-i="${i}" aria-selected="${state.selectedIds.has(t.id) ? 'true' : 'false'}">
       <div class="row-num">${icon('play')}</div>
-      <div class="row-cover">${t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : icon('globe')}</div>
+      <div class="row-cover">${t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : icon('globe')}<span class="row-check">${icon('check')}</span></div>
       <div class="row-main">
         <span class="row-title">${esc(t.title)}</span>
         <span class="row-sub">${[t.artist, t.license, t.format].filter(Boolean).map(esc).join(' · ')}${trackVariants(t).length ? ` <span class="q-badge ${qualityRank(trackVariants(t).sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality))[0].quality) >= 4 ? 'lossless' : ''}">${qualityLabel(trackVariants(t).sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality))[0].quality)}</span>` : ''}</span>
@@ -2459,6 +2671,46 @@ function onlineRowsHTML() {
   }
   return rows || `<div class="empty"><div class="empty-orb">${icon('globe')}</div><h3>这个音源没有内容</h3><p>换个音源，或点右上角刷新。</p></div>`;
 }
+
+function mobileSelectToolsHTML() {
+  return `<div class="mobile-list-tools">
+    <button class="mini-select ${state.selectMode ? 'active' : ''}" data-hero="select">${icon('check')}${state.selectMode ? '完成' : '多选'}</button>
+    ${state.selectMode ? `<span>已选 <b id="mobileSelectCount">${state.selectedIds.size}</b> 首</span>` : '<span>批量加入歌单、喜欢、下载</span>'}
+  </div>`;
+}
+
+function openOnlineMore() {
+  const active = sourceById(state.onlineSource);
+  if (!active) return;
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.innerHTML = `
+    <h3>${esc(active.name)} · 更多</h3>
+    <p>手机端只保留常用入口，其余操作收在这里。</p>
+    <div class="modal-list">
+      <button data-more="reload">${icon('import')}<span>刷新当前音源</span></button>
+      <button data-more="link">${icon('link')}<span>链接解析</span></button>
+      <button data-more="account">${icon('user')}<span>账号</span></button>
+      ${state.onlineList?.length ? `<button data-more="downloadall">${icon('import')}<span>下载当前全部（${state.onlineList.length}）</span></button>` : ''}
+      <button data-more="manage">${icon('plug')}<span>管理音源插件</span></button>
+    </div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; };
+  card.querySelector('[data-close]').onclick = close;
+  card.onclick = e => {
+    const b = e.target.closest('[data-more]');
+    if (!b) return;
+    close();
+    const kind = b.dataset.more;
+    if (kind === 'reload') loadOnlineSource(state.onlineSource, true);
+    if (kind === 'link') openLinkModal();
+    if (kind === 'account') openAccountModal();
+    if (kind === 'downloadall') queueDownloads(state.onlineList, { open: true });
+    if (kind === 'manage') openPluginManager();
+  };
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+}
+
 
 function onlineHTML() {
   const sources = activeSources();
@@ -2498,14 +2750,11 @@ function onlineHTML() {
           <span>${esc(active.desc || '本地插件提供')}</span>
         </div>
       </div>
-      <div class="hero-actions">
-        <button class="pill-btn ${state.aggregateOnline ? 'primary' : ''}" data-online="aggregate" title="开启后一次搜索全部已安装音源">${icon('search')}${state.aggregateOnline ? '聚合已开' : '聚合搜索'}</button>
-        ${active.mf ? `<button class="pill-btn" data-online="browse">${icon('chart')}浏览专辑 / 榜单</button>` : ''}
-        <button class="pill-btn" data-online="link">${icon('link')}链接解析</button>
-        <button class="pill-btn" data-online="account">${icon('user')}账号</button>
-        <button class="pill-btn" data-online="reload">${icon('import')}刷新</button>
-        ${state.onlineList?.length ? `<button class="pill-btn" data-online="downloadall">${icon('import')}下载全部</button>` : ''}
-        <button class="pill-btn" data-online="manage">${icon('plug')}管理插件</button>
+      <div class="hero-actions online-actions">
+        <button class="pill-btn om-core ${state.selectMode ? 'primary' : ''}" data-online="select" title="批量选择">${icon('check')}<span class="om-label">${state.selectMode ? '完成' : '多选'}</span></button>
+        <button class="pill-btn om-core ${state.aggregateOnline ? 'primary' : ''}" data-online="aggregate" title="一次搜索全部音源">${icon('search')}<span class="om-label">${state.aggregateOnline ? '聚合已开' : '聚合搜索'}</span></button>
+        ${active.mf ? `<button class="pill-btn om-core" data-online="browse" title="浏览专辑与榜单">${icon('chart')}<span class="om-label">浏览专辑 / 榜单</span></button>` : ''}
+        <button class="pill-btn om-core" data-online="more" title="更多音源操作">${icon('more')}<span class="om-label">更多</span></button>
       </div>
     </div>
     <div class="src-chips">${chips}</div>
@@ -2703,6 +2952,8 @@ function playOnlineIndex(i) {
   state.queue = state.onlineList.map(x => x.id);
   state.qIndex = i;
   renderNav();
+  const warmNext = state.onlineList[i + 1];
+  if (warmNext) prefetchRemoteTrack(warmNext);
   loadTrack(item, true);
 }
 
@@ -3777,6 +4028,106 @@ function capacitorPlugin(name) {
   }
 }
 
+function updateAssetRows(asset, platform) {
+  if (!asset || !asset.url) return [];
+  return [{
+    ...asset,
+    platform,
+    name: asset.name || `liuli-music-${platform}`,
+    size: Number(asset.size) || 0,
+    routes: Array.isArray(asset.routes) ? asset.routes.filter(r => r?.url) : []
+  }];
+}
+
+async function fetchMobileUpdateManifest() {
+  let best = null;
+  let bestVersion = '';
+  for (const url of MOBILE_UPDATE_MANIFESTS) {
+    try {
+      const res = await withTimeout(fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } }), 7000, '更新清单超时');
+      if (!res.ok) continue;
+      const raw = await res.json();
+      const latest = String(raw.version || raw.tag || '').replace(/^v/i, '');
+      if (!latest) continue;
+      if (best && cmpVersion(latest, bestVersion) <= 0) continue;
+      best = raw;
+      bestVersion = latest;
+    } catch (e) { /* 换下一条线路 */ }
+  }
+  if (!best) return null;
+  const assets = [
+    ...updateAssetRows(best.assets?.android, 'android'),
+    ...updateAssetRows(best.assets?.ios, 'ios')
+  ];
+  return {
+    ok: true,
+    current: APP_VERSION,
+    latest: bestVersion,
+    hasUpdate: cmpVersion(bestVersion, APP_VERSION) > 0,
+    url: best.releaseUrl || `https://github.com/wj5666619/liuli-music/releases/tag/${best.tag || ('v' + bestVersion)}`,
+    name: best.name || '',
+    notes: best.notes || '',
+    publishedAt: best.publishedAt || '',
+    assets,
+    manifest: true
+  };
+}
+
+function updateRouteCandidates(asset) {
+  const routes = [{ label: 'GitHub 直连', url: asset.url, domestic: false }];
+  for (const r of asset.routes || []) {
+    if (!r?.url || routes.some(x => x.url === r.url)) continue;
+    routes.push({ label: r.label || '备用线路', url: r.url, domestic: !!r.domestic });
+  }
+  return routes;
+}
+
+async function probeUpdateRoute(route) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4500);
+  const start = performance.now();
+  try {
+    const res = await fetch(route.url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-0' },
+      cache: 'no-store',
+      signal: ctrl.signal
+    });
+    const ok = res.ok || res.status === 206;
+    if (!ok) return null;
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) return null;
+    const len = Number(res.headers.get('content-length')) || 0;
+    try { ctrl.abort(); } catch (e) { /* ignore */ }
+    const ms = performance.now() - start;
+    return { ...route, ms, len, ok: true };
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function prefersDomesticRoutes() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    return /^(Asia\/(Shanghai|Chongqing|Urumqi|Hong_Kong|Taipei|Macau))$/.test(tz) || /^Asia\//.test(tz);
+  } catch (e) { return true; }
+}
+
+async function chooseUpdateRoute(asset) {
+  const routes = updateRouteCandidates(asset);
+  if (!mobilePlatform()) return routes[0];
+  if (routes.length === 1) return routes[0];
+  const results = await Promise.all(routes.map(probeUpdateRoute));
+  const ok = results.filter(Boolean).sort((a, b) => a.ms - b.ms);
+  if (ok.length) return ok[0];
+  return prefersDomesticRoutes()
+    ? (routes.find(r => r.domestic) || routes[0])
+    : routes[0];
+}
+
+
 function chooseUpdateAsset(data) {
   if (data?.asset?.url) return data.asset;
   const list = Array.isArray(data?.assets) ? data.assets : [];
@@ -3812,18 +4163,24 @@ async function checkForUpdates(manual = true) {
     if (window.liuliDesktop?.checkUpdate) {
       data = await window.liuliDesktop.checkUpdate();
     } else {
-      const res = await withTimeout(fetch(RELEASE_API, {
-        headers: { Accept: 'application/vnd.github+json' }
-      }), 15000, '更新检查超时');
-      if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
-      const rel = await res.json();
-      const latest = String(rel.tag_name || '').replace(/^v/i, '');
-      data = {
-        ok: true, current: APP_VERSION, latest,
-        hasUpdate: cmpVersion(latest, APP_VERSION) > 0,
-        url: rel.html_url, name: rel.name, notes: rel.body || '', publishedAt: rel.published_at,
-        assets: (rel.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }))
-      };
+      const mobile = mobilePlatform();
+      if (mobile) {
+        data = await fetchMobileUpdateManifest();
+      }
+      if (!data) {
+        const res = await withTimeout(fetch(RELEASE_API, {
+          headers: { Accept: 'application/vnd.github+json' }
+        }), 12000, '更新检查超时');
+        if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
+        const rel = await res.json();
+        const latest = String(rel.tag_name || '').replace(/^v/i, '');
+        data = {
+          ok: true, current: APP_VERSION, latest,
+          hasUpdate: cmpVersion(latest, APP_VERSION) > 0,
+          url: rel.html_url, name: rel.name, notes: rel.body || '', publishedAt: rel.published_at,
+          assets: (rel.assets || []).map(a => ({ name: a.name, size: a.size, url: a.browser_download_url }))
+        };
+      }
     }
   } catch (e) {
     toast('检查更新失败：' + (e.message || '网络错误'), true, 3600);
@@ -3884,14 +4241,19 @@ async function checkForUpdates(manual = true) {
     if (status) status.textContent = text;
   };
   if (install && asset) install.onclick = async () => {
+    let target = asset;
     if (mobile) {
+      install.disabled = true;
+      install.textContent = '正在选择线路…';
+      setProgress(0, '正在测试国内 / 海外更新线路…');
+      target = await chooseUpdateRoute(asset);
+      setProgress(0, `已选线路：${target.label}，正在打开系统浏览器…`);
       const nativeBrowser = capacitorPlugin('Browser');
       if (nativeBrowser?.open) {
-        install.disabled = true;
         try {
-          await nativeBrowser.open({ url: asset.url });
+          await nativeBrowser.open({ url: target.url });
           install.textContent = mobile === 'ios' ? '已在浏览器打开 IPA' : '已在浏览器打开 APK';
-          setProgress(0, `已交给系统浏览器下载 ${asset.name}${asset.size ? ` · ${fmtUpdateSize(asset.size)}` : ''}，${installHint}`);
+          setProgress(0, `${target.label} · ${asset.name}${asset.size ? ` · ${fmtUpdateSize(asset.size)}` : ''}，${installHint}`);
         } catch (e) {
           install.disabled = false;
           setProgress(0, `打开系统浏览器失败：${e.message || '未知错误'}`);
@@ -3902,15 +4264,15 @@ async function checkForUpdates(manual = true) {
     }
     if (!window.liuliDesktop?.downloadUpdate) {
       const a = document.createElement('a');
-      a.href = asset.url;
-      a.download = asset.name;
+      a.href = target.url;
+      a.download = target.name;
       a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       a.remove();
       install.disabled = true;
       install.textContent = mobile ? '已开始下载新版安装包' : '已开始下载安装包';
-      setProgress(0, `浏览器正在下载 ${asset.name}${asset.size ? ` · ${fmtUpdateSize(asset.size)}` : ''}，${installHint}`);
+      setProgress(0, `浏览器正在下载 ${target.name}${target.size ? ` · ${fmtUpdateSize(target.size)}` : ''}，${installHint}`);
       return;
     }
     install.disabled = true;
@@ -5103,18 +5465,29 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     return null;
   })();
 
-  // 正常播放优先只问“这首歌原来的音源”，最多等 7 秒；失败才去全网搜其它版本。
-  // 之前一上来就同时搜 15 个音源，慢源会拖住原本能秒开的原平台地址。
+  // 先给原音源一个很短的窗口；同时提前启动备用音源搜索，避免直链慢时干等 6 秒。
+  let searchStarted = false;
+  let searchAll = Promise.resolve();
+  let searchTimer = null;
+  const startSearch = () => {
+    if (searchStarted || stopped) return searchAll;
+    searchStarted = true;
+    searchAll = runSearchAll().catch(() => {});
+    return searchAll;
+  };
+  searchTimer = setTimeout(startSearch, Math.max(400, Number(opts.searchDelay) || 1000));
   const fastWin = await Promise.race([
     direct,
-    new Promise(resolve => setTimeout(() => resolve(null), opts.directTimeout || 6000))
+    new Promise(resolve => setTimeout(() => resolve(null), Math.max(1800, Number(opts.directTimeout) || 3000)))
   ]);
   if (fastWin?.r) {
     stopped = true;
+    if (searchTimer) clearTimeout(searchTimer);
     return applySuccess(fastWin.attempt, fastWin.r);
   }
 
-  const searchAll = runSearchAll().catch(() => {});
+  if (searchTimer) clearTimeout(searchTimer);
+  startSearch();
   const first = await Promise.race([direct, runner]);
   if (first?.r) {
     stopped = true;
@@ -7557,7 +7930,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     const nt = $('nbTitle'), na = $('nbArtist');
     if (nt) nt.textContent = t.title || '正在打开';
     if (na) na.textContent = '正在连接音源…';
-    try { await hydrateMusicFreeTrack(t); }
+    try { await hydrateMusicFreeTrack(t, { directTimeout: 2200, searchDelay: 650 }); }
     catch (e) {
       if (loadSeq === loadTrackSeq) {
         renderNow();
@@ -7666,7 +8039,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   publishDesktopMedia(true);
   schedulePresence(0);
   if (autoplay && !isRemote) scheduleGaplessPreload(2200);
-  if (autoplay && isRemote) scheduleRemotePrefetch(state.gapless ? 1200 : 2600);
+  if (autoplay && isRemote) scheduleRemotePrefetch(state.gapless ? 500 : 1300);
 }
 
 function nextTrackForPrefetch() {
@@ -7737,16 +8110,34 @@ function preloadRemoteDeck(t) {
   if (remoteSpare.readyState >= 2) mark();
 }
 
-async function prefetchRemoteTrack() {
-  const t = nextTrackForPrefetch();
+function prefetchTargets(count = 3) {
+  if (!state.queue.length || state.mode === 'one') return [];
+  const ids = [];
+  if (state.mode === 'shuffle') {
+    const pool = (state.shufflePool || []).filter(x => x !== state.currentId);
+    for (let i = 0; i < pool.length && ids.length < count; i++) {
+      const id = pool[Math.floor(Math.random() * pool.length)];
+      if (id && !ids.includes(id)) ids.push(id);
+    }
+  } else {
+    if (state.qIndex < 0) return [];
+    for (let step = 1; step <= state.queue.length && ids.length < count; step++) {
+      const id = state.queue[(state.qIndex + step) % state.queue.length];
+      if (id && id !== state.currentId && !ids.includes(id)) ids.push(id);
+    }
+  }
+  return ids.map(trackById).filter(t => t && !t.file && !t._prefetching && (t.url || t.needsResolve));
+}
+
+async function prefetchRemoteTrack(target) {
+  const t = target || nextTrackForPrefetch();
   if (!t) return;
   t._prefetching = true;
   try {
     if (!t.url) {
-      await hydrateMusicFreeTrack(t);
+      await hydrateMusicFreeTrack(t, { directTimeout: 1500, searchDelay: 450 });
       t._prefetchedAt = Date.now();
     }
-    if (t.url && state.mode !== 'shuffle') preloadRemoteDeck(t);
   } catch (e) {
     /* 预取失败不影响当前播放，真正切过去时再重试 */
   } finally {
@@ -7754,13 +8145,21 @@ async function prefetchRemoteTrack() {
   }
 }
 
-function scheduleRemotePrefetch(delay = 2600) {
+async function prefetchRemoteTracks(count = 3) {
+  const targets = prefetchTargets(count);
+  if (!targets.length) return;
+  await Promise.all(targets.map(t => prefetchRemoteTrack(t)));
+  const first = targets[0];
+  if (first?.url && state.mode !== 'shuffle') preloadRemoteDeck(first);
+}
+
+function scheduleRemotePrefetch(delay = 1400) {
   clearTimeout(remotePrefetchTimer);
   const cur = currentTrack();
   if (!cur || !state.playing || cur.file) return;
   remotePrefetchTimer = setTimeout(() => {
     if (state.currentId !== cur.id || !state.playing) return;
-    prefetchRemoteTrack();
+    prefetchRemoteTracks(3);
   }, delay);
 }
 
@@ -11685,6 +12084,7 @@ async function removeTrack(t) {
 const viewKey = v => `${v.type}:${v.id || ''}`;
 
 function setView(type, id = null) {
+  if (state.selectMode) resetSelection();
   const main = $('main');
   if (state.view && main) viewScroll.set(viewKey(state.view), main.scrollTop);
   const key = viewKey({ type, id });
@@ -11728,6 +12128,7 @@ async function handleHeroClick(e) {
   if (!btn) return;
   const kind = btn.dataset.hero;
   const list = visibleTracks();
+  if (kind === 'select') { setSelectMode(!state.selectMode); return; }
   if (kind === 'playall' && list.length) playQueue(list.map(x => x.id), 0);
   if (kind === 'shuffle' && list.length) {
     state.mode = 'shuffle'; renderNow();
@@ -11789,6 +12190,11 @@ function bindEvents() {
     b.addEventListener('click', () => setView(b.dataset.view));
   });
   $('btnMenu').onclick = () => setDrawer(!document.body.classList.contains('drawer-open'));
+  const bulkEl = $('bulkBar');
+  if (bulkEl) bulkEl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-bulk]');
+    if (btn) handleBulkAction(btn.dataset.bulk);
+  });
   document.addEventListener('pointerdown', e => {
     if (!document.body.classList.contains('drawer-open')) return;
     if (!e.target.closest('#sidebar') && !e.target.closest('#btnMenu')) setDrawer(false);
@@ -12096,6 +12502,8 @@ function bindEvents() {
     if (onlineBtn) {
       const kind = onlineBtn.dataset.online;
       if (kind === 'plugins') installAllDomesticPlugins({ quiet: false });
+      if (kind === 'select') { setSelectMode(!state.selectMode); return; }
+      if (kind === 'more') { openOnlineMore(); return; }
       if (kind === 'link') openLinkModal();
       if (kind === 'browse') openMFBrowser(state.onlineSource);
       if (kind === 'account') openAccountModal();
@@ -12152,6 +12560,11 @@ function bindEvents() {
     if (plOpen) { setView('playlist', plOpen.dataset.plOpen); return; }
     const onlineRow = e.target.closest('[data-oid]');
     if (onlineRow) {
+      if (state.selectMode) {
+        e.preventDefault();
+        toggleSelected(onlineRow.dataset.oid);
+        return;
+      }
       const pageBtn = e.target.closest('[data-act="opage"]');
       if (pageBtn) {
         const item = onlineMap.get(onlineRow.dataset.oid);
@@ -12171,6 +12584,11 @@ function bindEvents() {
     if (!row) return;
     const t = trackById(row.dataset.id);
     if (!t) return;
+    if (state.selectMode) {
+      e.preventDefault();
+      toggleSelected(t.id);
+      return;
+    }
     if (act) {
       e.stopPropagation();
       if (act.dataset.act === 'fav') { await toggleFav(t, e); return; }
@@ -13723,6 +14141,12 @@ function openOptionsModal() {
     </section>
 
     <section class="options-section">
+      <div class="options-section-head"><strong>版本与更新</strong><em>v${APP_VERSION}</em></div>
+      <div class="options-hint">${mobilePlatform() ? '手机端会先读静态更新清单，再同时测国内与海外线路，自动选最快的一条打开系统浏览器。' : '桌面端会测速并分片下载，失败自动切换线路。'}</div>
+      <div class="options-actions"><button class="mini-link" data-opt-update>${icon('refresh')}检查更新</button></div>
+    </section>
+
+    <section class="options-section">
       <div class="options-section-head"><strong>更多设置</strong><em>快捷入口</em></div>
       <div class="options-shortcuts">
         <button data-opt-open="appearance">${icon('palette')}<span>外观主题</span></button>
@@ -13834,6 +14258,9 @@ function openOptionsModal() {
     toast('播放选项已恢复默认：列表循环 · 1× · 淡入淡出 · 无缝');
   };
   const go = { appearance: openAppearanceModal, lyrics: openLyricsStyleModal, desktop: openDesktopLyrics, quick: openQuickPanel, scene: openSceneModal, connections: openConnectionsModal, downloads: openDownloadsModal };
+  card.querySelectorAll('[data-opt-update]').forEach(btn => {
+    btn.onclick = () => { close(); checkForUpdates(true); };
+  });
   card.querySelectorAll('[data-opt-open]').forEach(btn => {
     btn.onclick = () => {
       const fn = go[btn.dataset.optOpen];
