@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.1';
+const APP_VERSION = '0.41.2';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -1558,6 +1558,27 @@ function renderNav() {
   renderReportBadge();
 }
 
+function plKeyText(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[\s\-_·.,，。:：()（）[\]【】《》'"“”‘’]/g, '');
+}
+
+// 同一首歌可能同时以本地文件和在线快照存在；标题、歌手与时长接近时视为同一条目。
+function playlistSameTrack(a, b) {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+  const at = plKeyText(a.title || a.name);
+  const bt = plKeyText(b.title || b.name);
+  if (!at || !bt || at !== bt) return false;
+  const aa = plKeyText(a.artist);
+  const ba = plKeyText(b.artist);
+  if (aa && ba && aa !== ba) return false;
+  const ad = Number(a.duration) || 0;
+  const bd = Number(b.duration) || 0;
+  return !ad || !bd || Math.abs(ad - bd) <= 6;
+}
+
 function playlistTracks(p) {
   if (!p) return [];
   if (p.smart) return smartMatches(p);
@@ -1566,7 +1587,20 @@ function playlistTracks(p) {
     if (!onlineMap.has(t.id)) onlineMap.set(t.id, { ...t, remote: true, colors: t.colors || hashPalette(t.title || 'online') });
     return onlineMap.get(t.id);
   });
-  return local.concat(remotes);
+  // 本地优先；同一首歌的在线快照不再重复出现。
+  const out = [];
+  for (const t of local.concat(remotes)) {
+    if (!out.some(x => playlistSameTrack(x, t))) out.push(t);
+  }
+  return out;
+}
+
+function removePlaylistEntry(pl, t) {
+  if (!pl || !t) return 0;
+  const before = (pl.trackIds || []).length + (pl.remoteTracks || []).length;
+  pl.trackIds = (pl.trackIds || []).filter(id => id !== t.id && !playlistSameTrack(trackById(id), t));
+  pl.remoteTracks = (pl.remoteTracks || []).filter(x => x && x.id !== t.id && !playlistSameTrack(x, t));
+  return before - ((pl.trackIds || []).length + (pl.remoteTracks || []).length);
 }
 
 function playlistArtHTML(p, cls = 'pl-art') {
@@ -1771,11 +1805,12 @@ async function bulkRemoveSelected() {
   const pl = state.playlists.find(p => p.id === state.view.id);
   const tracks = selectedTracksInOrder();
   if (!pl || !tracks.length) return;
-  const localIds = new Set(tracks.filter(t => !t.remote).map(t => t.id));
-  const remoteIds = new Set(tracks.filter(t => t.remote).map(t => t.id));
   const before = (pl.trackIds || []).length + (pl.remoteTracks || []).length;
-  pl.trackIds = (pl.trackIds || []).filter(id => !localIds.has(id));
-  pl.remoteTracks = (pl.remoteTracks || []).filter(t => !remoteIds.has(t.id));
+  pl.trackIds = (pl.trackIds || []).filter(id => {
+    const row = trackById(id);
+    return !tracks.some(t => t.id === id || playlistSameTrack(row, t));
+  });
+  pl.remoteTracks = (pl.remoteTracks || []).filter(row => !tracks.some(t => t.id === row.id || playlistSameTrack(row, t)));
   await persistPlaylist(pl);
   setSelectMode(false);
   renderAll();
@@ -8871,12 +8906,14 @@ function playNext(t) {
 }
 
 async function removeFromQueue(t) {
-  const i = state.queue.indexOf(t.id);
-  if (i < 0) return;
+  if (!state.queue.includes(t.id)) return;
   if (t.id === state.currentId) { toast('当前播放的曲目不能从队列移除', true); return; }
-  state.queue.splice(i, 1);
+  // 队列里可能有重复 id，一次全部移除，避免提示已移除但列表仍留着。
+  state.queue = state.queue.filter(id => id !== t.id);
   state.shufflePool = state.shufflePool.filter(id => id !== t.id);
-  if (state.qIndex > i) state.qIndex--;
+  const currentIndex = state.queue.indexOf(state.currentId);
+  if (currentIndex >= 0) state.qIndex = currentIndex;
+  else state.qIndex = Math.min(state.qIndex, Math.max(0, state.queue.length - 1));
   renderNav();
   if (state.view.type === 'queue') renderMain();
   toast('已从队列移除');
@@ -10196,9 +10233,12 @@ async function persistPlaylist(pl) {
 async function removeRemoteFromPlaylist(t) {
   const pl = state.playlists.find(p => p.id === state.view.id);
   if (!pl || state.view.type !== 'playlist') { toast('这首在线歌曲不在当前歌单里', true); return; }
-  pl.remoteTracks = (pl.remoteTracks || []).filter(x => x.id !== t.id);
+  // 在线快照与下载后的本地条目可能指向同一首歌，两处一起移除，避免列表里又出现同名条目。
+  removePlaylistEntry(pl, t);
+  state.selectedIds.delete(t.id);
   await persistPlaylist(pl);
   renderAll();
+  if (state.selectMode) syncSelectionUI();
   toast('已从歌单移除');
 }
 
@@ -12876,7 +12916,7 @@ async function toggleFav(t, ev) {
     if (btn) btn.classList.toggle('faved', t.fav);
   }
   $('nbFav').classList.toggle('faved', t.id === state.currentId && t.fav);
-  if (state.view.type === 'favorites' && !state.search) renderMain();
+  if (state.view.type === 'favorites') renderMain();
   renderNav();
   updateLyric(player().currentTime || 0);
 }
@@ -12897,9 +12937,11 @@ async function removeTrack(t) {
   if (state.view.type === 'playlist') {
     const pl = state.playlists.find(p => p.id === state.view.id);
     if (!pl) return;
-    pl.trackIds = pl.trackIds.filter(id => id !== t.id);
+    removePlaylistEntry(pl, t);
+    state.selectedIds.delete(t.id);
     await persistPlaylist(pl);
     renderAll();
+    if (state.selectMode) syncSelectionUI();
     toast('已从歌单移除');
     return;
   }
@@ -12909,6 +12951,11 @@ async function removeTrack(t) {
   state.tracks = state.tracks.filter(x => x.id !== t.id);
   state.queue = state.queue.filter(id => id !== t.id);
   state.shufflePool = state.shufflePool.filter(id => id !== t.id);
+  // 本地条目删掉后，各歌单里对应的条目（含同曲在线快照）也一起清理，避免残留幽灵行。
+  for (const pl of state.playlists) {
+    if (removePlaylistEntry(pl, t)) await persistPlaylist(pl);
+  }
+  onlineMap.delete(t.id);
   coverURLs.delete(t.id);
   if (state.currentId === t.id) {
     const el = player();
@@ -12920,7 +12967,9 @@ async function removeTrack(t) {
     renderLyrics();
     applyPalette(BRAND_PALETTE);
   }
+  state.selectedIds.delete(t.id);
   renderAll();
+  if (state.selectMode) syncSelectionUI();
   toast('已移除');
 }
 
