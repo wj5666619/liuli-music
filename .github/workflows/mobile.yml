@@ -130,6 +130,7 @@ jobs:
   release-note:
     name: Build summary
     needs: [android, ios]
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
