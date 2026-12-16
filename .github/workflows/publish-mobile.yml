@@ -1,0 +1,36 @@
+name: Publish mobile packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Actions run id containing APK/IPA artifacts'
+        required: true
+      version:
+        description: 'Version without v prefix, e.g. 0.41.1'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+          merge-multiple: true
+      - name: List packages
+        run: find artifacts -type f -printf '%f %s bytes\n'
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          files: |
+            artifacts/*.apk
+            artifacts/*.ipa
+          overwrite_files: true
+          make_latest: false
