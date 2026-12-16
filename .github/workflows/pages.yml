@@ -30,7 +30,7 @@ jobs:
       - name: Stage static site
         run: |
           mkdir -p _site/official
-          cp index.html lyrics-win.html manifest.webmanifest sw.js _site/
+          cp index.html lyrics-win.html manifest.webmanifest sw.js mobile-update.json _site/
           cp official/index.html _site/official/index.html
           cp -r assets _site/
       - uses: actions/upload-pages-artifact@v3
