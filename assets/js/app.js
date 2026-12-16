@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.0';
+const APP_VERSION = '0.41.1';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -282,6 +282,89 @@ let gaplessSwap_busy = false;
 let loadTrackSeq = 0;
 let remotePrefetchTimer = null;
 const fadeTimers = new WeakMap();
+
+/* 在线播放提速：URL 短缓存、并发去重、流媒体域名预热。
+   同一首歌在预取和真正切歌之间只解析一次，已解析的直链 5 分钟内直接复用。 */
+const REMOTE_RESOLVE_TTL = 5 * 60 * 1000;
+const REMOTE_RESOLVE_CACHE_MAX = 80;
+const remoteResolveCache = new Map();
+const preconnectedOrigins = new Set();
+
+function remoteResolveKey(t) {
+  return `${t?.id || ''}|${t?.title || ''}|${t?.artist || ''}`.toLowerCase();
+}
+
+function pruneRemoteResolveCache() {
+  const now = Date.now();
+  for (const [key, row] of remoteResolveCache) {
+    if (!row || now - row.at > REMOTE_RESOLVE_TTL) remoteResolveCache.delete(key);
+  }
+  while (remoteResolveCache.size > REMOTE_RESOLVE_CACHE_MAX) {
+    remoteResolveCache.delete(remoteResolveCache.keys().next().value);
+  }
+}
+
+function readRemoteResolveCache(t) {
+  const key = remoteResolveKey(t);
+  const row = remoteResolveCache.get(key);
+  if (!row) return null;
+  if (Date.now() - row.at > REMOTE_RESOLVE_TTL) {
+    remoteResolveCache.delete(key);
+    return null;
+  }
+  return row;
+}
+
+function rememberRemoteResolve(t, r) {
+  if (!t || !r?.url) return;
+  remoteResolveCache.set(remoteResolveKey(t), {
+    url: r.url,
+    format: r.format || t.format || '',
+    quality: r.quality || t.quality || '',
+    sourceId: t.sourceId || '',
+    sourceName: t.sourceName || '',
+    platform: t.platform || '',
+    mfItem: t.mfItem || null,
+    at: Date.now()
+  });
+  pruneRemoteResolveCache();
+}
+
+function applyCachedResolve(t) {
+  const row = readRemoteResolveCache(t);
+  if (!row?.url) return false;
+  t.url = row.url;
+  t.needsResolve = false;
+  t._prefetchedAt = row.at;
+  if (row.format) t.format = row.format;
+  if (row.quality) t.quality = row.quality;
+  if (row.sourceId) t.sourceId = row.sourceId;
+  if (row.sourceName) t.sourceName = row.sourceName;
+  if (row.platform) t.platform = row.platform;
+  if (row.mfItem) t.mfItem = row.mfItem;
+  preconnectStream(row.url);
+  return true;
+}
+
+function preconnectStream(url) {
+  if (!url || typeof url !== 'string') return;
+  try {
+    const u = new URL(url, location.href);
+    if (!/^https?:$/.test(u.protocol) || u.origin === location.origin) return;
+    if (preconnectedOrigins.has(u.origin) || preconnectedOrigins.size > 24) return;
+    preconnectedOrigins.add(u.origin);
+    const link = document.createElement('link');
+    link.rel = 'preconnect';
+    link.href = u.origin;
+    link.crossOrigin = 'anonymous';
+    document.head.appendChild(link);
+    const dns = document.createElement('link');
+    dns.rel = 'dns-prefetch';
+    dns.href = u.origin;
+    document.head.appendChild(dns);
+  } catch (e) { /* URL 不合法时忽略 */ }
+}
+
 function fadeElement(el, to, ms, onDone) {
   if (!el) { if (onDone) onDone(); return; }
   const prev = fadeTimers.get(el);
@@ -5437,8 +5520,8 @@ async function mapLimit(items, limit, worker) {
   return out;
 }
 
-const MF_SEARCH_TIMEOUT = 15000;
-const MF_RESOLVE_TIMEOUT = 22000;
+const MF_SEARCH_TIMEOUT = 10000;
+const MF_RESOLVE_TIMEOUT = 12000;
 
 function mfRetryableError(e) {
   return /超时|timeout|network|failed to fetch|fetch failed|连不上|连接|socket|ECONN|ENOTFOUND|ETIMEDOUT|503|502|429/i.test(String(e?.message || e || ''));
@@ -5448,7 +5531,7 @@ async function mfRetryOnce(fn, label) {
   try { return await fn(); }
   catch (e) {
     if (!mfRetryableError(e)) throw e;
-    await new Promise(r => setTimeout(r, 700));
+    await new Promise(r => setTimeout(r, 280));
     try { return await fn(); }
     catch (e2) {
       if (e2 && !e2.message.includes(label)) e2.message = `${label}：${e2.message || e2}`;
@@ -5457,8 +5540,22 @@ async function mfRetryOnce(fn, label) {
   }
 }
 
+/* 预取与用户点击共用同一份解析 Promise：切歌时如果预取还在跑，
+   不会重新发一轮搜索/取源，而是直接等同一个结果。 */
+function ensureMusicFreeResolved(t, opts = {}) {
+  if (!t?.needsResolve) return Promise.resolve(t);
+  if (applyCachedResolve(t)) return Promise.resolve(t);
+  if (t._resolvePromise) return t._resolvePromise;
+  const p = hydrateMusicFreeTrack(t, opts).finally(() => {
+    if (t._resolvePromise === p) t._resolvePromise = null;
+  });
+  t._resolvePromise = p;
+  return p;
+}
+
 async function hydrateMusicFreeTrack(t, opts = {}) {
   if (!t || !t.needsResolve) return t;
+  if (applyCachedResolve(t)) return t;
   const strip = s => String(s || '').toLowerCase()
     .replace(/[（(【\[][^）)】\]]*[）)】\]]/g, ' ')
     .replace(/[\s\-_·•・,，.。:：/\\()（）[\]【】《》<>「」『』'"!！?？+&]/g, '');
@@ -5536,6 +5633,8 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     if (r.format) t.format = r.format;
     if (r.quality) t.quality = r.quality;
     if (attempt.sourceName) t.sourceName = attempt.sourceName;
+    rememberRemoteResolve(t, r);
+    preconnectStream(r.url);
     return t;
   };
 
@@ -5559,7 +5658,14 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
   const isAudioBookSource = src => /ximalaya|qingting|lizhi|fanqie|missevan|喜马拉雅|蜻蜓|荔枝|番茄|猫耳/i.test(sourceLabel(src));
   const baseCandidates = sources.filter(src => src !== own && src.sourceId !== skipId && typeof src.search === 'function');
   const musicCandidates = baseCandidates.filter(src => !isAudioBookSource(src));
-  const searchSources = musicCandidates.length ? musicCandidates : baseCandidates;
+  const searchHealthRank = src => {
+    const row = pluginHealth.get(pluginHealthKeyForSource(src));
+    if (!row) return 0;
+    return (row.ok ? 2 : 0) + (row.playable ? 2 : 0) - (sourceCooling(src) ? 3 : 0);
+  };
+  const searchSources = (musicCandidates.length ? musicCandidates : baseCandidates)
+    .slice()
+    .sort((a, b) => searchHealthRank(b) - searchHealthRank(a));
   const hitQueue = [];
   let wakeResolver = null;
   let searchesDone = false;
@@ -5640,7 +5746,8 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     return null;
   })();
 
-  // 先给原音源一个很短的窗口；同时提前启动备用音源搜索，避免直链慢时干等 6 秒。
+  // 备用搜索 240ms 后就开始；原音源直链和备用搜索结果谁先可用就用谁，
+  // 不再固定等原音源 2.2 秒才接受备用结果。
   let searchStarted = false;
   let searchAll = Promise.resolve();
   let searchTimer = null;
@@ -5650,24 +5757,15 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     searchAll = runSearchAll().catch(() => {});
     return searchAll;
   };
-  searchTimer = setTimeout(startSearch, Math.max(400, Number(opts.searchDelay) || 1000));
-  const fastWin = await Promise.race([
-    direct,
-    new Promise(resolve => setTimeout(() => resolve(null), Math.max(1800, Number(opts.directTimeout) || 3000)))
-  ]);
-  if (fastWin?.r) {
-    stopped = true;
-    if (searchTimer) clearTimeout(searchTimer);
-    return applySuccess(fastWin.attempt, fastWin.r);
-  }
-
-  if (searchTimer) clearTimeout(searchTimer);
-  startSearch();
+  searchTimer = setTimeout(startSearch, Math.max(180, Number(opts.searchDelay) || 240));
   const first = await Promise.race([direct, runner]);
   if (first?.r) {
     stopped = true;
+    if (searchTimer) clearTimeout(searchTimer);
     return applySuccess(first.attempt, first.r);
   }
+  if (searchTimer) clearTimeout(searchTimer);
+  startSearch();
   const winner = await runner;
   if (winner) return applySuccess(winner.attempt, winner.r);
   const directLate = await direct;
@@ -5686,23 +5784,73 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
 }
 
 const remoteRetryState = { id: '', count: 0 };
+
+/* 在线流媒体出错后先等它真正能播，再宣布重试成功。
+ * 只把 src 塞进去就提示「已接上」是假成功，用户会在 1 秒后再次听到失败提示。 */
+function waitRemotePlayable(el, timeout = 2600) {
+  return new Promise((resolve, reject) => {
+    if (!el || !el.src) return reject(new Error('没有拿到播放地址'));
+    if (el.readyState >= 3) return resolve(el);
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      el.removeEventListener('canplay', ok);
+      el.removeEventListener('playing', ok);
+      el.removeEventListener('error', fail);
+      if (err) reject(err); else resolve(el);
+    };
+    const ok = () => finish();
+    const fail = () => finish(new Error('这个在线音源连不上'));
+    const timer = setTimeout(() => finish(new Error('在线音源响应超时')), timeout);
+    el.addEventListener('canplay', ok, { once: true });
+    el.addEventListener('playing', ok, { once: true });
+    el.addEventListener('error', fail, { once: true });
+  });
+}
+
 async function retryRemoteTrack(t) {
   if (!t || t.file || t._retrying) return;
   t._retrying = true;
   const oldUrl = t.url;
   const oldSourceId = t.sourceId;
-  t.needsResolve = true;
-  t.url = '';
+  let lastErr = null;
   try {
-    await hydrateMusicFreeTrack(t, { excludeSourceId: oldSourceId });
+    /* 第一步：只刷新原音源的直链。音源地址通常 5~10 分钟过期，
+     * 重新取一次远比跨平台搜「同名同版本」快，也更容易成功。 */
+    remoteResolveCache.delete(remoteResolveKey(t));
+    t.needsResolve = true;
+    t.url = '';
+    try {
+      await ensureMusicFreeResolved(t, { searchDelay: 180 });
+      await loadTrack(t, true, true);
+      await waitRemotePlayable(player(), 2600);
+      remoteRetryState.id = t.id;
+      remoteRetryState.count = 0;
+      toast(`「${t.title}」已重新接上音源`, false, 2400);
+      return;
+    } catch (e) {
+      lastErr = e;
+    }
+
+    /* 第二步：原音源确实拿不到可用地址，才换到其它平台。 */
+    t.needsResolve = true;
+    t.url = '';
+    remoteResolveCache.delete(remoteResolveKey(t));
+    await ensureMusicFreeResolved(t, { excludeSourceId: oldSourceId, searchDelay: 160 });
     await loadTrack(t, true, true);
+    await waitRemotePlayable(player(), 2600);
+    remoteRetryState.id = t.id;
+    remoteRetryState.count = 0;
     toast(`「${t.title}」已自动换到其它音源`, false, 2600);
   } catch (e) {
+    lastErr = e;
     t.url = oldUrl;
     t.needsResolve = false;
     state.playing = false;
     setPlayIcons();
-    toast(`自动换源失败：${e.message || '没有可用音源'}`, true, 5200, e.detail || '');
+    toast(`自动换源失败：${(e && e.message) || (lastErr && lastErr.message) || '没有可用音源'}`, true, 5200, (e && e.detail) || (lastErr && lastErr.detail) || '');
   } finally {
     t._retrying = false;
   }
@@ -8399,12 +8547,13 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   if (!t.file && t.url && t._prefetchedAt && Date.now() - t._prefetchedAt > 8 * 60 * 1000) {
     t.needsResolve = true;
     t.url = '';
+    remoteResolveCache.delete(remoteResolveKey(t));
   }
   if (t.needsResolve) {
     const nt = $('nbTitle'), na = $('nbArtist');
     if (nt) nt.textContent = t.title || '正在打开';
-    if (na) na.textContent = '正在连接音源…';
-    try { await hydrateMusicFreeTrack(t, { directTimeout: 2200, searchDelay: 650 }); }
+    if (na) na.textContent = applyCachedResolve(t) ? '正在接上音源…' : '正在连接音源…';
+    try { await ensureMusicFreeResolved(t, { searchDelay: 240 }); }
     catch (e) {
       if (loadSeq === loadTrackSeq) {
         renderNow();
@@ -8465,6 +8614,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   }
 
   if (isRemote) {
+    preconnectStream(t.url);
     if (streamAudio.src !== t.url) streamAudio.src = t.url;
   } else {
     ensureGraph();
@@ -8478,6 +8628,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
 
   state.currentId = t.id;
   lastLoadedTrack = t;
+  t._prefetchRepairCount = 0;
   persistLastTrack(t);
   resetAB();
   pendingSeek = 0;
@@ -8503,6 +8654,8 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     if (p && p.then) p.then(() => {
       if (state.crossfade && !isRemote) fadeElement(el, effectiveVolume(t), 320);
     }).catch(err => {
+      /* 切歌/唤醒时旧 play() 会被新 load() 打断，这是正常竞态，不是播放失败。 */
+      if (err && err.name === 'AbortError') return;
       state.playing = false;
       setPlayIcons();
       toast(`无法播放：${err.message || '格式不受支持'}`, true);
@@ -8513,7 +8666,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
   publishDesktopMedia(true);
   schedulePresence(0);
   if (autoplay && !isRemote) scheduleGaplessPreload(2200);
-  if (autoplay && isRemote) scheduleRemotePrefetch(state.gapless ? 500 : 1300);
+  if (autoplay && isRemote) scheduleRemotePrefetch(state.gapless ? 300 : 650);
 }
 
 function nextTrackForPrefetch() {
@@ -8581,7 +8734,40 @@ function preloadRemoteDeck(t) {
   };
   remoteSpare.addEventListener('loadeddata', mark, { once: true });
   remoteSpare.addEventListener('canplay', mark, { once: true });
+  /* 预取到的直链也可能过期/403。备用 deck 先替用户试一次：
+   * 失败就立刻去换一个音源，等真的切过去时就不会再卡一次。 */
+  remoteSpare.addEventListener('error', () => {
+    if (remoteNextId !== t.id) return;
+    remoteReady = false;
+    remoteNextId = '';
+    remoteNextUrl = '';
+    remoteResolveCache.delete(remoteResolveKey(t));
+    t.needsResolve = true;
+    t.url = '';
+    t._prefetchedAt = 0;
+    repairRemotePrefetch(t);
+  }, { once: true });
   if (remoteSpare.readyState >= 2) mark();
+}
+
+async function repairRemotePrefetch(t) {
+  if (!t || t._prefetchRepairing || !state.gapless) return;
+  if (nextTrackForPrefetch()?.id !== t.id) return;
+  if ((t._prefetchRepairCount || 0) >= 2) return;
+  t._prefetchRepairCount = (t._prefetchRepairCount || 0) + 1;
+  t._prefetchRepairing = true;
+  try {
+    const originalId = t.sourceId;
+    await ensureMusicFreeResolved(t, { excludeSourceId: originalId, searchDelay: 160 });
+    if (t.url && nextTrackForPrefetch()?.id === t.id) {
+      t._prefetchedAt = Date.now();
+      preloadRemoteDeck(t);
+    }
+  } catch (e) {
+    /* 真正切过去时还会再走一次重试，这里失败不打扰用户 */
+  } finally {
+    t._prefetchRepairing = false;
+  }
 }
 
 function prefetchTargets(count = 3) {
@@ -8606,12 +8792,20 @@ function prefetchTargets(count = 3) {
 async function prefetchRemoteTrack(target) {
   const t = target || nextTrackForPrefetch();
   if (!t) return;
+  if (t._prefetching) return t._resolvePromise || null;
+  if (t.url && t._prefetchedAt && Date.now() - t._prefetchedAt > REMOTE_RESOLVE_TTL) {
+    t.url = '';
+    t.needsResolve = true;
+  }
+  /* 已经解析过的曲目不再发请求，但要补上时间戳，让下一首能进备用 deck。 */
+  if (!t.needsResolve && t.url) {
+    if (!t._prefetchedAt) t._prefetchedAt = Date.now();
+    return t;
+  }
   t._prefetching = true;
   try {
-    if (!t.url) {
-      await hydrateMusicFreeTrack(t, { directTimeout: 1500, searchDelay: 450 });
-      t._prefetchedAt = Date.now();
-    }
+    await ensureMusicFreeResolved(t, { searchDelay: 260 });
+    t._prefetchedAt = Date.now();
   } catch (e) {
     /* 预取失败不影响当前播放，真正切过去时再重试 */
   } finally {
@@ -8622,9 +8816,14 @@ async function prefetchRemoteTrack(target) {
 async function prefetchRemoteTracks(count = 3) {
   const targets = prefetchTargets(count);
   if (!targets.length) return;
-  await Promise.all(targets.map(t => prefetchRemoteTrack(t)));
   const first = targets[0];
-  if (first?.url && state.mode !== 'shuffle') preloadRemoteDeck(first);
+  /* 先只解析下一首，解析完立刻灌进备用 deck。
+   * 不要三首并发：同一个平台的插件很容易被并发请求限流，结果三首全慢甚至全失败。 */
+  await prefetchRemoteTrack(first);
+  if (first?.url && state.mode !== 'shuffle' && nextTrackForPrefetch()?.id === first.id) preloadRemoteDeck(first);
+  for (const t of targets.slice(1)) {
+    await prefetchRemoteTrack(t);
+  }
 }
 
 function scheduleRemotePrefetch(delay = 1400) {
@@ -13090,6 +13289,27 @@ function bindEvents() {
     ctxTarget = t;
     showCtxMenu(t, e.clientX, e.clientY);
   });
+  /* 鼠标在一首歌上停留时就开始取直链：真正点下去时往往已经解析完。
+   * 只对还没解析的在线曲目生效，停下 300ms 才发请求，避免扫过列表时打一堆请求。 */
+  let hoverWarmTimer = 0;
+  let hoverWarmId = '';
+  $('trackList').addEventListener('pointerover', e => {
+    const row = e.target.closest('.row[data-id], .online-row[data-oid]');
+    if (!row) return;
+    const id = row.dataset.id || row.dataset.oid;
+    if (id === hoverWarmId) return;
+    hoverWarmId = id;
+    clearTimeout(hoverWarmTimer);
+    const t = trackById(id);
+    if (!t || t.file || !t.needsResolve || (t.url && !/^mf:\/\//.test(String(t.url)))) return;
+    hoverWarmTimer = setTimeout(() => { prefetchRemoteTrack(t); }, 300);
+  });
+  $('trackList').addEventListener('pointerout', e => {
+    const row = e.target.closest('.row[data-id], .online-row[data-oid]');
+    if (!row || (e.relatedTarget && row.contains(e.relatedTarget))) return;
+    hoverWarmId = '';
+    clearTimeout(hoverWarmTimer);
+  });
   $('ctxMenu').addEventListener('click', e => {
     const b = e.target.closest('[data-ctx]');
     if (b) runCtxAction(b.dataset.ctx);
@@ -13451,7 +13671,16 @@ function bindEvents() {
     el.addEventListener('ended', () => onEnded(el));
     el.addEventListener('error', () => {
       if (!el.src || el !== player()) return;
-      toast(remoteMode === (el === streamAudio) ? '这个在线音源连不上，换个音源或稍后再试' : '这个文件读不出来，可能已被移动或格式不支持', true);
+      if (remoteMode && el === streamAudio) {
+        /* 在线流的错误由 retryRemoteTrack 统一处理：先刷原音源，再换平台。
+         * 重试期间不要先弹「连不上」，否则用户会先看到红色报错、几秒后又播起来。 */
+        const t = trackById(state.currentId) || lastLoadedTrack;
+        if (t && remoteRetryState.id === t.id && remoteRetryState.count >= 2) {
+          toast('这个在线音源连不上，换个音源或稍后再试', true);
+        }
+        return;
+      }
+      toast('这个文件读不出来，可能已被移动或格式不支持', true);
     });
   });
   setInterval(statTick, STATS_TICK_MS);
