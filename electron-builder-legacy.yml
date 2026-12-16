@@ -1,0 +1,48 @@
+appId: com.wj5666619.liuli-music
+productName: LiuliMusic
+asar: true
+compression: maximum
+electronVersion: 22.3.27
+electronLanguages:
+  - zh-CN
+directories:
+  output: dist-legacy
+files:
+  - index.html
+  - quick-win.html
+  - lyrics-win.html
+  - manifest.webmanifest
+  - sw.js
+  - LICENSE
+  - package.json
+  - assets/**/*
+  - '!assets/js/app.js'
+  - '!assets/js/core.js'
+  - '!assets/js/qrc.js'
+  - '!assets/js/hot.js'
+  - '!assets/js/plugin-catalog.js'
+  - '!assets/js/lyrics-win.js'
+  - '!assets/js/quick-win.js'
+  - '!assets/vendor/README.md'
+  - electron/**/*
+  - '!scripts/**'
+  - '!native/**'
+  - '!docs/**'
+  - '!node_modules/**/*.bc.js'
+  - '!node_modules/**/{test,tests,__tests__,spec,specs,example,examples,benchmark,benchmarks,coverage}/**'
+  - '!node_modules/**/{README.md,CHANGELOG.md,CHANGELOG,LICENSE.md,*.d.ts,*.map}'
+  - '!node_modules/dbus-native/{bin,index.d.ts,README.md}/**'
+  - '!node_modules/dbus-native/lib/{cli,codegen,codemods,lint}/**'
+win:
+  icon: assets/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - ia32
+nsis:
+  oneClick: true
+  perMachine: false
+  buildUniversalInstaller: false
+  artifactName: LiuliMusic-${version}-win7-${arch}-setup.${ext}
+  shortcutName: 琉音

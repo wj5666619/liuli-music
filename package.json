@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.39.2",
+  "version": "0.40.0",
   "private": true,
   "type": "module",
   "description": "琉音 · 本地优先的全平台音乐播放器",
@@ -10,6 +10,8 @@
   "scripts": {
     "start": "electron .",
     "build:ui": "node scripts/build-ui.mjs",
+    "build:legacy:win": "electron-builder --config electron-builder-legacy.yml --win --publish never",
+    "build:legacy:mac": "electron-builder --config electron-builder-legacy-mac.yml --mac --publish never",
     "test:update-routes": "node scripts/probe-update-routes.mjs"
   },
   "devDependencies": {

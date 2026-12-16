@@ -46,8 +46,24 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.39.2';
+const APP_VERSION = '0.40.0';
+const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
+const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
+const IS_LEGACY_OS = (() => {
+  if (/Windows NT (?:5\.|6\.)/.test(UA_TEXT)) return true;
+  const android = UA_TEXT.match(/Android\s+([0-9]+)/);
+  if (android && Number(android[1]) < 9) return true;
+  const ios = UA_TEXT.match(/(?:iPhone|iPad|iPod).*?OS\s+([0-9]+)_/);
+  if (ios && Number(ios[1]) < 15) return true;
+  const mac = UA_TEXT.match(/Mac OS X\s+([0-9]+)[._]([0-9]+)/);
+  if (mac && (Number(mac[1]) < 10 || (Number(mac[1]) === 10 && Number(mac[2]) < 15))) return true;
+  return false;
+})();
+const LOW_END_DEVICE = (DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4)
+  || CPU_CORES <= 2
+  || !!(navigator.connection && navigator.connection.saveData);
+const COMPAT_MODE = IS_LEGACY_OS || LOW_END_DEVICE;
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const MOBILE_UPDATE_MANIFESTS = [
@@ -107,7 +123,7 @@ const state = {
   eqEnabled: true,
   eqPreset: 'flat',
   eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  lowMemory: LOW_MEMORY_DEVICE,
+  lowMemory: COMPAT_MODE,
   cacheLimitMB: 120,
   rgEnabled: true,
   webdav: { url: '', user: '', pass: '', file: 'liuli-backup.json' },
@@ -204,9 +220,9 @@ const EQ_PRESETS = {
 };
 
 const coverURLs = new Map();
-let coverLimit = LOW_MEMORY_DEVICE ? 22 : 36;
-let onlineLimit = LOW_MEMORY_DEVICE ? 160 : 260;
-let coverDataLimit = LOW_MEMORY_DEVICE ? 6 : 10;
+let coverLimit = COMPAT_MODE ? 16 : LOW_MEMORY_DEVICE ? 22 : 36;
+let onlineLimit = COMPAT_MODE ? 120 : LOW_MEMORY_DEVICE ? 160 : 260;
+let coverDataLimit = COMPAT_MODE ? 4 : LOW_MEMORY_DEVICE ? 6 : 10;
 let audioSrcUrl = null;
 let actx = null, analyser = null, gainNode = null, freqData = null, graphReady = false;
 const mediaSources = new WeakMap();
@@ -14398,7 +14414,7 @@ function openOptionsModal() {
     <section class="options-section">
       <div class="options-section-head"><strong>性能与搜索</strong><em>${perf.heap}</em></div>
       <div class="options-switches">
-        <label class="switch-line"><input type="checkbox" id="optLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>关闭毛玻璃、动态光晕，降低 GPU / 内存占用</em></label>
+        <label class="switch-line"><input type="checkbox" id="optLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>${COMPAT_MODE ? '旧系统或低配设备已自动开启，可手动关闭' : '关闭毛玻璃、动态光晕，降低 GPU / 内存占用'}</em></label>
         <label class="switch-line"><input type="checkbox" id="optThemeMotion" ${state.themeMotion !== false ? 'checked' : ''}><span>动态主题动画</span><em>关闭后用静态预览；最小化自动暂停</em></label>
         <label class="switch-line"><input type="checkbox" id="optAggregate" ${state.aggregateOnline ? 'checked' : ''}><span>聚合在线搜索</span><em>一次查询全部已安装音源</em></label>
       </div>
@@ -14571,9 +14587,9 @@ async function openAppearanceModal() {
 }
 
 function tuneMemoryCaches() {
-  coverLimit = state.lowMemory ? 22 : 36;
-  onlineLimit = state.lowMemory ? 160 : 260;
-  coverDataLimit = state.lowMemory ? 6 : 10;
+  coverLimit = COMPAT_MODE ? 16 : state.lowMemory ? 22 : 36;
+  onlineLimit = COMPAT_MODE ? 120 : state.lowMemory ? 160 : 260;
+  coverDataLimit = COMPAT_MODE ? 4 : state.lowMemory ? 6 : 10;
   if (coverURLs.size > coverLimit) scheduleCoverTrim();
   if (onlineMap.size > onlineLimit) pruneOnlineMap();
 }
@@ -14608,7 +14624,7 @@ function applyPerformanceMode() {
 function perfSnapshot() {
   const mem = performance.memory || null;
   const heap = mem ? `JS 堆 ${(mem.usedJSHeapSize / 1048576).toFixed(1)} MB` : 'JS 堆 不可用';
-  return { cover: coverURLs.size, online: onlineMap.size, heap, coverLimit, onlineLimit, deviceMemory: DEVICE_MEMORY_GB, lowMemory: state.lowMemory };
+  return { cover: coverURLs.size, online: onlineMap.size, heap, coverLimit, onlineLimit, deviceMemory: DEVICE_MEMORY_GB, cpu: CPU_CORES, compatMode: COMPAT_MODE, lowMemory: state.lowMemory };
 }
 
 function importedThemeManageMarkup() {
@@ -14675,7 +14691,7 @@ function renderAppearanceModal(card = $('modalCard')) {
         <div><strong>性能与缓存</strong><span>封面和在线结果只留在内存里，随时可清，不动音乐库与歌单。</span></div>
         <em>${perfSnapshot().heap}</em>
       </div>
-      <label class="switch-line"><input type="checkbox" id="apLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>${LOW_MEMORY_DEVICE ? '已检测到 4GB 及以下内存设备，默认开启' : '关闭毛玻璃、封面模糊与动态光晕，降低 GPU / 内存占用'}</em></label>
+      <label class="switch-line"><input type="checkbox" id="apLowMemory" ${state.lowMemory ? 'checked' : ''}><span>轻量模式</span><em>${COMPAT_MODE ? '旧系统或低配设备已自动开启，可手动关闭' : '关闭毛玻璃、封面模糊与动态光晕，降低 GPU / 内存占用'}</em></label>
       <div class="perf-grid">
         <div><span>封面缓存</span><b>${perfSnapshot().cover} 张</b></div>
         <div><span>在线结果</span><b>${perfSnapshot().online} 条</b></div>
@@ -15094,7 +15110,7 @@ async function boot() {
 
   // 轻量调试 / 扩展入口：控制台里可直接用 liuli.* 操作播放器
   window.liuli = {
-    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette, renderLyrics, renderLyricMeta, sourceDisplayName,
+    state, playQueue, setView, loadTrack, togglePlay, step, openHotPlaylist, playHotChart, enterMini, exitMini, renderAll, applyPalette, renderLyrics, renderLyricMeta, sourceDisplayName, compatMode: COMPAT_MODE, cpuCores: CPU_CORES,
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, openSceneTune, toggleSceneMode, applySceneState, sceneSettings: () => sceneSettings, lyricsStyle: () => lyricsStyle,

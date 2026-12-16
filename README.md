@@ -6,8 +6,10 @@
 
 - GitHub 仓库：[wj5666619/liuli-music](https://github.com/wj5666619/liuli-music)
 - 在线体验：[wj5666619.github.io/liuli-music](https://wj5666619.github.io/liuli-music/)
-- Windows 安装包与便携版：[Releases v0.39.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.39.2)
-- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.39.2](https://github.com/wj5666619/liuli-music/releases/tag/v0.39.2)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- Windows 安装包与便携版：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)
+- Windows 7 / 8.1 兼容包（x64 / 32 位）：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)（文件名含 `win7`）
+- macOS（Intel / Apple Silicon）与 Linux 包：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)（`.dmg` / `.zip` / `.AppImage` / `.deb`）
+- macOS 10.15 Catalina 兼容包：[Releases v0.40.0](https://github.com/wj5666619/liuli-music/releases/tag/v0.40.0)（文件名含 `catalina-x64`）
 - 协议：[MIT](LICENSE)
 
 ![主界面](docs/preview-main.png)
@@ -91,14 +93,16 @@
 | 性能与缓存面板 | YesPlayMusic 3.x | 外观弹窗内显示 JS 堆、封面缓存、在线结果数量；封面只在视口附近懒加载，48 张上限按需回收，离开大视图后释放未被引用的 Blob URL；在线结果只保留当前列表、队列与正在播放 |
 | 轻量模式 | Tplayer / Strawberry | 一键关闭毛玻璃、背景光晕、动态噪点与装饰动画，保留布局和文字层级，降低 GPU / 内存占用 |
 
-## 0.39.2 音源中文名与紧凑列表
+## 0.40.0 全平台兼容与老系统模式
 
-在线音源页不再显示插件内部的英文 slug：
+同一套界面覆盖更多系统，旧硬件自动减负：
 
-- `netease`、`kugou`、`kuwo`、`qq`、`migu`、`qishui`、`audius` 等统一显示为网易云音乐、酷狗音乐、酷我音乐、QQ 音乐、咪咕音乐、汽水音乐、奥帝斯。
-- 音源按钮去掉重复的地球图标，缩小内边距、圆角与字号；1500 宽、44 个音源由 4 行收为 3 行。
-- 没有内容的音源不再显示 `0`，有内容时才显示数量。
-- 插件 id、搜索、取链、登录和下载逻辑不变；已安装的旧插件重启后自动使用中文名。
+- **Windows 7 / 8 / 8.1**：新增 x64 与 32 位兼容安装包，使用 Electron 22 运行时；Windows 10 / 11 继续使用普通包。
+- **macOS 10.15 Catalina**：新增 Intel 兼容包，使用 Electron 32 运行时；macOS 11+ 继续使用普通包。
+- **Android 7+ / iOS 15+**：与 Capacitor 8 的原生最低要求一致；更老的系统使用网页版。
+- **自动轻量模式**：Windows 7/8、Android 8 及以下、iOS 14 及以下、macOS 10.14 及以下，或 4GB 内存、2 核 CPU、省流量模式，自动关闭毛玻璃、动态光晕和封面模糊。
+- **缓存收紧**：旧设备封面缓存 16、在线结果 120、封面数据 4；普通设备仍为 36 / 260 / 10。
+- **更新隔离**：Windows 7 兼容包只读取 `win7-*` 资产，macOS 10.15 兼容包只读取 `catalina-x64.dmg`，不会被推送到需要新系统的普通包。
 
 ## 0.39.0 歌单导入可选目标
 
@@ -915,7 +919,7 @@ npm run sync:web       # 把根目录运行所需前端拷到 mobile/www
 npx cap sync android   # 或 npx cap sync ios
 ```
 
-Android 用 `mobile/android` 的 Gradle 工程构建 debug APK；iOS 用 `mobile/ios/App/App.xcodeproj`，最低 iOS 15。两端共用 `mobile/scripts/sync-web.mjs` 的 30 个文件载荷，不复制桌面端 Electron 依赖。`.github/workflows/mobile.yml` 在 Ubuntu 与 macOS 上分别产出 APK 和无签名 IPA，随 `v0.39.2` Release 提供；iOS 包需要 AltStore、Sideloadly 或 Xcode 自签后才能安装，App Store 签名不随仓库分发。
+Android 用 `mobile/android` 的 Gradle 工程构建 debug APK；iOS 用 `mobile/ios/App/App.xcodeproj`，最低 iOS 15。两端共用 `mobile/scripts/sync-web.mjs` 的 30 个文件载荷，不复制桌面端 Electron 依赖。`.github/workflows/mobile.yml` 在 Ubuntu 与 macOS 上分别产出 APK 和无签名 IPA，随 `v0.40.0` Release 提供；iOS 包需要 AltStore、Sideloadly 或 Xcode 自签后才能安装，App Store 签名不随仓库分发。
 
 **纯浏览器 / 局域网（不装桌面版）**：
 

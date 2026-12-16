@@ -16,6 +16,11 @@ const { DiscordPresence } = require('./discord.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const SMOKE = process.argv.includes('--smoke');
+const ELECTRON_MAJOR = Number(String(process.versions.electron || '0').split('.')[0]) || 0;
+/* Electron 22 是最后一个支持 Windows 7 / 8 / 8.1 的桌面运行时。
+   普通包继续用新运行时；win7 包用 22，并单独走老系统更新资产。 */
+const LEGACY_WIN = process.platform === 'win32' && ELECTRON_MAJOR > 0 && ELECTRON_MAJOR <= 22;
+const LEGACY_MAC = process.platform === 'darwin' && ELECTRON_MAJOR > 0 && ELECTRON_MAJOR <= 32;
 const PORT = Number(process.env.LIULI_PORT) || 5180;
 
 /* 桌面端固定端口：IndexedDB 与 Service Worker 都按 origin 隔离，
@@ -141,7 +146,7 @@ function registerPluginProtocol() {
   }
 }
 
-if (SMOKE) app.disableHardwareAcceleration();
+if (SMOKE || LEGACY_WIN) app.disableHardwareAcceleration();
 
 /* 桌面播放器不需要 Cast、自动填充和后台组件更新。
    关掉这些 Chromium 常驻服务，减少空闲进程和后台网络。 */
@@ -1510,9 +1515,14 @@ function pickUpdateAsset(assets = []) {
   }));
   const find = part => list.find(a => a.name.toLowerCase().includes(part.toLowerCase()));
   if (process.platform === 'win32') {
+    if (LEGACY_WIN) {
+      const arch = process.arch === 'ia32' ? 'ia32' : 'x64';
+      return find(`win7-${arch}-setup.exe`) || null;
+    }
     return find('win-x64-setup.exe') || find('win-x64-portable.exe') || null;
   }
   if (process.platform === 'darwin') {
+    if (LEGACY_MAC) return find('catalina-x64.dmg') || null;
     const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
     return find(`-${arch}.dmg`) || find('.dmg') || null;
   }
