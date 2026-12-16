@@ -23,19 +23,6 @@
           "domestic": true
         }
       ]
-    },
-    "ios": {
-      "name": "liuli-music-0.38.9-ios-unsigned.ipa",
-      "size": 4845578,
-      "sha256": "3868dfbb2b2d8dab01070030689d2e69db1f7dc04c78da71aaf86d55cb5b3d49",
-      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.38.9/liuli-music-0.38.9-ios-unsigned.ipa",
-      "routes": [
-        {
-          "label": "国内加速 · gh-proxy",
-          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.38.9/liuli-music-0.38.9-ios-unsigned.ipa",
-          "domestic": true
-        }
-      ]
     }
   }
 }
