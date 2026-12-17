@@ -46,7 +46,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.5';
+const APP_VERSION = '0.41.6';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -259,7 +259,6 @@ const player = () => (remoteMode ? streamAudio : audio);
 /* 远程近无缝：用第二个流元素预缓冲下一首，播完瞬间切换引用，避免重新建连的空白。 */
 let remoteSpare = new Audio();
 remoteSpare.preload = 'auto';
-remoteSpare.crossOrigin = 'anonymous';
 remoteSpare.volume = 0;
 let remoteNextId = '';
 let remoteNextUrl = '';
@@ -289,6 +288,49 @@ const REMOTE_RESOLVE_TTL = 5 * 60 * 1000;
 const REMOTE_RESOLVE_CACHE_MAX = 80;
 const remoteResolveCache = new Map();
 const preconnectedOrigins = new Set();
+
+/* 浏览器和 Capacitor 都只能解 MP3 / AAC / FLAC / OGG / WAV 这类普通音频。
+ * QQ 的 .mgg、酷狗的 .kgm、网易的 .mflac 都是加密容器，地址能下载却播不了；
+ * 以前只要插件返回一个非空 URL 就算成功，结果播放器连不上又去重试同一个地址。
+ * 这里在解析阶段直接把它们判死，让换源逻辑继续找下一个候选。 */
+const UNSUPPORTED_STREAM_EXT = /\.(mgg|mgg1|mflac|mflac0|qflac|kgm|kgma|kwm|vpr|tm2|qtag|m4s|wma)(?:$|\?)/i;
+const PREVIEW_STREAM_HINT = /(audiopreview|itunes-assets|mzaf_|\.plus\.aac\.p\.m4a)/i;
+
+function inspectStreamUrl(url) {
+  let s = String(url || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s, location.href);
+    if (u.pathname === '/__liuli_proxy') {
+      const inner = u.searchParams.get('url') || '';
+      if (inner) s = inner;
+    }
+  } catch (e) { /* 非法地址交给后面的播放器报错 */ }
+  return s;
+}
+
+function isUnsupportedStreamUrl(url) {
+  return UNSUPPORTED_STREAM_EXT.test(inspectStreamUrl(url));
+}
+
+function isPreviewStreamUrl(url) {
+  const s = inspectStreamUrl(url);
+  return PREVIEW_STREAM_HINT.test(s);
+}
+
+function isPreviewOnlySource(src) {
+  const label = `${src?.platform || ''} ${src?.pluginName || ''} ${src?.name || ''}`;
+  return /itunes|apple\s*music|苹果音乐/i.test(label);
+}
+
+function normalizeStreamUrl(url) {
+  let s = String(url || '').trim();
+  if (!s) return '';
+  /* https 页面里塞 http 音频会被浏览器直接按混合内容拦掉。
+   * 国内 CDN 基本都支持 https，先升级；失败的候选再交给换源。 */
+  if (location.protocol === 'https:' && /^http:\/\//i.test(s)) s = `https://${s.slice(7)}`;
+  return s;
+}
 
 function remoteResolveKey(t) {
   return `${t?.id || ''}|${t?.title || ''}|${t?.artist || ''}`.toLowerCase();
@@ -718,9 +760,12 @@ function sourceIssue(raw, label = '音源') {
   const text = String(raw || '').replace(/\s+/g, ' ').trim();
   const same = text.match(/same-song check rejected all (\d+) candidates/i);
   if (same) return `${label}：没有同名同版本原曲（${same[1]} 个候选为翻唱或改编）`;
+  if (/只提供\s*30\s*秒试听|只有试听片段|试听片段/i.test(text)) return `${label}：只有 30 秒试听，已跳过`;
+  if (/加密容器|格式不支持|无法解码|mgg|mflac|kgm/i.test(text)) return `${label}：返回了播放器不支持的加密格式`;
   if (/会员|付费|版权|下架|VIP|试听/i.test(text)) return `${label}：会员或版权受限`;
   if (/聚合取链失败|所有可用源均未取得播放链接/.test(text)) return `${label}：没有返回可用链接`;
   if (/没有返回播放地址|没有播放地址|未返回播放地址/.test(text)) return `${label}：没有返回可用地址`;
+  if (/HTTP\s*(?:4\d\d|5\d\d)|地址已失效|被拒绝|403|404/i.test(text)) return `${label}：播放地址已失效或被 CDN 拒绝`;
   if (/超时|timeout|network|failed to fetch|fetch failed/i.test(text)) return `${label}：网络请求失败`;
   if (/没有搜索结果|没有匹配/.test(text)) return `${label}：${text.slice(0, 60)}`;
   return `${label}：${text.slice(0, 70)}${text.length > 70 ? '…' : ''}`;
@@ -5449,10 +5494,22 @@ function musicFreeSource(def, plugin) {
       const qmap = { lossless: 'super', high: 'high', medium: 'standard', low: 'low' };
       const pref = t.mfQuality && t.mfQuality !== 'auto' ? t.mfQuality : state.mfQuality;
       const wanted = pref === 'auto' ? 'high' : (qmap[pref] || 'high');
+      /* 高音质经常返回 .mgg / .mflac 这种加密容器，播放器根本解不了。
+       * 先按用户偏好取，再自动降到 standard / low 换普通 MP3，
+       * 别把加密地址当成“已取到源”交给播放器。 */
+      const qualities = [...new Set([wanted, 'standard', 'low', 'high'].filter(Boolean))];
       let media = null;
-      try { media = await plugin.getMediaSource.call(plugin, t.mfItem, wanted); } catch (e) { media = null; }
-      if (!media?.url && wanted !== 'high') media = await plugin.getMediaSource.call(plugin, t.mfItem, 'high');
-      if (!media?.url) throw new Error('音源没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
+      let rejected = '';
+      for (const q of qualities) {
+        let got = null;
+        try { got = await plugin.getMediaSource.call(plugin, t.mfItem, q); } catch (e) { got = null; }
+        if (!got?.url) continue;
+        if (isPreviewStreamUrl(got.url)) { rejected = '这个音源只提供 30 秒试听'; continue; }
+        if (isUnsupportedStreamUrl(got.url)) { rejected = `音源返回了播放器不支持的加密格式（${extOf(String(got.url).split('?')[0]) || '未知'}）`; continue; }
+        media = got;
+        break;
+      }
+      if (!media?.url) throw new Error(rejected || '音源没有返回播放地址（可能是会员 / 付费 / 下架曲目）');
       let lrc = lrcHasLyrics(t.lrc) ? t.lrc : null;
       let transLrc = t.transLrc || null;
       let romaLrc = t.romaLrc || null;
@@ -5559,7 +5616,9 @@ const MF_SEARCH_TIMEOUT = 10000;
 const MF_RESOLVE_TIMEOUT = 12000;
 
 function mfRetryableError(e) {
-  return /超时|timeout|network|failed to fetch|fetch failed|连不上|连接|socket|ECONN|ENOTFOUND|ETIMEDOUT|503|502|429/i.test(String(e?.message || e || ''));
+  /* 超时不重试：同一个慢接口再等一轮只会把“0:00”拖得更久，
+   * 首包慢交给后面的候选音源并行接管。 */
+  return /network|failed to fetch|fetch failed|连接|socket|ECONN|ENOTFOUND|ETIMEDOUT|503|502|429/i.test(String(e?.message || e || ''));
 }
 
 async function mfRetryOnce(fn, label) {
@@ -5580,11 +5639,18 @@ async function mfRetryOnce(fn, label) {
 function ensureMusicFreeResolved(t, opts = {}) {
   if (!t?.needsResolve) return Promise.resolve(t);
   if (applyCachedResolve(t)) return Promise.resolve(t);
-  if (t._resolvePromise) return t._resolvePromise;
+  /* 重试 / 换源会带 excludeSourceIds，不能复用上一轮不带排除条件的 Promise，
+   * 否则会把刚刚判定失效的地址原样拿回来，再白等一轮。 */
+  const resolveKey = [opts.excludeSourceId || '', ...(opts.excludeSourceIds || [])]
+    .filter(Boolean).map(String).sort().join('|');
+  if (t._resolvePromise && (t._resolveKey || '') === resolveKey) return t._resolvePromise;
+  if (t._resolvePromise) t._resolveStale = true;
   const p = hydrateMusicFreeTrack(t, opts).finally(() => {
     if (t._resolvePromise === p) t._resolvePromise = null;
+    if (t._resolveKey === resolveKey) t._resolveKey = '';
   });
   t._resolvePromise = p;
+  t._resolveKey = resolveKey;
   return p;
 }
 
@@ -5603,11 +5669,16 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
   const sources = activeSources();
   if (!sources.length) throw new Error('还没有可用的音源。请到「在线音源」安装国内平台插件，或导入本地音频。');
 
-  const skipId = String(opts.excludeSourceId || '');
+  const skipIds = new Set([opts.excludeSourceId, ...(opts.excludeSourceIds || [])]
+    .filter(Boolean).map(String));
+  const searchTimeout = Math.min(Number(opts.searchTimeout) || 7000, MF_SEARCH_TIMEOUT);
+  const resolveTimeout = Math.min(Number(opts.resolveTimeout) || 9500, MF_RESOLVE_TIMEOUT);
   const failures = [];
   const rawFailures = [];
   const seenFailures = new Set();
-  const addFailure = (label, brief, raw) => {
+  const failedSourceIds = new Set();
+  const addFailure = (label, brief, raw, src) => {
+    if (src?.sourceId) failedSourceIds.add(String(src.sourceId));
     if (seenFailures.has(label + brief)) return;
     seenFailures.add(label + brief);
     failures.push(`${label}：${brief}`);
@@ -5638,7 +5709,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     const label = src.pluginName || src.name || '音源';
     if (typeof src.search !== 'function') throw new Error('这个音源不支持搜索');
     const rows = await mfRetryOnce(
-      () => withTimeout(Promise.resolve().then(() => src.search.call(src, query)), MF_SEARCH_TIMEOUT, `${label}搜索超时`),
+      () => withTimeout(Promise.resolve().then(() => src.search.call(src, query)), searchTimeout, `${label}搜索超时`),
       `${label}搜索`
     );
     return Array.isArray(rows) ? rows : [];
@@ -5647,10 +5718,15 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
   const resolveSource = async (src, attempt) => {
     const label = src.pluginName || src.name || '音源';
     if (typeof src.resolve !== 'function') throw new Error('这个音源不支持取播放地址');
-    return mfRetryOnce(
-      () => withTimeout(Promise.resolve().then(() => src.resolve.call(src, attempt)), MF_RESOLVE_TIMEOUT, `${label}取源超时`),
+    const r = await mfRetryOnce(
+      () => withTimeout(Promise.resolve().then(() => src.resolve.call(src, attempt)), resolveTimeout, `${label}取源超时`),
       `${label}取源`
     );
+    if (!r?.url) throw new Error('音源没有返回播放地址');
+    if (isPreviewStreamUrl(r.url)) throw new Error('这个音源只提供 30 秒试听');
+    if (isUnsupportedStreamUrl(r.url)) throw new Error('音源返回了播放器不支持的加密容器');
+    r.url = normalizeStreamUrl(r.url);
+    return r;
   };
 
   const applySuccess = (attempt, r) => {
@@ -5673,9 +5749,16 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
     return t;
   };
 
+  const sourceLabel = src => `${src.platform || ''} ${src.pluginName || ''} ${src.name || ''}`;
+  const isAudioBookSource = src => /ximalaya|qingting|lizhi|fanqie|missevan|喜马拉雅|蜻蜓|荔枝|番茄|猫耳/i.test(sourceLabel(src));
   const own = sourceForTrack(t);
+  const searchableOthers = sources.filter(src => src !== own && !skipIds.has(String(src.sourceId)) && typeof src.search === 'function');
+  const fullOthers = searchableOthers.filter(src => !isPreviewOnlySource(src));
+  /* 自己就是“只给试听”的目录源（iTunes）时，别抢在完整音源前面播 30 秒片段。 */
+  const ownIsPreview = !!own && isPreviewOnlySource(own);
   const direct = (async () => {
-    if (!own || own.sourceId === skipId) return null;
+    if (!own || skipIds.has(String(own.sourceId))) return null;
+    if (ownIsPreview && fullOthers.length) return null;
     const label = own.pluginName || own.name || '音源';
     try {
       const r = await resolveSource(own, t);
@@ -5683,28 +5766,49 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
       return { attempt: t, r };
     } catch (e) {
       const raw = e.message || String(e);
-      addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
+      addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw, own);
       console.warn(`[琉音] ${label} 取源失败：`, e);
       return null;
     }
   })();
 
-  const sourceLabel = src => `${src.platform || ''} ${src.pluginName || ''} ${src.name || ''}`;
-  const isAudioBookSource = src => /ximalaya|qingting|lizhi|fanqie|missevan|喜马拉雅|蜻蜓|荔枝|番茄|猫耳/i.test(sourceLabel(src));
-  const baseCandidates = sources.filter(src => src !== own && src.sourceId !== skipId && typeof src.search === 'function');
-  const musicCandidates = baseCandidates.filter(src => !isAudioBookSource(src));
+  const baseCandidates = searchableOthers;
+  const musicCandidates = (fullOthers.length ? fullOthers : baseCandidates).filter(src => !isAudioBookSource(src));
   const searchHealthRank = src => {
     const row = pluginHealth.get(pluginHealthKeyForSource(src));
     if (!row) return 0;
     return (row.ok ? 2 : 0) + (row.playable ? 2 : 0) - (sourceCooling(src) ? 3 : 0);
   };
+  /* 国内平台里酷我的普通 MP3 最稳，其次网易 / 咪咕 / 酷狗，QQ 的加密容器放到后面。
+   * 这样第一波搜索就能拿到能播的地址，不用等 20 个插件全部超时。 */
+  const sourcePlayPriority = src => {
+    const label = sourceLabel(src);
+    if (/酷我|kuwo/i.test(label)) return 0;
+    if (/网易|netease/i.test(label)) return 1;
+    if (/咪咕|migu/i.test(label)) return 2;
+    if (/酷狗|kugou/i.test(label)) return 3;
+    if (/QQ\s*音乐|qqmusic/i.test(label)) return 4;
+    if (isPreviewOnlySource(src)) return 9;
+    return 5;
+  };
   const searchSources = (musicCandidates.length ? musicCandidates : baseCandidates)
     .slice()
-    .sort((a, b) => searchHealthRank(b) - searchHealthRank(a));
+    .sort((a, b) => (sourcePlayPriority(a) - sourcePlayPriority(b)) || (searchHealthRank(b) - searchHealthRank(a)));
   const hitQueue = [];
   let wakeResolver = null;
   let searchesDone = false;
   let stopped = false;
+  /* 整轮取源必须有总时限：单个插件超时、20 个插件排三波时，
+   * 最坏会把播放器停在 0:00 四五十秒。到点直接收尾，交给换源/重试。 */
+  const overallTimeout = Math.min(Math.max(6000, Number(opts.overallTimeout) || 11000), 15000);
+  const deadlineAt = Date.now() + overallTimeout;
+  const deadlineTimer = setTimeout(() => {
+    if (stopped) return;
+    stopped = true;
+    const wake = wakeResolver;
+    wakeResolver = null;
+    if (wake) wake();
+  }, overallTimeout);
   const queueHit = item => {
     if (stopped) return;
     hitQueue.push(item);
@@ -5715,7 +5819,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
   };
 
   const runSearchAll = async () => {
-    await mapLimit(searchSources, 5, async src => {
+    await mapLimit(searchSources, 8, async src => {
       if (stopped) return null;
       const label = src.pluginName || src.name || '音源';
       try {
@@ -5723,22 +5827,25 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
         if (!rows.length) rows = await searchSource(src, t.title);
         if (stopped) return null;
         if (!rows.length) {
-          addFailure(label, '没有搜索结果', '没有搜索结果');
+          addFailure(label, '没有搜索结果', '没有搜索结果', src);
           return null;
         }
         const scored = rows.map(hit => ({ src, hit, score: scoreHit(hit) }))
           .filter(x => x.score >= 35)
           .sort((a, b) => b.score - a.score);
         if (!scored.length) {
-          addFailure(label, `没有匹配「${t.title}」`, `没有匹配「${t.title}」`);
+          addFailure(label, `没有匹配「${t.title}」`, `没有匹配「${t.title}」`, src);
           return null;
         }
         queueHit(scored[0]);
+        /* 同一个平台的第一条经常是 VIP / 加密格式，留两条备选，
+         * 第一条取链失败时还能在同一平台里继续找普通 MP3，不用整轮重搜。 */
+        if (scored[1]) queueHit(scored[1]);
         return scored[0];
       } catch (e) {
         if (stopped) return null;
         const raw = e.message || String(e);
-        addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
+        addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw, src);
         console.warn(`[琉音] ${label} 搜索失败：`, e);
         return null;
       }
@@ -5774,7 +5881,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
         return { attempt, r };
       } catch (e) {
         const raw = e.message || String(e);
-        addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw);
+        addFailure(label, sourceIssue(raw, label).replace(`${label}：`, ''), raw, src);
         console.warn(`[琉音] ${label} 取源失败：`, e);
       }
     }
@@ -5803,9 +5910,13 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
   startSearch();
   const winner = await runner;
   if (winner) return applySuccess(winner.attempt, winner.r);
-  const directLate = await direct;
+  /* 总时限到了就不再继续等原音源和剩余搜索，快速给出失败/换源信号。 */
+  const left = Math.max(0, deadlineAt - Date.now());
+  const directLate = left > 0
+    ? await Promise.race([direct, new Promise(r => setTimeout(() => r(null), Math.min(400, left)))])
+    : null;
   if (directLate?.r) return applySuccess(directLate.attempt, directLate.r);
-  await searchAll;
+  if (left > 0) await Promise.race([searchAll, new Promise(r => setTimeout(r, left))]);
 
   const useful = failures.filter(x => /同名同版本|会员或版权|没有返回可用地址|没有返回可用链接|没有同名同版本原曲/.test(x));
   const rest = failures.filter(x => !useful.includes(x));
@@ -5815,6 +5926,7 @@ async function hydrateMusicFreeTrack(t, opts = {}) {
   const more = picked.length > 3 ? `；另有 ${picked.length - 3} 个音源失败` : (notSearched ? `；另有 ${notSearched} 个音源不支持搜索` : '');
   const err = new Error(`没有找到可播放的同版本音源。${brief}${more}`);
   err.detail = rawFailures.join('\n\n');
+  err.failedSourceIds = [...failedSourceIds];
   throw err;
 }
 
@@ -5822,9 +5934,29 @@ const remoteRetryState = { id: '', count: 0 };
 
 /* 在线流媒体出错后先等它真正能播，再宣布重试成功。
  * 只把 src 塞进去就提示「已接上」是假成功，用户会在 1 秒后再次听到失败提示。 */
-function waitRemotePlayable(el, timeout = 4200) {
+function streamMediaError(el) {
+  const me = el?.error;
+  if (!me || me.code === 1) return null;
+  const text = me.code === 4 ? '音源地址已失效或格式不支持'
+    : me.code === 3 ? '音频格式无法解码'
+    : me.code === 2 ? '网络中断或 CDN 拒绝连接'
+    : '在线音源加载失败';
+  const err = new Error(text);
+  err.mediaCode = me.code;
+  try {
+    const host = new URL(el.currentSrc || el.src, location.href).host;
+    err.detail = `地址：${host}\nMediaError：${me.code} ${me.message || ''}`;
+  } catch (e) { /* ignore */ }
+  return err;
+}
+
+function waitRemotePlayable(el, timeout = 5200) {
   return new Promise((resolve, reject) => {
     if (!el || !el.src) return reject(new Error('没有拿到播放地址'));
+    /* error 可能在 loadTrack() 里就已经触发，等到这里再挂监听已经晚了。
+     * 不先检查 el.error 会把一个 403 / 不支持格式硬等成“响应超时”。 */
+    const early = streamMediaError(el);
+    if (early) return reject(early);
     if (el.readyState >= 3) return resolve(el);
     let done = false;
     const finish = (err) => {
@@ -5840,10 +5972,12 @@ function waitRemotePlayable(el, timeout = 4200) {
     /* 某些 CDN 首包较慢：canplay 还没到，但音频已经在走。
      * 这时不要再判超时，否则会把已经能听的歌误杀。 */
     const watch = setInterval(() => {
-      if (!el.paused && Number(el.currentTime) > 0.08) finish();
+      const err = streamMediaError(el);
+      if (err) finish(err);
+      else if (!el.paused && Number(el.currentTime) > 0.08) finish();
     }, 100);
     const ok = () => finish();
-    const fail = () => finish(new Error('这个在线音源连不上'));
+    const fail = () => finish(streamMediaError(el) || new Error('这个在线音源连不上'));
     const timer = setTimeout(() => finish(new Error('在线音源响应超时')), timeout);
     el.addEventListener('canplay', ok, { once: true });
     el.addEventListener('playing', ok, { once: true });
@@ -5851,11 +5985,44 @@ function waitRemotePlayable(el, timeout = 4200) {
   });
 }
 
+/* 取到地址不等于能播：CDN 可能返回 403、404，或者把错误页当音频返回。
+ * 换源阶段先花很短时间探一次，确认坏了就立刻换下一个候选，别让播放器白等。 */
+function probeStreamUrl(url, timeout = 1800) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = (r) => { if (done) return; done = true; clearTimeout(timer); try { ctrl.abort(); } catch (e) {} resolve(r); };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => finish({ ok: true, unknown: true, reason: '探测超时，交给播放器验证' }), timeout);
+    fetch(url, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-1' },
+      cache: 'no-store',
+      redirect: 'follow',
+      signal: ctrl.signal
+    }).then(res => {
+      const type = String(res.headers.get('content-type') || '').toLowerCase();
+      let ok = res.ok;
+      let reason = '';
+      if (!res.ok) reason = `HTTP ${res.status}`;
+      else if (/text\/html|application\/json|text\/plain|text\/xml/.test(type)) {
+        ok = false;
+        reason = `HTTP ${res.status} 返回了 ${type.split(';')[0]}，不是音频`;
+      }
+      try { res.body?.cancel(); } catch (e) { /* ignore */ }
+      finish({ ok, unknown: false, status: res.status, type, reason });
+    }).catch(err => {
+      /* 跨域限制读不到状态，不代表播放器播不了，不能因此误杀候选。 */
+      finish({ ok: true, unknown: true, reason: err?.name === 'AbortError' ? '探测超时' : '跨域限制' });
+    });
+  });
+}
+
 async function retryRemoteTrack(t) {
   if (!t || (t.file && !t._useRemoteFallback) || t._retrying) return;
   t._retrying = true;
-  const oldUrl = t.url;
-  const oldSourceId = t.sourceId;
+  const oldSourceId = String(t.sourceId || '');
+  const tried = new Set();
+  const trail = [];
   let lastErr = null;
   /* 重新拿到同一个地址时，只改 src 不触发新的网络请求，audio 会停在旧的
    * error 状态里，于是又误报「响应超时」。每次重试前先卸载，强制重连。 */
@@ -5867,43 +6034,51 @@ async function retryRemoteTrack(t) {
     } catch (e) { /* ignore */ }
   };
   try {
-    /* 第一步：只刷新原音源的直链。音源地址通常 5~10 分钟过期，
-     * 重新取一次远比跨平台搜「同名同版本」快，也更容易成功。 */
-    remoteResolveCache.delete(remoteResolveKey(t));
-    t.needsResolve = true;
-    t.url = '';
-    try {
-      await ensureMusicFreeResolved(t, { searchDelay: 180 });
-      resetStream();
-      await loadTrack(t, true, true);
-      await waitRemotePlayable(player(), 4200);
-      remoteRetryState.id = t.id;
-      remoteRetryState.count = 0;
-      toast(`「${t.title}」已重新接上音源`, false, 2400);
-      return;
-    } catch (e) {
-      lastErr = e;
+    /* 原音源先刷一次；失败后把它的 sourceId 拉黑，下一轮直接换别的平台。
+     * 两轮足够：第一轮刷新 + 第二轮排除所有已知坏源，避免长时间停在 0:00。 */
+    for (let round = 0; round < 2; round++) {
+      if (state.currentId !== t.id) return;
+      t.needsResolve = true;
+      t.url = '';
+      remoteResolveCache.delete(remoteResolveKey(t));
+      try {
+        await ensureMusicFreeResolved(t, {
+          excludeSourceIds: [...tried],
+          searchDelay: round === 0 ? 160 : 120,
+          searchTimeout: 6000,
+          resolveTimeout: 7500,
+          overallTimeout: 8500
+        });
+        if (!t.url) throw new Error('没有找到可用音源');
+        const probe = await probeStreamUrl(t.url);
+        if (!probe.ok) throw new Error(`音源地址失效（${probe.reason || '无法访问'}）`);
+        resetStream();
+        await loadTrack(t, true, true);
+        await waitRemotePlayable(player(), 5200);
+        remoteRetryState.id = t.id;
+        remoteRetryState.count = 0;
+        const switched = String(t.sourceId || '') !== oldSourceId;
+        toast(switched
+          ? `「${t.title}」已自动换到「${t.sourceName || t.platform || '其它音源'}」`
+          : `「${t.title}」已重新接上音源`, false, 2600);
+        return;
+      } catch (e) {
+        lastErr = e;
+        trail.push(`${t.sourceName || t.platform || '当前音源'}：${(e && e.message) || '失败'}`);
+        if (t.sourceId) tried.add(String(t.sourceId));
+        for (const id of (e?.failedSourceIds || [])) tried.add(String(id));
+      }
     }
-
-    /* 第二步：原音源确实拿不到可用地址，才换到其它平台。 */
-    t.needsResolve = true;
     t.url = '';
-    remoteResolveCache.delete(remoteResolveKey(t));
-    await ensureMusicFreeResolved(t, { excludeSourceId: oldSourceId, searchDelay: 160 });
-    resetStream();
-    await loadTrack(t, true, true);
-    await waitRemotePlayable(player(), 4200);
-    remoteRetryState.id = t.id;
-    remoteRetryState.count = 0;
-    toast(`「${t.title}」已自动换到其它音源`, false, 2600);
-  } catch (e) {
-    lastErr = e;
-    t.url = oldUrl;
-    t.needsResolve = false;
+    t.needsResolve = true;
     state.playing = false;
     setPlayIcons();
+    const failedSrc = sourceForTrack(t);
+    if (failedSrc) pluginFailure(pluginHealthKeyForSource(failedSrc), lastErr?.message || '播放失败');
     if (state.currentId === t.id) {
-      toast(`自动换源失败：${(e && e.message) || (lastErr && lastErr.message) || '没有可用音源'}`, true, 5200, (e && e.detail) || (lastErr && lastErr.detail) || '');
+      const brief = trail.slice(-3).join('；');
+      toast(`自动换源失败：${(lastErr && lastErr.message) || '没有可用音源'}`, true, 5600,
+        [brief, lastErr?.detail || ''].filter(Boolean).join('\n'));
     }
   } finally {
     t._retrying = false;
@@ -5912,13 +6087,20 @@ async function retryRemoteTrack(t) {
 const bindRemoteError = el => {
   el.addEventListener('error', () => {
     if (el !== player()) return;
-    const t = trackById(state.currentId) || (lastLoadedTrack && lastLoadedTrack.id === state.currentId ? lastLoadedTrack : null);
-    if (!t || (t.file && !t._useRemoteFallback) || !t.url) return;
+    /* 切歌 / 换 src 时浏览器会抛 code=1 的 ABORTED，这不是音源故障。 */
+    if (el.error && el.error.code === 1) return;
+    /* 旧地址的 error 晚到，不能拿它去重试已经切走的新歌。 */
+    if (el._liuliLoadSeq && el._liuliLoadSeq !== loadTrackSeq) return;
+    const t = lastLoadedTrack && lastLoadedTrack.id === state.currentId
+      ? lastLoadedTrack
+      : (trackById(state.currentId) || null);
+    if (!t || t.id !== state.currentId) return;
+    if ((t.file && !t._useRemoteFallback) || !t.url) return;
     if (remoteRetryState.id !== t.id) {
       remoteRetryState.id = t.id;
       remoteRetryState.count = 0;
     }
-    if (remoteRetryState.count >= 2) return;
+    if (remoteRetryState.count >= 3) return;
     remoteRetryState.count += 1;
     retryRemoteTrack(t);
   });
@@ -6366,7 +6548,8 @@ async function probeCatalogEntry(entry, queryOverride = '', { resolve = true } =
       for (const row of rows.slice(0, 5)) {
         try {
           const resolved = await withTimeout(Promise.resolve(source.resolve(row)), 8000, '取链超时');
-          if (resolved?.url || resolved) { playable = true; break; }
+          const url = resolved?.url || (typeof resolved === 'string' ? resolved : '');
+          if (url && !isUnsupportedStreamUrl(url) && !isPreviewStreamUrl(url)) { playable = true; break; }
         } catch (e) {
           lastError = e.message || String(e);
         }
@@ -8760,6 +8943,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     }
   }
   const el = player();
+  el._liuliLoadSeq = loadSeq;
   const targetVolume = effectiveVolume(t);
   if (!skipFade && state.crossfade && autoplay && state.playing && state.currentId && state.currentId !== t.id && !isRemote && !oldRemote) {
     if (loadTrack._fading) return;
