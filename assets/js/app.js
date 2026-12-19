@@ -31,22 +31,43 @@ function loadScriptOnce(src) {
   return p;
 }
 
-/* 只有插件真的 require 这两个库时才加载，避免给首屏加 70KB 解析。 */
+/* 只有插件真的 require 这几个库时才加载，避免给首屏加 170KB 解析。
+ * he / dayjs / crypto-js 在 app 自身里几乎没有直接调用：he.decode 0 次、
+ * dayjs() 0 次，CryptoJS 只在 Last.fm 签名和插件 require 里用到。 */
+const VENDOR_LIBS = {
+  'big-integer': { file: 'assets/vendor/big-integer.min.js', ready: () => !!window.bigInt },
+  qs: { file: 'assets/vendor/qs.min.js', ready: () => !!window.Qs },
+  he: { file: 'assets/vendor/he.min.js', ready: () => !!window.he },
+  dayjs: { file: 'assets/vendor/dayjs.min.js', ready: () => !!window.dayjs },
+  'crypto-js': { file: 'assets/vendor/crypto-js.min.js', ready: () => !!window.CryptoJS }
+};
+
+async function ensureVendorLib(name) {
+  const lib = VENDOR_LIBS[name];
+  if (!lib) return false;
+  if (lib.ready()) return true;
+  await loadScriptOnce(lib.file);
+  return lib.ready();
+}
+
 async function ensurePluginDeps(code) {
   const src = String(code || '');
   const loads = [];
-  if (/require\(\s*['"]big-integer['"]\s*\)/.test(src) && !window.bigInt) {
-    loads.push(loadScriptOnce('assets/vendor/big-integer.min.js'));
-  }
-  if (/require\(\s*['"]qs['"]\s*\)/.test(src) && !window.Qs) {
-    loads.push(loadScriptOnce('assets/vendor/qs.min.js'));
-  }
+  const need = (name, re) => {
+    if (!VENDOR_LIBS[name].ready() && re.test(src)) loads.push(ensureVendorLib(name));
+  };
+  need('big-integer', /require\(\s*['"]big-integer['"]\s*\)/);
+  need('qs', /require\(\s*['"]qs['"]\s*\)/);
+  // 有些插件不走 require，直接用全局的 he / dayjs / CryptoJS，所以按名字兜底。
+  need('he', /require\(\s*['"]he['"]\s*\)|\bhe\.(?:decode|encode|unescape)/);
+  need('dayjs', /require\(\s*['"]dayjs['"]\s*\)|\bdayjs\s*\(/);
+  need('crypto-js', /require\(\s*['"]crypto-js['"]\s*\)|\bCryptoJS\./);
   if (loads.length) await Promise.all(loads);
 }
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.6';
+const APP_VERSION = '0.41.7';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -65,6 +86,8 @@ const LOW_END_DEVICE = (DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4)
   || !!(navigator.connection && navigator.connection.saveData);
 const COMPAT_MODE = IS_LEGACY_OS || LOW_END_DEVICE;
 const LOW_MEMORY_DEVICE = DEVICE_MEMORY_GB > 0 && DEVICE_MEMORY_GB <= 4;
+// 和 index.html 里的首帧标记保持一致：老系统 / 低端机直接关毛玻璃与动效。
+if (COMPAT_MODE) document.documentElement.classList.add('compat');
 const RELEASE_API = 'https://api.github.com/repos/wj5666619/liuli-music/releases/latest';
 const MOBILE_UPDATE_MANIFESTS = [
   'https://cdn.jsdelivr.net/gh/wj5666619/liuli-music@main/mobile-update.json',
@@ -679,8 +702,8 @@ if ('IntersectionObserver' in window) {
 }
 function coverTag(t, attrs = '') {
   if (!t || !t.cover) return '';
-  if (typeof t.cover === 'string') return `<img src="${esc(t.cover)}" ${attrs}>`;
-  return `<img data-cover-id="${esc(t.id)}" ${attrs}>`;
+  if (typeof t.cover === 'string') return `<img decoding="async" src="${esc(t.cover)}" ${attrs}>`;
+  return `<img decoding="async" data-cover-id="${esc(t.id)}" ${attrs}>`;
 }
 function loadLazyCover(img) {
   const id = img.dataset.coverId;
@@ -1155,6 +1178,8 @@ function lastfmSignature(params, secret) {
 async function lastfmCall(method, params = {}) {
   const lf = state.connections.lastfm;
   if (!lf.apiKey || !lf.sharedSecret) throw new Error('先填写 Last.fm API Key 和 Shared Secret');
+  // 签名要 MD5，crypto-js 只在真的用 Last.fm 时才拉，不占首屏。
+  await ensureVendorLib('crypto-js');
   const p = { ...params, api_key: lf.apiKey, method, format: 'json' };
   if (lf.sessionKey) p.sk = lf.sessionKey;
   p.api_sig = lastfmSignature(p, lf.sharedSecret);
@@ -1655,11 +1680,24 @@ function playlistArtHTML(p, cls = 'pl-art') {
     return `<span class="${cls} empty">${icon(p && p.smart ? 'eq' : 'music')}</span>`;
   }
   return `<span class="${cls} n${covers.length}">${covers.map(t =>
-    `<img src="${esc(coverURL(t))}" alt="" loading="lazy">`).join('')}</span>`;
+    `<img decoding="async" src="${esc(coverURL(t))}" alt="" loading="lazy">`).join('')}</span>`;
 }
 
-function renderPlaylists() {
+/* renderAll() 有四十多个调用点，切歌、点喜欢都会走到这里。
+ * 侧栏歌单本来没变化时没必要重建整块 DOM（还要重挂懒加载封面），
+ * 用内容签名挡一道，变了才重画。 */
+let plListSig = '';
+function renderPlaylists(force = false) {
   const box = $('plList');
+  const activeId = ['playlist', 'smart'].includes(state.view.type) ? state.view.id : '';
+  const sig = state.playlists.length
+    ? state.playlists.map(p => {
+      const list = playlistTracks(p);
+      return `${p.id}:${p.name}:${list.length}:${list[0]?.id || ''}`;
+    }).join('|') + `#${activeId}`
+    : '#empty';
+  if (!force && sig === plListSig && box.childElementCount) return;
+  plListSig = sig;
   if (!state.playlists.length) {
     box.innerHTML = `<div class="pl-empty">还没有歌单<br>点右上角 + 新建一个</div>`;
     return;
@@ -1886,7 +1924,7 @@ function heroHTML(list) {
   const cover = pl
     ? playlistArtHTML(pl, 'hero-mosaic')
     : t && t.cover
-    ? `<img src="${coverURL(t)}" alt="">`
+    ? `<img decoding="async" src="${coverURL(t)}" alt="">`
     : icon('music');
   const back = detailLabel ? `<button class="pill-btn" data-hero="browse">${icon('grid')}返回浏览</button>` : '';
   const missing = pl && Array.isArray(pl.entries) ? pl.entries.filter(e => !e.id).length : 0;
@@ -2131,7 +2169,7 @@ function coverflowCardsHTML() {
     return `<div class="cf-card ${off === 0 ? 'is-active' : ''}" data-browse="album" data-key="${esc(g.key)}" role="button" tabindex="0"
       style="--off:${off};--scale:${scale};--z:${30 - abs};--dim:${dim}">
       <div class="cf-art">
-        ${g.cover ? `<img src="${coverURL(g.cover)}" alt="" draggable="false">` : `<span class="cf-fallback">${icon('music')}</span>`}
+        ${g.cover ? `<img decoding="async" src="${coverURL(g.cover)}" alt="" draggable="false">` : `<span class="cf-fallback">${icon('music')}</span>`}
         <span class="cf-vignette"></span>
         <span class="cf-count">${g.tracks.length} 首</span>
         ${off === 0 ? `<span class="cf-play">${icon('play')}</span>` : ''}
@@ -2604,10 +2642,23 @@ function renderMainView() {
 }
 
 
+let coverHydrateQueued = false;
+function scheduleCoverHydration() {
+  if (coverHydrateQueued) return;
+  coverHydrateQueued = true;
+  const run = () => {
+    coverHydrateQueued = false;
+    hydrateLazyCovers($('trackList'));
+    hydrateLazyCovers($('hero'));
+  };
+  // 先把文字和骨架排出来，封面解码放到空档，首屏不等图片。
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 400 });
+  else requestAnimationFrame(run);
+}
+
 function renderMain() {
   renderMainView();
-  hydrateLazyCovers($('trackList'));
-  hydrateLazyCovers($('hero'));
+  scheduleCoverHydration();
 }
 
 function setPlayIcons() {
@@ -2675,8 +2726,8 @@ function renderNow() {
   const mpCover = $('mpCover');
   if (t) {
     const url = coverURL(t);
-    nbCover.innerHTML = url ? `<img src="${url}" alt="">` : icon('music');
-    mpCover.innerHTML = url ? `<img src="${url}" alt="">` : icon('music');
+    nbCover.innerHTML = url ? `<img decoding="async" src="${url}" alt="">` : icon('music');
+    mpCover.innerHTML = url ? `<img decoding="async" src="${url}" alt="">` : icon('music');
     $('nbTitle').textContent = t.title;
     $('nbArtist').textContent = t.artist || '未知歌手';
     $('mpTitle').textContent = t.title;
@@ -2835,7 +2886,7 @@ function onlineRowsHTML() {
   const rows = state.onlineList.map((t, i) => `
     <div class="row online-row ${t.id === state.currentId ? 'playing' : ''}${state.selectMode ? ' selectable' : ''}${state.selectMode && state.selectedIds.has(t.id) ? ' selected' : ''}" data-oid="${t.id}" data-i="${i}" aria-selected="${state.selectedIds.has(t.id) ? 'true' : 'false'}">
       <div class="row-num">${icon('play')}</div>
-      <div class="row-cover">${t.cover ? `<img src="${esc(t.cover)}" alt="" loading="lazy">` : icon('globe')}<span class="row-check">${icon('check')}</span></div>
+      <div class="row-cover">${t.cover ? `<img decoding="async" src="${esc(t.cover)}" alt="" loading="lazy">` : icon('globe')}<span class="row-check">${icon('check')}</span></div>
       <div class="row-main">
         <span class="row-title">${esc(t.title)}</span>
         <span class="row-sub">${[t.artist, t.license, t.format].filter(Boolean).map(esc).join(' · ')}${trackVariants(t).length ? ` <span class="q-badge ${qualityRank(trackVariants(t).sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality))[0].quality) >= 4 ? 'lossless' : ''}">${qualityLabel(trackVariants(t).sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality))[0].quality)}</span>` : ''}</span>
@@ -6292,6 +6343,30 @@ async function loadPlugins() {
   }
 }
 
+/* 插件只加载一次。首屏不等它：空闲时后台跑一遍，用户真进「在线音源」或
+ * MusicFree 页面时再 ensurePluginsBooted() 等它，避免整套混淆代码和首屏抢主线程。 */
+let pluginsBootPromise = null;
+let pluginsBooted = false;
+
+function ensurePluginsBooted() {
+  if (!pluginsBootPromise) {
+    pluginsBootPromise = loadPlugins().then(() => {
+      pluginsBooted = true;
+      return true;
+    });
+  }
+  return pluginsBootPromise;
+}
+
+function schedulePluginBoot(task) {
+  const run = () => ensurePluginsBooted()
+    .then(task)
+    .catch(err => console.warn('[plugins] 后台激活失败', err));
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => run(), { timeout: 1500 });
+  else setTimeout(run, 80);
+  return Promise.resolve();
+}
+
 async function installPluginText(code, fallbackName, extra = {}) {
   if (!code || !code.trim()) { lastPluginError = '插件文件是空的'; toast('插件文件是空的', true); return false; }
   lastPluginError = '';
@@ -6813,7 +6888,7 @@ function mfBrowseEntityLabel(kind) {
 }
 
 function mfBrowseCover(cover, fallback = 'disc') {
-  return cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : icon(fallback);
+  return cover ? `<img decoding="async" src="${esc(cover)}" alt="" loading="lazy">` : icon(fallback);
 }
 
 function mfBrowseStatus(text, isError = false) {
@@ -8401,15 +8476,24 @@ function updateLyric(t) {
     if (state.lyrics[i].t <= ct + 0.05) idx = i; else break;
   }
   if (idx !== state.lyricIndex) {
-    state.lyricEls.forEach((el, i) => {
+    // 只碰上一行/当前行/下一行：以前是整首 forEach，一首 100 行加逐字词块换行时
+    // 会连着 querySelector 上千次，长歌词在老手机上直接掉帧。
+    const prev = state.lyricIndex;
+    const touched = new Set([idx - 1, idx, idx + 1, prev - 1, prev, prev + 1]);
+    // 往回拖进度条时，把跨过去的那些行的逐字进度清掉，否则会显示成已经唱完。
+    if (idx < prev) for (let i = idx + 2; i <= prev + 1; i++) touched.add(i);
+    for (const i of touched) {
+      const el = state.lyricEls[i];
+      if (!el) continue;
       el.classList.toggle('active', i === idx);
       el.classList.toggle('near', i === idx + 1 || i === idx - 1);
       if (i !== idx) {
         const k = el.querySelector('.karaoke');
         if (k) k.style.setProperty('--p', '0%');
-        el.querySelectorAll('.word').forEach(w => w.classList.remove('done', 'cur'));
+        const words = el.querySelectorAll('.word.done, .word.cur');
+        for (const w of words) w.classList.remove('done', 'cur');
       }
-    });
+    }
     state.lyricIndex = idx;
     const stageLine = $('stageLyric');
     if (stageLine) stageLine.textContent = idx >= 0 ? (state.lyrics[idx].text || '') : '';
@@ -10933,7 +11017,7 @@ function openLinkModal(prefill = '') {
     box.innerHTML = `<div class="link-summary">解析到 <strong>${linkImport.length}</strong> 首，取消勾选可跳过</div>` + linkImport.map((r, i) => `
       <label class="link-row ${r.include === false ? 'off' : ''}">
         <input type="checkbox" data-link-row="${i}" ${r.include === false ? '' : 'checked'}>
-        <span class="link-cover">${r.track.cover ? `<img src="${esc(r.track.cover)}" alt="" loading="lazy">` : icon('music')}</span>
+        <span class="link-cover">${r.track.cover ? `<img decoding="async" src="${esc(r.track.cover)}" alt="" loading="lazy">` : icon('music')}</span>
         <span class="link-main"><strong>${esc(r.track.title)}</strong><small>${esc([r.track.artist, r.track.album, r.track.sourceName].filter(Boolean).join(' · '))}</small></span>
         <span class="chip">${esc(r.track.platform || '在线')}</span>
       </label>`).join('');
@@ -11248,7 +11332,7 @@ function openAccountModal(platform) {
     <button class="account-tab${key === accountTab ? ' active' : ''}" data-account-tab="${key}" role="tab" aria-selected="${key === accountTab}">${m.short}</button>`).join('');
   const profile = acc ? `
     <div class="account-profile">
-      <span class="account-avatar">${acc.avatar ? `<img src="${esc(acc.avatar)}" alt="">` : icon('user')}</span>
+      <span class="account-avatar">${acc.avatar ? `<img decoding="async" src="${esc(acc.avatar)}" alt="">` : icon('user')}</span>
       <div><strong>${esc(acc.nickname || meta.name + '用户')}</strong><small>${acc.userId ? `ID ${esc(acc.userId)} · ` : ''}登录状态保存在本机</small></div>
       <button class="mini-link" data-account-logout>退出</button>
     </div>` : `
@@ -11385,7 +11469,7 @@ async function renderAccountPlaylists(acc, box, platform) {
           : `https://www.kugou.com/yy/special/single/${p.id}.html`);
       return `
       <button class="account-pl" data-pl-url="${esc(p.url || fallback)}">
-        <span class="account-pl-cover">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy">` : icon('music')}</span>
+        <span class="account-pl-cover">${p.cover ? `<img decoding="async" src="${esc(p.cover)}" alt="" loading="lazy">` : icon('music')}</span>
         <span class="account-pl-main"><strong>${esc(p.name)}</strong><small>${p.count || ''}${p.count ? ' 首' : ''}${p.creator ? ` · ${esc(p.creator)}` : ''}${p.subscribed ? ' · 收藏' : ''}</small></span>
         <span class="account-pl-go">${icon('link')}</span>
       </button>`;
@@ -11438,7 +11522,7 @@ async function openTrackComments() {
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
   const rowHTML = c => `
       <div class="comment-row">
-        <span class="comment-avatar">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" loading="lazy">` : icon('user')}</span>
+        <span class="comment-avatar">${c.avatar ? `<img decoding="async" src="${esc(c.avatar)}" alt="" loading="lazy">` : icon('user')}</span>
         <div class="comment-body"><strong>${esc(c.user)}${c.location ? `<em>${esc(c.location)}</em>` : ''}</strong><p>${esc(c.text)}</p><small>${c.like ? `赞 ${c.like} · ` : ''}${c.time ? new Date(c.time).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</small></div>
       </div>`;
   let page = 0;
@@ -12036,7 +12120,7 @@ function reportBarsHTML() {
 function reportTrackRow(r, i) {
   const t = r.track;
   const url = t ? coverURL(t) : (typeof r.cover === 'string' ? r.cover : '');
-  const cover = url ? `<img src="${url}" alt="" loading="lazy">` : `<span>${esc((r.title || '?').slice(0, 1))}</span>`;
+  const cover = url ? `<img decoding="async" src="${url}" alt="" loading="lazy">` : `<span>${esc((r.title || '?').slice(0, 1))}</span>`;
   return `<div class="report-rank">
     <div class="report-rank-num">${i + 1}</div>
     <div class="report-rank-cover">${cover}</div>
@@ -13335,6 +13419,16 @@ function setView(type, id = null) {
     if (vlist) updateVlist(true);
   });
   if (type === 'online') {
+    // 首屏没等插件；真进这个页面就立刻补齐，补齐后再挑默认音源。
+    if (!pluginsBooted) {
+      ensurePluginsBooted().then(() => {
+        renderNav();
+        if (state.view.type !== 'online') return;
+        if (!state.onlineSource && activeSources().length) loadOnlineSource(activeSources()[0].sourceId, false);
+        else renderMain();
+      }).catch(() => {});
+      return;
+    }
     if (!state.onlineSource && activeSources().length) {
       loadOnlineSource(activeSources()[0].sourceId, false);
     } else if (state.onlineSource) {
@@ -14061,7 +14155,7 @@ function bindEvents() {
       toast('这个文件读不出来，可能已被移动或格式不支持', true);
     });
   });
-  setInterval(statTick, STATS_TICK_MS);
+  heartbeat.add(STATS_TICK_MS, statTick);
 
   window.addEventListener('pagehide', () => { statFlush(); scrobbleFinalize(); rememberPosition(); schedulePresence(0); });
   document.addEventListener('visibilitychange', () => {
@@ -15810,6 +15904,33 @@ function renderAppearanceModal(card = $('modalCard')) {
   bindThemeShots(card);
 }
 
+/* ---------------- 统一定时器 ----------------
+ * 以前常驻 6 个 setInterval（240ms 歌词推送、1s 睡眠检查、10s 统计、15s 内存压力、
+ * 30s 在线状态、5min 记录冲刷），每个都单独唤醒主线程；安卓上后台唤醒尤其费电。
+ * 现在合成一个 250ms 心跳，按各自周期派发。 */
+const heartbeat = (() => {
+  const tasks = [];
+  let timer = 0;
+  function add(ms, fn, opts = {}) {
+    tasks.push({ ms: Math.max(200, ms), fn, background: opts.background !== false, last: 0 });
+  }
+  function start() {
+    if (timer) return;
+    timer = setInterval(() => {
+      const now = Date.now();
+      const hidden = document.hidden;
+      for (let i = 0; i < tasks.length; i++) {
+        const task = tasks[i];
+        if (hidden && !task.background) continue;
+        if (now - task.last < task.ms) continue;
+        task.last = now;
+        try { task.fn(); } catch (e) { console.warn('[heartbeat]', e); }
+      }
+    }, 250);
+  }
+  return { add, start };
+})();
+
 /* ---------------- 循环 ---------------- */
 let loopLast = 0;
 let progressLast = 0;
@@ -15957,7 +16078,7 @@ async function boot() {
   buildEqUi();
   applyVolume();
   renderSleep();
-  setInterval(checkSleepTimer, 1000);
+  heartbeat.add(1000, checkSleepTimer);
   renderNav();
   downloadQueueLoad();
   renderAll();
@@ -15965,8 +16086,17 @@ async function boot() {
   applyCrossfadeButton();
   updateConnectionBadge();
   applyPresenceConfig();
-  setInterval(() => { if (state.playing) schedulePresence(0); }, 30000);
-  setInterval(memoryPressureTick, 15000);
+  heartbeat.add(30000, () => { if (state.playing) schedulePresence(0); }, { background: false });
+  heartbeat.add(15000, memoryPressureTick);
+
+  // 弹窗打开时给 body 打标记（原来靠 CSS :has()，老浏览器不认；
+  // 现在统一在这里观察 hidden 属性，样式用 body.modal-open 兜住）。
+  const modalEl = $('modal');
+  if (modalEl && window.MutationObserver) {
+    new MutationObserver(() => {
+      document.body.classList.toggle('modal-open', !modalEl.hidden);
+    }).observe(modalEl, { attributes: true, attributeFilter: ['hidden'] });
+  }
 
   // 桌面端文件夹监听：启动时恢复上次目录，文件有变化就自动入库
   if (window.liuliDesktop?.onLibraryChanged) {
@@ -15990,8 +16120,8 @@ async function boot() {
     console.error(e);
   }
 
-  // 插件可能很大，别挡首屏；先让界面出来，激活完再补一次导航与在线视图
-  loadPlugins().then(async () => {
+  // 插件可能很大，别挡首屏：等界面出来、主线程空下来再激活，激活完补一次导航与在线视图。
+  schedulePluginBoot(async () => {
     renderNav();
     if (state.view.type === 'online') {
       if (!state.onlineSource && activeSources().length) loadOnlineSource(activeSources()[0].sourceId);
@@ -16006,10 +16136,11 @@ async function boot() {
       const t = pendingLastTrack;
       loadTrack(t, false).catch(() => {});
     }
-  }).catch(() => {});
+  });
 
-  // 桌面歌词：把播放状态按固定节拍推给独立窗口
-  setInterval(pushLyricsState, 240);
+  // 桌面歌词：把播放状态按固定节拍推给独立窗口（后台也要推）
+  heartbeat.add(250, pushLyricsState);
+  heartbeat.start();
 
   // 恢复上次播放的曲目（不自动播放）
   const localLast = state.currentId ? state.tracks.find(t => t.id === state.currentId) || null : null;
@@ -16148,7 +16279,8 @@ window.addEventListener('beforeunload', () => {
 });
 
 window.addEventListener('online', () => scheduleScrobbleFlush(1200));
-setInterval(() => { if (!scrobbleQueueBusy) scheduleScrobbleFlush(0); }, 5 * 60 * 1000);
+heartbeat.add(300000, () => { if (!scrobbleQueueBusy) scheduleScrobbleFlush(0); });
 setTimeout(() => scheduleScrobbleFlush(0), 12000);
 
 boot();
+

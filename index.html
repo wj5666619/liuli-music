@@ -178,7 +178,20 @@
 
     <main class="main" id="main">
       <div class="hero" id="hero"></div>
-      <div class="list" id="trackList"></div>
+      <div class="list" id="trackList">
+        <!-- 首帧骨架：等数据库读完（约 300ms）之前先画出来，
+             第一次 renderMain 会整块替换掉。 -->
+        <div class="boot-skeleton" aria-hidden="true">
+          <span class="bs-bar w40"></span>
+          <span class="bs-bar w70"></span>
+          <span class="bs-bar w55"></span>
+          <span class="bs-row"></span>
+          <span class="bs-row"></span>
+          <span class="bs-row"></span>
+          <span class="bs-row"></span>
+          <span class="bs-row"></span>
+        </div>
+      </div>
     </main>
 
     <footer class="nowbar" id="nowbar">
@@ -394,10 +407,25 @@
 
 <input type="file" id="pluginInput" accept=".js,text/javascript,.txt" hidden>
 
-<script src="assets/vendor/crypto-js.min.js"></script>
-<script src="assets/vendor/dayjs.min.js"></script>
-<script src="assets/vendor/he.min.js"></script>
+<!-- 老系统 / 低端机在首帧前就打上标记，样式层直接降级，避免一帧毛玻璃再被关掉。 -->
+<script>
+  (function () {
+    try {
+      var u = navigator.userAgent || '';
+      var mem = Number(navigator.deviceMemory || 8);
+      var cores = Number(navigator.hardwareConcurrency || 4);
+      var android = u.match(/Android\s+([0-9]+)/);
+      var legacy = /Windows NT (?:5\.|6\.)/.test(u)
+        || (android && Number(android[1]) < 9)
+        || /(?:iPhone|iPad|iPod).*?OS\s+([0-9]+)_/.test(u) && Number(u.match(/(?:iPhone|iPad|iPod).*?OS\s+([0-9]+)_/)[1]) < 15;
+      if (legacy || mem <= 4 || cores <= 2) document.documentElement.classList.add('compat');
+    } catch (e) { /* 忽略 */ }
+  })();
+</script>
+<!-- crypto-js / dayjs / he 只为 MusicFree 插件的 require 服务，
+     首屏不再同步加载；真正需要时由 app 里的 ensurePluginDeps 按需拉取。 -->
 <script type="module" src="assets/js/app.min.js"></script>
 </body>
 </html>
+
 

@@ -2,7 +2,7 @@
  * 策略：网络优先，失败回落缓存 —— 本地服务在时永远拿最新文件，断网/服务停掉时还能打开壳。
  * 不做跨域缓存（在线音源插件自己处理请求）。
  */
-const CACHE = 'liuli-shell-v87';
+const CACHE = 'liuli-shell-0.41.7';
 
 const CORE = [
   './',
@@ -11,26 +11,23 @@ const CORE = [
   './manifest.webmanifest',
   './assets/css/style.css',
   './assets/css/lyrics-win.css',
-  './assets/js/qrc.min.js',
-  './assets/js/core.min.js',
   './assets/js/app.min.js',
+  './assets/js/core.min.js',
   './assets/js/hot.min.js',
-  './assets/js/plugin-catalog.min.js',
   './assets/js/lyrics-win.min.js',
-  './assets/vendor/crypto-js.min.js',
-  './assets/vendor/dayjs.min.js',
-  './assets/vendor/he.min.js',
-  './assets/vendor/qrcode-generator.js',
+  './assets/js/plugin-catalog.min.js',
+  './assets/js/qrc.min.js',
+  './assets/js/quick-win.min.js',
   './assets/vendor/big-integer.min.js',
   './assets/vendor/qs.min.js',
+  './assets/vendor/he.min.js',
+  './assets/vendor/dayjs.min.js',
+  './assets/vendor/crypto-js.min.js',
+  './assets/vendor/qrcode-generator.js',
   './assets/icon.svg',
   './assets/icon-192.png',
   './assets/icon-512.png',
-  './assets/apple-touch-icon.png',
-  './assets/backdrops/starry.webp',
-  './assets/backdrops/sakura.webp',
-  './assets/backdrops/coast.webp',
-  './assets/backdrops/aurora.webp'
+  './assets/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', event => {
