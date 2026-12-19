@@ -21,8 +21,8 @@ for (const file of ['index.html', 'manifest.webmanifest', 'sw.js', 'LICENSE']) {
 }
 
 for (const file of [
-  'assets/css/style.css',
-  'assets/css/lyrics-win.css',
+  'assets/css/style.min.css',
+  'assets/css/lyrics-win.min.css',
   'assets/icon.svg',
   'assets/icon-192.png',
   'assets/icon-512.png',

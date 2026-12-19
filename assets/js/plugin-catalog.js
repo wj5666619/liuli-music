@@ -179,6 +179,18 @@ export const PLUGIN_CATALOG = [
     'YouTube 视频与音乐搜索；部分地区需要代理，版权视频可能只给片段。', true, 'global')
 ];
 
+/* 随包分发的国内音源：只有酷我这一个（约 480KB）。
+ * 目的不是把整套音源塞进安装包，而是保证「第一次打开、网络又不通」时
+ * 至少有一个能搜能播的源，不至于在线页空空如也。
+ * 版本必须和下面目录里的 version 一致，否则宁可走远程，避免把旧代码
+ * 当成新版本装进去。 */
+export const BUNDLED_PLUGINS = {
+  kuwo: { file: 'assets/plugins/kuwo-source.plugin.js', version: '1.9.47' }
+};
+
 export function pluginMirrors(item) {
-  return item?.mirrors?.length ? item.mirrors : [];
+  const list = item?.mirrors?.length ? item.mirrors.slice() : [];
+  const bundled = item?.id ? BUNDLED_PLUGINS[item.id] : null;
+  if (bundled && item.version === bundled.version) list.unshift(bundled.file);
+  return list;
 }

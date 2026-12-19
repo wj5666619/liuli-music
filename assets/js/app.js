@@ -50,24 +50,31 @@ async function ensureVendorLib(name) {
   return lib.ready();
 }
 
+/* 0.41.7 的「按代码特征猜依赖」在混淆插件上会漏判（例如 require 的参数被字符串拼接），
+ * 结果整条音源报「需要 crypto-js」。插件解析本来就发生在空闲阶段、不在首屏关键路径上，
+ * 所以改成在这个阶段一次性预热全部五个库：只多花一次 180KB 的解析，换来不再漏判。 */
+async function ensureAllVendorLibs() {
+  await Promise.all(Object.keys(VENDOR_LIBS).map(name => ensureVendorLib(name).catch(() => false)));
+}
+
 async function ensurePluginDeps(code) {
   const src = String(code || '');
   const loads = [];
   const need = (name, re) => {
     if (!VENDOR_LIBS[name].ready() && re.test(src)) loads.push(ensureVendorLib(name));
   };
-  need('big-integer', /require\(\s*['"]big-integer['"]\s*\)/);
-  need('qs', /require\(\s*['"]qs['"]\s*\)/);
+  need('big-integer', /require\(\s*['"]big-integer['"]\s*\)|big-integer/);
+  need('qs', /require\(\s*['"]qs['"]\s*\)|\bQs\./);
   // 有些插件不走 require，直接用全局的 he / dayjs / CryptoJS，所以按名字兜底。
   need('he', /require\(\s*['"]he['"]\s*\)|\bhe\.(?:decode|encode|unescape)/);
   need('dayjs', /require\(\s*['"]dayjs['"]\s*\)|\bdayjs\s*\(/);
-  need('crypto-js', /require\(\s*['"]crypto-js['"]\s*\)|\bCryptoJS\./);
+  need('crypto-js', /require\(\s*['"]crypto-js['"]\s*\)|CryptoJS|crypto-js|HmacSHA|\bMD5\b|\bAES\b/);
   if (loads.length) await Promise.all(loads);
 }
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.7';
+const APP_VERSION = '0.41.8';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -3224,9 +3231,25 @@ async function loadMoreOnline(q, token, sources = activeSources()) {
 
 async function searchAllOnline(q, token = ++onlineSearchToken) {
   const query = normalizeOnlineQuery(q);
+  /* 聚合搜索要覆盖所有音源，所以等第二段插件解析完（首屏不被它拖住）。 */
+  await ensurePluginsFullyBooted();
+  if (token !== onlineSearchToken) return;
   const allSources = activeSources();
   if (!allSources.length) return;
-  const sources = allSources.filter(src => !sourceCooling(src));
+  /* 并发只有 4，谁先进入队列很关键：当前选中音源 > 最近成功过的 > 没记录 > 失败的。
+   * 以前按安装顺序排队，失败的源会占住前四个位置，把好源挤到后面。 */
+  const healthRank = src => {
+    if (src.sourceId && src.sourceId === state.onlineSource) return -1;
+    const row = pluginHealth.get(pluginHealthKeyForSource(src));
+    if (!row) return 10;
+    if (row.ok) return 0;
+    return 20 + Math.min(9, Number(row.failStreak) || 1);
+  };
+  const sources = allSources
+    .filter(src => !sourceCooling(src))
+    .map((src, i) => ({ src, i, rank: healthRank(src) }))
+    .sort((a, b) => (a.rank - b.rank) || (a.i - b.i))
+    .map(row => row.src);
   const cooling = allSources.length - sources.length;
   if (!sources.length) {
     toast('已安装音源都在冷却中，点“体检已装”或稍后再试', true, 4000);
@@ -6323,24 +6346,96 @@ function deactivatePlugin(defId) {
   }
 }
 
-async function loadPlugins() {
+/* 插件解析要吃掉一百多毫秒。进「在线音源」时如果 19 个全解析完才出页面，
+ * 用户会明显感到卡一下。所以分两段：
+ *   第一段：当前选中音源 + 默认国内音源的顺序（最多 6 个），解析完立刻可用；
+ *   第二段：剩下的一律在空闲时段每 3 个一批补齐，补完再刷新列表。
+ * 聚合搜索会等第二段，保证结果覆盖所有音源。 */
+function pluginBootRank(def) {
+  const id = def.catalogId || def.marketId || '';
+  if (id && id === state.onlineSource) return -1;
+  const idx = DEFAULT_PLUGIN_MARKET.findIndex(entry => entry.id === id);
+  return idx >= 0 ? idx : 100;
+}
+
+/* 依赖检测是「按源码特征猜」，混淆过的插件偶尔猜不中。
+ * 真猜错时 activatePlugin 会抛出「需要 xxx，但内置库没有加载」，
+ * 这里按报错补一次库再重试，避免整条音源因为 63KB 的 crypto-js 直接挂掉。 */
+const VENDOR_BY_ERROR = [
+  [/crypto-js/i, 'crypto-js'],
+  [/dayjs/i, 'dayjs'],
+  [/\bhe\b/i, 'he'],
+  [/\bQs\b|\bqs\b/, 'qs'],
+  [/big-integer/i, 'big-integer']
+];
+
+async function activatePluginDef(def) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await ensurePluginDeps(def.code);
+      activatePlugin(def);
+      delete def.error;
+      return;
+    } catch (e) {
+      const msg = String(e?.message || e || '');
+      const hit = attempt === 0 ? VENDOR_BY_ERROR.find(pair => pair[0].test(msg)) : null;
+      if (hit) {
+        await ensureVendorLib(hit[1]).catch(() => {});
+        continue;
+      }
+      def.error = msg || '加载失败';
+      pluginErrors.push({ id: def.id, name: def.name, error: def.error });
+      return;
+    }
+  }
+}
+
+let pluginsFullPromise = null;
+let pluginsFullyBooted = false;
+
+async function loadPluginsFast() {
   try {
     const defs = await dbAll('plugins');
     state.plugins = defs || [];
     pluginErrors = [];
-    for (const def of state.plugins) {
-      if (def.enabled === false) continue;
-      try {
-        await ensurePluginDeps(def.code);
-        activatePlugin(def);
-      } catch (e) {
-        def.error = e.message || '加载失败';
-        pluginErrors.push({ id: def.id, name: def.name, error: def.error });
-      }
+    const enabled = state.plugins.filter(def => def.enabled !== false);
+    const ranked = enabled
+      .map((def, i) => ({ def, rank: pluginBootRank(def), i }))
+      .sort((a, b) => (a.rank - b.rank) || (a.i - b.i))
+      .map(row => row.def);
+    const FAST_COUNT = 6;
+    const first = ranked.slice(0, FAST_COUNT);
+    const tail = ranked.slice(FAST_COUNT);
+    if (ranked.length) await ensureAllVendorLibs();
+    for (const def of first) await activatePluginDef(def);
+    if (tail.length) {
+      pluginsFullPromise = finishPluginBoot(tail);
+    } else {
+      pluginsFullyBooted = true;
+      pluginsFullPromise = Promise.resolve(true);
     }
   } catch (e) {
     console.warn('插件读取失败', e);
+    pluginsFullyBooted = true;
+    pluginsFullPromise = Promise.resolve(false);
   }
+}
+
+async function finishPluginBoot(tail) {
+  const idle = () => new Promise(resolve => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 900 });
+    else setTimeout(resolve, 20);
+  });
+  for (let i = 0; i < tail.length; i += 3) {
+    await idle();
+    for (const def of tail.slice(i, i + 3)) await activatePluginDef(def);
+  }
+  pluginsFullyBooted = true;
+  try {
+    renderNav();
+    if (state.view.type === 'online') renderMain();
+  } catch (e) { /* ignore */ }
+  return true;
 }
 
 /* 插件只加载一次。首屏不等它：空闲时后台跑一遍，用户真进「在线音源」或
@@ -6350,12 +6445,18 @@ let pluginsBooted = false;
 
 function ensurePluginsBooted() {
   if (!pluginsBootPromise) {
-    pluginsBootPromise = loadPlugins().then(() => {
+    pluginsBootPromise = loadPluginsFast().then(() => {
       pluginsBooted = true;
       return true;
     });
   }
   return pluginsBootPromise;
+}
+
+/* 需要「所有音源」的场景（聚合搜索、音源体检）等这一段。 */
+function ensurePluginsFullyBooted() {
+  ensurePluginsBooted();
+  return pluginsFullPromise || pluginsBootPromise || Promise.resolve(true);
 }
 
 function schedulePluginBoot(task) {
@@ -6375,7 +6476,7 @@ async function installPluginText(code, fallbackName, extra = {}) {
     const ok = await confirmPluginRisk(fallbackName, risk);
     if (!ok) { lastPluginError = '已取消安装'; toast('已取消安装', true); return false; }
   }
-  await ensurePluginDeps(code);
+  await ensureAllVendorLibs();
   const def = {
     id: uid(),
     name: fallbackName || '未命名插件',

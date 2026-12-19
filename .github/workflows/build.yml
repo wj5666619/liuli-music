@@ -158,7 +158,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: 琉音 ${{ github.ref_name }}
-          body_path: docs/release-0.41.7.md
+          body_path: docs/release-0.41.8.md
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage

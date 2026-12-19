@@ -1053,7 +1053,10 @@ async function createWindow() {
     minWidth: 880,
     minHeight: 560,
     backgroundColor: '#0b0d12',
-    show: false,
+    /* 以前是 show:false 等 ready-to-show，用户要先盯着空白等 JS 起来。
+       现在窗口立刻出现，底色就是主题深色，页面自带首帧骨架，
+       内容填进来时不会闪白。 */
+    show: true,
     autoHideMenuBar: true,
     title: '琉音 · LUCENT',
     icon: windowIcon(),
@@ -1067,7 +1070,8 @@ async function createWindow() {
     }
   });
   createTray();
-  win.once('ready-to-show', () => win.show());
+  /* 窗口已在创建时显示；这里只兜底处理「被系统最小化到不可见」的情况。 */
+  win.once('ready-to-show', () => { if (!win.isVisible() && !win.isMinimized()) win.show(); });
   win.loadURL(`${baseURL}/index.html${port === PORT ? '' : `?portFallback=${PORT}`}`);
   registerMediaKeys();
   updateThumbar(false);

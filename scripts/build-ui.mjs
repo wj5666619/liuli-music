@@ -40,6 +40,78 @@ for (const [srcPath, outPath, cfg] of jobs) {
   console.log(`${outPath} ${(Buffer.byteLength(out) / 1024).toFixed(1)} KB`);
 }
 
+/* ---------- CSS 压缩 ----------
+ * 以前只压 JS，style.css 一直以 189KB 原样上线。这里做保守压缩：
+ * 去掉注释、折叠空白、清掉 `{` `}` `;` `,` 两侧的空格。
+ * 不碰字符串、url() 和括号内部（calc 的 + - 必须有空格），所以不会改变语义。 */
+function minifyCss(src) {
+  const ws = c => c === ' ' || c === '\n' || c === '\r' || c === '\t' || c === '\f';
+  const tight = c => c === '{' || c === '}' || c === ';' || c === ',';
+  let out = '';
+  let pending = false;
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '*') {
+      i += 2;
+      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) i++;
+      i += 2;
+      pending = true;
+      continue;
+    }
+    if (ws(c)) { pending = true; i++; continue; }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < src.length) {
+        if (src[j] === '\\') { j += 2; continue; }
+        if (src[j] === c) { j++; break; }
+        j++;
+      }
+      if (pending && out && !tight(out[out.length - 1]) && !tight(src[i])) out += ' ';
+      pending = false;
+      out += src.slice(i, j);
+      i = j;
+      continue;
+    }
+    if ((c === 'u' || c === 'U') && /^url\(/i.test(src.slice(i, i + 4))) {
+      if (pending && out && !tight(out[out.length - 1])) out += ' ';
+      pending = false;
+      let j = i + 4;
+      let depth = 1;
+      while (j < src.length && depth > 0) {
+        if (src[j] === '(') depth++;
+        else if (src[j] === ')') depth--;
+        j++;
+      }
+      out += src.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (pending) {
+      const prev = out[out.length - 1] || '';
+      if (!tight(prev) && !tight(c)) out += ' ';
+      pending = false;
+    }
+    if (c === '}' && out.endsWith(';')) out = out.slice(0, -1);
+    out += c;
+    i++;
+  }
+  return out.trim();
+}
+
+const cssJobs = [
+  ['assets/css/style.css', 'assets/css/style.min.css'],
+  ['assets/css/lyrics-win.css', 'assets/css/lyrics-win.min.css']
+];
+for (const [srcPath, outPath] of cssJobs) {
+  const css = await readFile(new URL(srcPath, root), 'utf8');
+  const out = minifyCss(css);
+  if (!/[{]/.test(out)) throw new Error(`CSS 压缩后结构异常：${outPath}`);
+  if (!out.includes('@media') && css.includes('@media')) throw new Error(`CSS 压缩丢了 @media：${outPath}`);
+  await writeFile(new URL(outPath, root), `/* 琉音 · 由 ${srcPath} 生成，请修改源文件后运行 npm run build:ui */\n${out}\n`);
+  console.log(`${outPath} ${(Buffer.byteLength(css) / 1024).toFixed(1)} KB → ${(Buffer.byteLength(out) / 1024).toFixed(1)} KB`);
+}
+
 /* ---------- sw.js 的缓存清单跟着真实产物生成 ----------
  * 以前这张表是手写的：新增一个 min 文件忘了加、版本号忘了改，就会出现
  * 「更新后还是旧界面」或者「断网少一个模块」。现在按目录真实内容和版本号重写。 */
@@ -53,8 +125,8 @@ const core = [
   './index.html',
   './lyrics-win.html',
   './manifest.webmanifest',
-  './assets/css/style.css',
-  './assets/css/lyrics-win.css',
+  './assets/css/style.min.css',
+  './assets/css/lyrics-win.min.css',
   ...minFiles.map(name => `./assets/js/${name}`),
   './assets/vendor/big-integer.min.js',
   './assets/vendor/qs.min.js',
