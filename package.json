@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.41.8",
+  "version": "0.41.9",
   "private": true,
   "type": "module",
   "description": "琉音 · 本地优先的全平台音乐播放器",
@@ -17,6 +17,7 @@
   "devDependencies": {
     "electron": "^45.8.2",
     "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2",
     "terser": "^5.31.0"
   },
   "overrides": {

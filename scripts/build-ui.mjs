@@ -1,5 +1,16 @@
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { minify } from 'terser';
+import { transform } from 'esbuild';
+
+/* 语法降级目标：es2019 ≈ Chrome 58 / Safari 12 / Firefox 60 / Edge 18。
+ * 源文件里 491 处 `?.`、72 处 `??`、151 处 class field，这些要到 Chrome 80 / Safari 14.1
+ * 才齐活；Android 7 的原厂 WebView 只要没跟着 Chrome 更新，就会因为语法错误整页白屏。
+ * 这里只把 ES2020 之后的语法糖（可选链、空值合并、逻辑赋值、类字段）降级，
+ * async/await 与生成器保留，体积代价约 0.5%，换来 WebView 61+（有模块支持）全都能跑。
+ * 更老的 WebView 由 index.html 的兜底提示接管，不再白屏。
+ * 注：不写 safari13/14 单目标，esbuild 会尝试降级解构并直接报错（不支持），
+ * es2019 已经足够覆盖 Safari 12。 */
+const TARGET = 'es2019';
 
 const root = new URL('../', import.meta.url);
 const pkg = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
@@ -19,13 +30,15 @@ const opts = {
   format: { comments: false }
 };
 for (const [srcPath, outPath, cfg] of jobs) {
-  const code = await readFile(new URL(srcPath, root), 'utf8');
+  let code = await readFile(new URL(srcPath, root), 'utf8');
   if (srcPath === 'assets/js/app.js') {
     const appVersion = code.match(/const APP_VERSION = '([^']+)'/)?.[1];
     if (appVersion !== pkg.version) {
       throw new Error(`APP_VERSION ${appVersion || '(缺失)'} 与 package.json ${pkg.version} 不一致，请先同步版本号`);
     }
   }
+  const downgraded = await transform(code, { target: TARGET, format: 'esm', loader: 'js', legalComments: 'none' });
+  code = downgraded.code;
   const result = await minify(code, opts);
   if (!result.code) throw new Error(`terser 没有产出 ${outPath}`);
   let out = result.code;

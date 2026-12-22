@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.8';
+const APP_VERSION = '0.41.9';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -3275,7 +3275,8 @@ async function searchAllOnline(q, token = ++onlineSearchToken) {
     }
     scheduleOnlineProgressiveRender();
   };
-  await mapLimit(sources, 4, runSource);
+  /* 老机 / 低端机并发降到 3：少一条并发连接，JS 主线程少一次同时解包，滚动不至于卡顿。 */
+  await mapLimit(sources, COMPAT_MODE ? 3 : 4, runSource);
   if (token !== onlineSearchToken) return;
 
   let altQuery = '';
@@ -16383,5 +16384,15 @@ window.addEventListener('online', () => scheduleScrobbleFlush(1200));
 heartbeat.add(300000, () => { if (!scrobbleQueueBusy) scheduleScrobbleFlush(0); });
 setTimeout(() => scheduleScrobbleFlush(0), 12000);
 
-boot();
+/* 启动收尾：index.html 里放了一个 6 秒的兜底计时器，正常启动就清掉它；
+ * 万一 boot 抛错，把错误写进控制台并保留兜底面板，让用户看到人话而不是白屏。 */
+Promise.resolve()
+  .then(() => boot())
+  .then(() => { window.__liuliBooted = true; })
+  .catch(e => {
+    console.error('[boot] 启动失败', e);
+    const el = document.getElementById('bootFallback');
+    if (el) el.style.display = 'flex';
+  })
+  .finally(() => { if (window.__liuliBootGuard) clearTimeout(window.__liuliBootGuard); });
 

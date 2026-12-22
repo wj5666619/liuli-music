@@ -422,9 +422,77 @@
     } catch (e) { /* 忽略 */ }
   })();
 </script>
+<!-- 运行时补丁：Chrome 58–84 / Safari 12–13 缺的几个 ES2019–2021 API。
+     只补缺失的，原生有就走原生；必须写在模块脚本之前才能生效。 -->
+<script>
+  (function () {
+    function def(o, k, v) {
+      if (!o || o[k]) return;
+      try { Object.defineProperty(o, k, { value: v, writable: true, configurable: true }); } catch (e) { o[k] = v; }
+    }
+    def(Object, 'fromEntries', function (it) {
+      var out = {};
+      var list = it && typeof it[Symbol.iterator] === 'function' ? it : [];
+      for (var p of list) out[p[0]] = p[1];
+      return out;
+    });
+    def(Array.prototype, 'flat', function () {
+      var depth = arguments.length ? Number(arguments[0]) : 1;
+      var d = depth === undefined || isNaN(depth) ? 1 : depth;
+      return this.reduce(function (acc, v) {
+        return acc.concat(d > 0 && Array.isArray(v) ? v.flat(d - 1) : v);
+      }, []);
+    });
+    def(Array.prototype, 'flatMap', function (fn, thisArg) {
+      return Array.prototype.map.call(this, fn, thisArg).flat();
+    });
+    def(Array.prototype, 'at', function (i) {
+      var n = Math.trunc(Number(i)) || 0;
+      return n < 0 ? this[this.length + n] : this[n];
+    });
+    def(String.prototype, 'replaceAll', function (find, rep) {
+      if (find instanceof RegExp) return this.replace(find, rep);
+      return this.split(String(find)).join(String(rep));
+    });
+    def(String.prototype, 'matchAll', function (re) {
+      var rx = re instanceof RegExp ? re : new RegExp(re, 'g');
+      var flags = rx.flags && rx.flags.indexOf('g') >= 0 ? rx.flags : (rx.flags || '') + 'g';
+      var scan = new RegExp(rx.source, flags);
+      var out = [];
+      var m;
+      while ((m = scan.exec(this)) !== null) {
+        out.push(m);
+        if (m[0] === '') scan.lastIndex++;
+      }
+      return out[Symbol.iterator]();
+    });
+    def(window, 'structuredClone', function (v) {
+      // 只用于纯数据（对象/数组/字符串/数字），不支持 Map/Set/Blob，够用即可。
+      return v === undefined ? v : JSON.parse(JSON.stringify(v));
+    });
+    def(window, 'globalThis', window);
+  })();
+  /* 启动兜底：模块脚本在新内核上 1 秒内就能画完首屏；6 秒还没启动，
+     说明内核太旧或脚本加载失败，把「升级提示」亮出来，而不是停在一片白。 */
+  window.__liuliBootGuard = setTimeout(function () {
+    var el = document.getElementById('bootFallback');
+    if (el && !window.__liuliBooted) el.style.display = 'flex';
+  }, 6000);
+</script>
 <!-- crypto-js / dayjs / he 只为 MusicFree 插件的 require 服务，
      首屏不再同步加载；真正需要时由 app 里的 ensurePluginDeps 按需拉取。 -->
 <script type="module" src="assets/js/app.min.js"></script>
+
+<!-- 内核太旧或脚本没跑起来时的兜底说明（内联样式，不依赖 style.css）。 -->
+<div id="bootFallback" role="alert" style="display:none;position:fixed;inset:0;z-index:2147483;align-items:center;justify-content:center;padding:28px;background:#0b0d12;color:#e7eaf0;font:15px/1.7 -apple-system,'Segoe UI','Microsoft YaHei',sans-serif">
+  <div style="max-width:520px">
+    <div style="font-size:20px;font-weight:600;margin-bottom:12px">浏览器内核太旧，琉音没能启动</div>
+    <p style="margin:0 0 14px;color:#a7b0c0">这个页面需要 Chrome 61 / Safari 12 以上的内核。低于这个版本时脚本会整段不执行，所以只剩一片空白。</p>
+    <p style="margin:0 0 8px">安卓：在应用商店更新「Android System WebView」和「Chrome」，或换用安卓 8.0 以上的设备。</p>
+    <p style="margin:0 0 8px">iPhone / iPad：升级到 iOS 14 以上；更老的系统请用网页版或桌面端。</p>
+    <p style="margin:0">电脑：Windows 7 / 8.1 请下载文件名带「win7」的安装包，那是专门为老系统编译的版本。</p>
+  </div>
+</div>
 </body>
 </html>
 
