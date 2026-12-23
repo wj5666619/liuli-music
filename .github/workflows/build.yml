@@ -104,8 +104,9 @@ jobs:
           path: dist-legacy/*.exe
 
   legacy-macos:
-    name: macos-catalina
+    name: macos-legacy
     runs-on: macos-15-intel
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -118,14 +119,37 @@ jobs:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
       - name: Build UI bundle
         run: npm run build:ui
-      - name: Build Catalina Now Playing helper
-        run: bash native/macos/build-legacy.sh
+
       - name: Build macOS 10.15 compatibility package
         shell: bash
-        run: npx electron-builder --config electron-builder-legacy-mac.yml --mac --publish never
+        run: |
+          bash native/macos/build-legacy.sh
+          npx electron-builder --config electron-builder-legacy-mac.yml --mac --publish never
+          hdiutil detach "/Volumes/LiuliMusic" -force || true
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+
+      - name: Build macOS 10.13 compatibility package
+        shell: bash
+        run: |
+          MACOSX_MIN=10.13 bash native/macos/build-legacy.sh
+          npx electron-builder --config electron-builder-legacy-mac13.yml --mac --publish never
+          hdiutil detach "/Volumes/LiuliMusic" -force || true
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+
+      - name: Build macOS 10.11 / 10.12 compatibility package
+        shell: bash
+        run: |
+          MACOSX_MIN=10.11 bash native/macos/build-legacy.sh || MACOSX_MIN=10.13 bash native/macos/build-legacy.sh
+          npx electron-builder --config electron-builder-legacy-mac11.yml --mac --publish never
+          hdiutil detach "/Volumes/LiuliMusic" -force || true
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+
       - name: Upload legacy macOS artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -134,71 +158,10 @@ jobs:
           path: |
             dist-legacy-mac/*.dmg
             dist-legacy-mac/*.zip
-
-  legacy-macos13:
-    name: macos-high-sierra
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-        env:
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      - name: Build UI bundle
-        run: npm run build:ui
-      - name: Build 10.13 Now Playing helper
-        run: MACOSX_MIN=10.13 bash native/macos/build-legacy.sh
-      - name: Build macOS 10.13 compatibility package
-        shell: bash
-        run: npx electron-builder --config electron-builder-legacy-mac13.yml --mac --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      - name: Upload 10.13 artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: liuli-music-macos-highsierra
-          if-no-files-found: error
-          path: |
             dist-legacy-mac13/*.dmg
             dist-legacy-mac13/*.zip
-
-  legacy-macos11:
-    name: macos-elcapitan
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-        env:
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      - name: Build UI bundle
-        run: npm run build:ui
-      - name: Build 10.11 Now Playing helper
-        run: MACOSX_MIN=10.11 bash native/macos/build-legacy.sh || MACOSX_MIN=10.13 bash native/macos/build-legacy.sh
-      - name: Build macOS 10.11 / 10.12 compatibility package
-        shell: bash
-        run: npx electron-builder --config electron-builder-legacy-mac11.yml --mac --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      - name: Upload 10.11 artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: liuli-music-macos-elcapitan
-          if-no-files-found: error
-          path: |
             dist-legacy-mac11/*.dmg
             dist-legacy-mac11/*.zip
-
   legacy-linux:
     name: linux-old-glibc
     runs-on: ubuntu-latest
@@ -232,7 +195,7 @@ jobs:
 
   release:
     name: publish-release
-    needs: [build, legacy-windows, legacy-macos, legacy-macos13, legacy-macos11, legacy-linux]
+    needs: [build, legacy-windows, legacy-macos, legacy-linux]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     steps:
