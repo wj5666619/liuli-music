@@ -1,47 +1,29 @@
 {
-  "version": "0.41.16",
-  "tag": "v0.41.16",
-  "name": "琉音 0.41.16 · 安装包瘦身",
-  "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.41.16",
-  "publishedAt": "2026-12-23T16:20:00Z",
-  "notes": "安装包瘦身：裁掉 WebGPU 着色器编译器、Chromium 许可全文、错误上报插件与重复的未压缩样式，Windows 安装包 113.9 → 106.7 MB；界面与功能未改动。",
+  "version": "0.42.0",
+  "tag": "v0.42.0",
+  "name": "琉音 0.42.0 · 功能迭代",
+  "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.42.0",
+  "publishedAt": "2026-12-23T16:45:43Z",
+  "notes": "拼音首字母搜索、列表 A–Z 索引、播放时阻止休眠、手机遥控（PIN）、相似歌曲续播、Subsonic/Navidrome 音乐库、MusicBrainz 一键补全、CUE 分轨、WebDAV 音频双向同步。",
   "assets": {
     "android": {
-      "name": "liuli-music-0.41.16-android-debug.apk",
-      "size": 5103698,
-      "sha256": "95513417effa59633456d1c9e1b58adb3307484fa221b461b5194a3da83a7dbb",
-      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.41.16/liuli-music-0.41.16-android-debug.apk",
+      "name": "liuli-music-0.42.0-android-debug.apk",
+      "size": 5115838,
+      "sha256": "7d92ce0ea5a1ea580d1deb74eba6f9acb6eeb224f72933ea1e3323ed202689da",
+      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-android-debug.apk",
       "routes": [
         {
           "domestic": true,
-          "label": "国内加速 · gh-proxy",
-          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.16/liuli-music-0.41.16-android-debug.apk"
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-android-debug.apk",
+          "label": "国内加速 · gh-proxy"
         },
         {
           "domestic": true,
-          "label": "国内加速 · hk.gh-proxy",
-          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.16/liuli-music-0.41.16-android-debug.apk"
-        }
-      ]
-    },
-    "ios": {
-      "name": "liuli-music-0.41.16-ios-unsigned.ipa",
-      "size": 1808060,
-      "sha256": "cd8c25a438dcc89518b21b927995215f3fc3b748176c22ea1ebbc4ee93de7eaf",
-      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.41.16/liuli-music-0.41.16-ios-unsigned.ipa",
-      "routes": [
-        {
-          "domestic": true,
-          "label": "国内加速 · gh-proxy",
-          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.16/liuli-music-0.41.16-ios-unsigned.ipa"
-        },
-        {
-          "domestic": true,
-          "label": "国内加速 · hk.gh-proxy",
-          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.16/liuli-music-0.41.16-ios-unsigned.ipa"
+          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-android-debug.apk",
+          "label": "国内加速 · hk.gh-proxy"
         }
       ]
     }
   },
-  "iosNote": "IPA 已随本版构建，需自签安装（Sideloadly / AltStore / TrollStore）"
+  "iosNote": "本版 iOS 未签名 IPA 仍在排队构建，产出后会在同一 Release 里补齐。"
 }
