@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.10';
+const APP_VERSION = '0.41.11';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -2671,7 +2671,7 @@ function renderMain() {
 function setPlayIcons() {
   const name = state.playing ? 'pause' : 'play';
   document.body.classList.toggle('is-playing', !!state.playing);
-  ['nbPlay', 'ovPlay', 'mpPlay'].forEach(id => {
+  ['nbPlay', 'ovPlay', 'mpPlay', 'mPlay'].forEach(id => {
     const b = $(id); if (!b) return;
     const u = b.querySelector('use'); if (u) u.setAttribute('href', `#i-${name}`);
   });
@@ -13607,6 +13607,16 @@ function bindEvents() {
     b.addEventListener('click', () => setView(b.dataset.view));
   });
   $('btnMenu').onclick = () => setDrawer(!document.body.classList.contains('drawer-open'));
+  const tabMine = $('tabMine');
+  if (tabMine) tabMine.onclick = () => setDrawer(true);
+  const drawerClose = $('btnDrawerClose');
+  if (drawerClose) drawerClose.onclick = () => setDrawer(false);
+  const mPrev = $('mPrev');
+  if (mPrev) mPrev.onclick = () => step(-1);
+  const mPlay = $('mPlay');
+  if (mPlay) mPlay.onclick = togglePlay;
+  const mNext = $('mNext');
+  if (mNext) mNext.onclick = () => step(1);
   const bulkEl = $('bulkBar');
   if (bulkEl) bulkEl.addEventListener('click', e => {
     const btn = e.target.closest('[data-bulk]');
@@ -14069,7 +14079,7 @@ function bindEvents() {
 
   // 播放控制
   const bindPlayControls = () => {
-    ['nbPlay', 'ovPlay', 'mpPlay'].forEach(id => $(id).onclick = togglePlay);
+    ['nbPlay', 'ovPlay', 'mpPlay', 'mPlay'].forEach(id => $(id).onclick = togglePlay);
     ['nbPrev', 'ovPrev', 'mpPrev'].forEach(id => $(id).onclick = () => step(-1));
     ['nbNext', 'ovNext', 'mpNext'].forEach(id => $(id).onclick = () => step(1));
     ['nbMode', 'ovMode'].forEach(id => $(id).onclick = cycleMode);
@@ -14095,6 +14105,11 @@ function bindEvents() {
   };
   $('nbLyrics').onclick = openOverlay;
   $('nbCover').onclick = openOverlay;
+  const nbNowBox = document.querySelector('.nowbar .nb-now');
+  if (nbNowBox) nbNowBox.addEventListener('click', e => {
+    if (e.target.closest('button')) return;
+    if (isUiMobile()) openOverlay();
+  });
   const nbNow = document.querySelector('.nb-now');
   if (nbNow) nbNow.addEventListener('click', e => {
     if (e.target.closest('button')) return;
@@ -16158,9 +16173,38 @@ function installFlexGapFallback(force) {
 
 try { window.__liuliFlexGap = { supported: flexGapSupported, install: installFlexGapFallback }; } catch (e) { /* 诊断挂点失败可忽略 */ }
 
+/* ---- 双布局：手机端走手机音乐 App 的形态，电脑端保持桌面布局 ---- */
+const uiMobileQuery = typeof window.matchMedia === 'function'
+  ? window.matchMedia('(max-width: 900px), (pointer: coarse)')
+  : null;
+function isUiMobile() {
+  return !!((uiMobileQuery && uiMobileQuery.matches) || window.innerWidth <= 900);
+}
+function syncUiMode() {
+  const mobile = isUiMobile();
+  const root = document.documentElement;
+  root.classList.toggle('ui-mobile', mobile);
+  root.classList.toggle('ui-desktop', !mobile);
+  if (!mobile && document.body) document.body.classList.remove('drawer-open');
+}
+try { syncUiMode(); } catch (e) { /* 首帧前先把布局类挂上，避免闪一下桌面布局 */ }
+try {
+  if (uiMobileQuery) {
+    const onMedia = () => syncUiMode();
+    if (typeof uiMobileQuery.addEventListener === 'function') uiMobileQuery.addEventListener('change', onMedia);
+    else if (typeof uiMobileQuery.addListener === 'function') uiMobileQuery.addListener(onMedia);
+  }
+  let uiResizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(uiResizeTimer);
+    uiResizeTimer = setTimeout(syncUiMode, 120);
+  }, { passive: true });
+} catch (e) { /* 老内核不接受 options 参数也不影响布局 */ }
+
 async function boot() {
   applyTheme();
   installFlexGapFallback();
+  syncUiMode();
   loadPluginHealth();
   try { localStorage.removeItem('liuli-plex-client-id'); } catch (e) { /* 已移除的 Plex 授权残留 */ }
   let savedSettings = {};

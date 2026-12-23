@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.41.10",
+  "version": "0.41.11",
   "private": true,
   "type": "module",
   "description": "琉音 · 本地优先的全平台音乐播放器",

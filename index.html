@@ -73,6 +73,7 @@
     <div class="brand">
       <div class="brand-mark"><img src="assets/icon.svg" alt="琉音"></div>
       <div class="brand-text"><strong>琉音</strong><span>LUCENT</span></div>
+      <button class="icon-btn drawer-close only-mobile" id="btnDrawerClose" aria-label="收起菜单"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
 
     <nav class="nav">
@@ -201,6 +202,11 @@
           <span class="nb-line"><span class="nb-title" id="nbTitle">未在播放</span><span class="nb-eq" id="nbEqViz" aria-hidden="true"><i></i><i></i><i></i><i></i></span></span>
           <span class="nb-artist" id="nbArtist">拖入音乐开始</span>
         </div>
+        <div class="nb-compact only-mobile" role="group" aria-label="播放控制">
+          <button class="icon-btn" id="mPrev" aria-label="上一首"><svg class="ic"><use href="#i-prev"/></svg></button>
+          <button class="play-btn" id="mPlay" aria-label="播放 / 暂停"><svg class="ic"><use href="#i-play"/></svg></button>
+          <button class="icon-btn" id="mNext" aria-label="下一首"><svg class="ic"><use href="#i-next"/></svg></button>
+        </div>
         <button class="icon-btn heart-btn" id="nbFav" title="喜欢"><svg class="ic"><use href="#i-heart"/></svg></button>
       </div>
 
@@ -236,14 +242,12 @@
     </footer>
   </div>
 
-  <nav class="tabbar" id="tabbar">
+  <nav class="tabbar" id="tabbar" aria-label="主导航">
     <button data-view="home"><svg class="ic"><use href="#i-style"/></svg><span>发现</span></button>
-    <button data-view="library"><svg class="ic"><use href="#i-disc"/></svg><span>音乐库</span></button>
-    <button data-view="browse"><svg class="ic"><use href="#i-grid"/></svg><span>浏览</span></button>
-    <button data-view="favorites"><svg class="ic"><use href="#i-heart"/></svg><span>喜欢</span></button>
-    <button data-view="recent"><svg class="ic"><use href="#i-clock"/></svg><span>最近</span></button>
+    <button data-view="library"><svg class="ic"><use href="#i-disc"/></svg><span>曲库</span></button>
     <button data-view="online"><svg class="ic"><use href="#i-globe"/></svg><span>音源</span></button>
     <button data-view="playlists"><svg class="ic"><use href="#i-music"/></svg><span>歌单</span></button>
+    <button class="tab-mine" id="tabMine" aria-label="我的"><svg class="ic"><use href="#i-menu"/></svg><span>我的</span></button>
   </nav>
 
   <div class="bulk-bar" id="bulkBar" hidden>

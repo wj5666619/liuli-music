@@ -2707,3 +2707,166 @@ html.compat #ovSpectrum { display: none; }
 .boot-skeleton .w70{width:70%}
 .boot-skeleton .bs-row{display:block;height:52px;border-radius:12px;background:var(--glass);border:1px solid var(--stroke)}
 html.compat .boot-skeleton{opacity:.9}
+
+/* ==========================================================================
+   0.41.11 · 手机端 / 电脑端 双布局
+   由 app.js 在启动时按 (max-width: 900px) 或 (pointer: coarse) 给 <html> 挂
+   .ui-mobile / .ui-desktop。电脑端保持原布局；手机端按手机音乐 App 的形态重排：
+   底部 5 个标签 + 悬浮迷你播放条 + 全屏播放页 + 抽屉式「我的」。
+   这一段写在样式表末尾，同等条件下覆盖前面的响应式规则。
+   ========================================================================== */
+
+.nb-compact { display: none; }
+.tabbar .tab-mine { position: relative; }
+body.drawer-open .tabbar .tab-mine { color: var(--accent); }
+
+/* ---------- 手机端：整体骨架 ---------- */
+html.ui-mobile .app { display: block; }
+html.ui-mobile .stage { min-height: 100dvh; }
+
+/* 侧栏变成抽屉，带安全区与滚动 */
+html.ui-mobile .sidebar {
+  position: fixed; inset: 0 auto 0 0; width: min(86vw, 322px);
+  transform: translateX(-102%); transition: transform .32s cubic-bezier(.2,.8,.2,1);
+  padding: calc(14px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
+  z-index: 60; box-shadow: 0 0 70px rgba(0,0,0,.55); overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+html.ui-mobile body.drawer-open .sidebar { transform: none; }
+html.ui-mobile .sidebar .brand { position: sticky; top: 0; z-index: 3; padding-bottom: 8px; margin-bottom: 2px; }
+html.ui-mobile .drawer-close { display: flex; align-items: center; justify-content: center; margin-left: auto; }
+html.ui-mobile .nav-item { min-height: 48px; font-size: 14px; border-radius: 13px; }
+html.ui-mobile .nav-item .ic { width: 19px; height: 19px; }
+html.ui-mobile .side-link { min-height: 46px; }
+html.ui-mobile .tool-tile { min-height: 58px; }
+html.ui-mobile .ghost-btn { min-width: 40px; min-height: 40px; }
+html.ui-mobile .import-btn { min-height: 48px; }
+html.ui-mobile .pl-list { max-height: none; }
+
+/* 顶栏：只留菜单 + 搜索 + 外观，图标放大到可点 */
+html.ui-mobile .topbar { height: 54px; padding: 0 10px; gap: 8px; padding-top: env(safe-area-inset-top); }
+html.ui-mobile .topbar .sort-wrap,
+html.ui-mobile #btnCheckUpdate,
+html.ui-mobile #btnTheme { display: none; }
+html.ui-mobile .search { height: 40px; border-radius: 12px; }
+html.ui-mobile .search input { font-size: 16px; }  /* 16px 以下 iOS 会自动放大页面 */
+html.ui-mobile .icon-btn { min-width: 40px; min-height: 40px; }
+
+/* ---------- 手机端：底部 5 标签 ---------- */
+html.ui-mobile .tabbar {
+  display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+  height: calc(58px + env(safe-area-inset-bottom));
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  align-items: stretch; justify-content: space-around;
+  background: rgba(10,12,18,.94); border-top: 1px solid var(--stroke);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+}
+[data-theme="light"] html.ui-mobile .tabbar,
+html[data-theme="light"].ui-mobile .tabbar { background: rgba(255,255,255,.95); }
+html.ui-mobile .tabbar button {
+  flex: 1; min-height: 48px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 3px;
+  font-size: 10.5px; line-height: 1; color: var(--faint); border-radius: 13px;
+}
+html.ui-mobile .tabbar button.active { color: var(--accent); background: rgba(255,255,255,.07); }
+html[data-theme="light"].ui-mobile .tabbar button.active { background: rgba(19,22,32,.06); }
+html.ui-mobile .tabbar .ic { width: 21px; height: 21px; }
+
+/* ---------- 手机端：悬浮迷你播放条 ---------- */
+html.ui-mobile .nowbar {
+  position: fixed; left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom));
+  margin: 0; padding: 8px 10px 14px; border-radius: 18px; gap: 8px;
+  grid-template-columns: minmax(0,1fr) auto; align-items: center;
+  background: rgba(16,18,26,.92);
+  backdrop-filter: blur(22px) saturate(160%); -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: 0 18px 44px -22px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.12);
+}
+html[data-theme="light"].ui-mobile .nowbar { background: rgba(255,255,255,.96); }
+html.ui-mobile .nowbar .nb-now { min-width: 0; gap: 10px; }
+html.ui-mobile .nowbar .nb-cover { width: 44px; height: 44px; border-radius: 11px; flex: none; }
+html.ui-mobile .nowbar .nb-title { font-size: 13.5px; font-weight: 600; }
+html.ui-mobile .nowbar .nb-artist { font-size: 11px; }
+html.ui-mobile .nowbar .heart-btn,
+html.ui-mobile .nowbar .nb-right,
+html.ui-mobile .nowbar .nb-controls { display: none; }
+html.ui-mobile .nowbar .nb-compact { display: flex; align-items: center; gap: 2px; flex: none; }
+html.ui-mobile .nowbar .nb-compact .play-btn { width: 38px; height: 38px; }
+html.ui-mobile .nowbar .nb-compact .icon-btn { width: 38px; height: 38px; min-width: 38px; min-height: 38px; }
+
+/* 进度条压成底部细线，仍然可拖动 */
+html.ui-mobile .nowbar .nb-center {
+  position: absolute; left: 12px; right: 12px; bottom: 5px;
+  display: block; min-width: 0;
+}
+html.ui-mobile .nowbar .nb-progress { margin: 0; gap: 0; }
+html.ui-mobile .nowbar .nb-progress .t { display: none; }
+html.ui-mobile .nowbar .nb-progress .bar { height: 3px; border-radius: 3px; }
+html.ui-mobile .nowbar .nb-progress .bar-knob { display: none; }
+
+/* 内容给迷你条与标签栏让位 */
+html.ui-mobile .main { padding-bottom: calc(152px + env(safe-area-inset-bottom)); }
+
+/* ---------- 手机端：全屏播放页 ---------- */
+html.ui-mobile .overlay {
+  background: linear-gradient(180deg, rgba(8,9,14,.95), rgba(5,6,10,.985));
+  backdrop-filter: blur(24px) saturate(130%); -webkit-backdrop-filter: blur(24px) saturate(130%);
+  padding: calc(14px + env(safe-area-inset-top)) 16px calc(18px + env(safe-area-inset-bottom)); }
+html.ui-mobile .overlay .ov-left { scrollbar-width: none; -ms-overflow-style: none; }
+html.ui-mobile .overlay .ov-left::-webkit-scrollbar { width: 0; height: 0; }
+html.ui-mobile .overlay .ov-close {
+  position: fixed; top: calc(10px + env(safe-area-inset-top)); right: 14px;
+  width: 40px; height: 40px; border-radius: 50%;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.16); z-index: 4;
+}
+html.ui-mobile .overlay .ov-left { gap: 13px; }
+html.ui-mobile .overlay .ov-cover { width: min(74vw, 320px); height: min(74vw, 320px); }
+html.ui-mobile .overlay h1 { font-size: 22px; line-height: 1.3; }
+html.ui-mobile .overlay .chips button { min-height: 34px; padding: 0 12px; border-radius: 11px; }
+html.ui-mobile .overlay .play-btn.big { width: 62px; height: 62px; }
+html.ui-mobile .overlay .ov-controls { gap: 14px; }
+html.ui-mobile .overlay .ov-controls .icon-btn { width: 46px; height: 46px; }
+html.ui-mobile .overlay .ov-controls .mode-btn,
+html.ui-mobile .overlay .ov-controls .rate-btn { min-height: 34px; }
+html.ui-mobile .overlay .ov-right { padding-bottom: 8px; }
+
+/* ---------- 手机端：设置与弹层（选项中心 / 各类弹窗） ---------- */
+html.ui-mobile .modal { align-items: flex-end; padding: 0; }
+html.ui-mobile .modal-card,
+html.ui-mobile .modal-card.options-card,
+html.ui-mobile .modal-card.lyr-edit-card,
+html.ui-mobile .modal-card.plugin-vars-card,
+html.ui-mobile .modal-card.scene-card {
+  width: 100vw; max-width: none; max-height: 92dvh; overflow-y: auto;
+  border-radius: 22px 22px 0 0; padding: 18px 16px calc(22px + env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+}
+html.ui-mobile .options-head { position: sticky; top: 0; z-index: 2; padding-bottom: 12px; background: inherit; }
+html.ui-mobile .options-head h3 { font-size: 18px; }
+html.ui-mobile .options-section { margin-bottom: 16px; }
+html.ui-mobile .options-seg button { min-height: 42px; font-size: 13px; }
+html.ui-mobile .options-range { min-height: 48px; }
+html.ui-mobile .options-range input[type=range] { height: 30px; }
+html.ui-mobile .options-field { min-height: 52px; }
+html.ui-mobile .options-field select,
+html.ui-mobile .modal-card select { height: 44px; font-size: 15px; }
+html.ui-mobile .switch-line { min-height: 50px; }
+html.ui-mobile .options-actions { flex-wrap: wrap; gap: 8px; }
+html.ui-mobile .mini-link { min-height: 38px; padding: 0 12px; font-size: 12px; }
+html.ui-mobile .modal-actions { gap: 8px; }
+html.ui-mobile .modal-actions .btn,
+html.ui-mobile .modal-card button.btn { min-height: 44px; }
+html.ui-mobile .modal-list button { min-height: 44px; }
+
+/* ---------- 两端通用：触摸反馈与命中区 ---------- */
+html.ui-mobile button,
+html.ui-mobile .nav-item,
+html.ui-mobile .side-link,
+html.ui-mobile .tabbar button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+html.ui-mobile button:active { transform: scale(.97); }
+html.ui-mobile .tabbar button:active { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  html.ui-mobile button:active { transform: none; }
+}
+@media (hover: none) {
+  html.ui-desktop .nb-compact { display: none; }
+}
