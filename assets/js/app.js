@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.9';
+const APP_VERSION = '0.41.10';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -16066,8 +16066,101 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------------- 启动 ---------------- */
+/* ---- 老内核兜底：flex gap（Chrome/Safari 14.1 以下对 flex 容器的 gap 无效） ---- */
+function flexGapSupported() {
+  try {
+    const probe = document.createElement('div');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:absolute;left:-9999px;top:0;display:flex;flex-direction:row;column-gap:8px;height:0;overflow:hidden';
+    const a = document.createElement('i'); a.style.cssText = 'width:10px;height:1px;flex:0 0 auto';
+    const b = document.createElement('i'); b.style.cssText = 'width:10px;height:1px;flex:0 0 auto';
+    probe.appendChild(a); probe.appendChild(b);
+    (document.body || document.documentElement).appendChild(probe);
+    const ok = probe.offsetWidth >= 27;
+    probe.parentNode.removeChild(probe);
+    return ok;
+  } catch (e) { return true; }
+}
+
+function flexGapLength(value) {
+  const m = /^(-?[\d.]+)(px|r?em|%)?$/.exec(String(value == null ? '' : value).trim());
+  if (!m) return '';
+  const n = parseFloat(m[1]);
+  if (!isFinite(n) || n === 0) return '';
+  return n + (m[2] || 'px');
+}
+
+/* 把样式表里所有 flex 容器的 gap 换算成子元素的 margin，只对缺 gap 的内核生效。
+   返回生成的规则条数；force=true 时无视能力检测强制生成（诊断用）。 */
+function installFlexGapFallback(force) {
+  const root = document.documentElement;
+  if (!root) return 0;
+  if (root.classList.contains('nofg')) return 0;
+  if (!force && flexGapSupported()) return 0;
+  root.classList.add('nofg');
+  const out = [];
+  const rule = (cond, sel, body) => {
+    const sels = String(sel).split(',').map((s) => s.trim()).filter(Boolean);
+    if (!sels.length) return;
+    const scoped = sels.map((s) => 'html.nofg ' + s).join(',') + '{' + body + '}';
+    out.push(cond ? '@media ' + cond + '{' + scoped + '}' : scoped);
+  };
+  const walk = (list, cond) => {
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (r.cssRules && typeof r.conditionText === 'string') {
+        walk(r.cssRules, cond ? cond + ' and ' + r.conditionText : r.conditionText);
+        continue;
+      }
+      const st = r.style;
+      if (!st || !r.selectorText) continue;
+      const display = st.getPropertyValue('display');
+      if (display !== 'flex' && display !== 'inline-flex') continue;
+      const imp = st.getPropertyPriority('gap') ? ' !important' : '';
+      const gap = String(st.getPropertyValue('gap') || '').trim();
+      const parts = gap.split(/\s+/).filter(Boolean);
+      let rowRaw = st.getPropertyValue('row-gap');
+      let colRaw = st.getPropertyValue('column-gap');
+      if (parts.length) {
+        if (!rowRaw) rowRaw = parts[0];
+        if (!colRaw) colRaw = parts[1] || parts[0];
+      }
+      const rowGap = flexGapLength(rowRaw);
+      const colGap = flexGapLength(colRaw);
+      if (!rowGap && !colGap) continue;
+      const dir = String(st.getPropertyValue('flex-direction') || 'row');
+      const wraps = String(st.getPropertyValue('flex-wrap') || '').indexOf('wrap') >= 0;
+      const body = [];
+      if (dir.indexOf('column') === 0) {
+        if (rowGap) body.push('margin-top:' + rowGap + imp);
+        if (colGap) body.push('margin-left:0');
+      } else {
+        if (colGap) body.push(dir.indexOf('reverse') >= 0 ? 'margin-right:' + colGap + imp : 'margin-left:' + colGap + imp);
+        if (wraps && rowGap) body.push('margin-top:' + rowGap + imp);
+      }
+      if (!body.length) continue;
+      rule(cond, r.selectorText + ' > *:not(:first-child)', body.join(';'));
+    }
+  };
+  const sheets = document.styleSheets;
+  for (let i = 0; i < sheets.length; i++) {
+    let list = null;
+    try { list = sheets[i].cssRules; } catch (e) { continue; }
+    if (list) { try { walk(list, ''); } catch (e) { /* 单张表异常不影响其他表 */ } }
+  }
+  if (!out.length) return 0;
+  const el = document.createElement('style');
+  el.id = 'liuli-flex-gap-fallback';
+  el.textContent = out.join('\n');
+  (document.head || root).appendChild(el);
+  return out.length;
+}
+
+try { window.__liuliFlexGap = { supported: flexGapSupported, install: installFlexGapFallback }; } catch (e) { /* 诊断挂点失败可忽略 */ }
+
 async function boot() {
   applyTheme();
+  installFlexGapFallback();
   loadPluginHealth();
   try { localStorage.removeItem('liuli-plex-client-id'); } catch (e) { /* 已移除的 Plex 授权残留 */ }
   let savedSettings = {};
