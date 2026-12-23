@@ -41,6 +41,9 @@ linux:
     - target: deb
       arch:
         - x64
+    - target: tar.gz
+      arch:
+        - x64
   category: AudioVideo
   artifactName: liuli-music-${version}-linux-legacy.${ext}
   icon: assets/icon-512.png

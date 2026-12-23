@@ -2870,3 +2870,20 @@ html.ui-mobile .tabbar button:active { transform: none; }
 @media (hover: none) {
   html.ui-desktop .nb-compact { display: none; }
 }
+
+/* ==========================================================================
+   0.41.12 · 后台省电与低配收尾
+   html.idle 由 app.js 在窗口隐藏 / 失焦时挂上：CSS 动画整体暂停，
+   低端机放后台不再持续吃 CPU 与电量，回到前台立刻恢复，视觉零变化。
+   data-perf="low" 下额外去掉大面积的柔和阴影，少一层离屏合成。
+   ========================================================================== */
+html.idle *,
+html.idle *::before,
+html.idle *::after { animation-play-state: paused !important; }
+html.idle .bg-cover,
+html.idle .bg-tint { will-change: auto; }
+html[data-perf="low"] .modal-card,
+html[data-perf="low"] .overlay .ov-cover,
+html[data-perf="low"] .card,
+html[data-perf="low"] .hot-card,
+html[data-perf="low"] .nowbar { box-shadow: none !important; }

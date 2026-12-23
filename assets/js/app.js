@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.11';
+const APP_VERSION = '0.41.12';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -15806,6 +15806,31 @@ function applyPerformanceMode() {
   tuneMemoryCaches();
 }
 
+/* 窗口藏到后台 / 最小化时，连 CSS 动画一起停掉：
+   低端机放在后台也不再持续吃 CPU 和电，回到前台立刻恢复。 */
+function syncIdleClass() {
+  const root = document.documentElement;
+  if (!root) return;
+  root.classList.toggle('idle', !!document.hidden);
+}
+try {
+  document.addEventListener('visibilitychange', syncIdleClass);
+  syncIdleClass();
+} catch (e) { /* 老内核没有 visibilitychange 也不影响主流程 */ }
+
+/* 老系统 / 低配机第一次自动降级时说明一次，之后不再打扰。 */
+function noticeAutoLite() {
+  try {
+    if (!COMPAT_MODE) return;
+    const key = 'liuli-auto-lite-notice';
+    if (localStorage.getItem(key) === APP_VERSION) return;
+    localStorage.setItem(key, APP_VERSION);
+    setTimeout(() => {
+      toast('这台机器配置偏老，已自动切到省资源模式；在「选项 · 性能与搜索」里可以改回完整效果', false, 7000);
+    }, 2600);
+  } catch (e) { /* 无痕模式下 localStorage 不可写，静默跳过 */ }
+}
+
 function perfSnapshot() {
   const mem = performance.memory || null;
   const heap = mem ? `JS 堆 ${(mem.usedJSHeapSize / 1048576).toFixed(1)} MB` : 'JS 堆 不可用';
@@ -16313,6 +16338,7 @@ async function boot() {
 
   applyTheme();
   applyPerformanceMode();
+  noticeAutoLite();
   bindEvents();
   buildEqUi();
   applyVolume();
