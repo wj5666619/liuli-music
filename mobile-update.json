@@ -1,26 +1,26 @@
 {
-  "version": "0.41.12",
-  "tag": "v0.41.12",
-  "name": "琉音 0.41.12 · 再降一档",
-  "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.41.12",
-  "publishedAt": "2026-12-23T11:45:00Z",
-  "notes": "macOS 加入 10.11/10.12 兼容包，Linux 老发行版加 tar.gz，后台空闲暂停动画。",
+  "version": "0.41.14",
+  "tag": "v0.41.14",
+  "name": "琉音 0.41.14 · 音源全部更新",
+  "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.41.14",
+  "publishedAt": "2026-12-23T13:14:29Z",
+  "notes": "65 个音源对到上游最新版本（16 个升级 + 新增 Subsonic），音源设置页新增统计块、筛选框、版本对比与「更新 N 个」批量按钮。",
   "assets": {
     "android": {
-      "name": "liuli-music-0.41.12-android-debug.apk",
-      "size": 5097674,
-      "sha256": "fc1d356222bfaa9f9f900a7166dbae087ca2023ad4d8667be470ded20a49e558",
-      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.41.12/liuli-music-0.41.12-android-debug.apk",
+      "name": "liuli-music-0.41.14-android-debug.apk",
+      "size": 5103070,
+      "sha256": "b3f35a777f363e6a4029516921e5fb2ae01f88dc6735adfb8064f699115bd421",
+      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.41.14/liuli-music-0.41.14-android-debug.apk",
       "routes": [
         {
           "label": "国内加速 · gh-proxy",
-          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.12/liuli-music-0.41.12-android-debug.apk",
-          "domestic": true
+          "domestic": true,
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.14/liuli-music-0.41.14-android-debug.apk"
         },
         {
           "label": "国内加速 · hk.gh-proxy",
-          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.12/liuli-music-0.41.12-android-debug.apk",
-          "domestic": true
+          "domestic": true,
+          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.14/liuli-music-0.41.14-android-debug.apk"
         }
       ]
     },
@@ -32,16 +32,16 @@
       "routes": [
         {
           "label": "国内加速 · gh-proxy",
-          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.12/liuli-music-0.41.12-ios-unsigned.ipa",
-          "domestic": true
+          "domestic": true,
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.12/liuli-music-0.41.12-ios-unsigned.ipa"
         },
         {
           "label": "国内加速 · hk.gh-proxy",
-          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.12/liuli-music-0.41.12-ios-unsigned.ipa",
-          "domestic": true
+          "domestic": true,
+          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.41.12/liuli-music-0.41.12-ios-unsigned.ipa"
         }
       ]
     }
   },
-  "iosNote": "IPA 已随本版构建"
+  "iosNote": "iOS 安装包沿用 0.41.12（0.41.13/0.41.14 的 iOS 云端构建未完成），界面与功能一致，音源版本略旧"
 }
