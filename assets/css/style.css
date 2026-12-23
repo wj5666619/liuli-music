@@ -2913,6 +2913,18 @@ html.ui-mobile #btnUpdate em { font-size: 11.5px; }
 }
 .update-vers .uv-arrow { margin-left: 8px; font-size: 12px; color: var(--muted, #9aa0b4); }
 .update-hint { margin: 0 0 12px; font-size: 11.5px; line-height: 1.6; color: var(--muted, #9aa0b4); }
+.update-auto {
+  display: flex; align-items: center; gap: 9px; margin: 0 0 14px; padding: 9px 11px;
+  border: 1px solid var(--stroke); border-radius: 11px; cursor: pointer;
+  font-size: 12px; line-height: 1.5; color: var(--muted, #9aa0b4);
+  background: rgba(255,255,255,.03);
+}
+.update-auto input {
+  width: 15px; height: 15px; margin: 0; flex: 0 0 auto; accent-color: var(--accent, #8b7bff); cursor: pointer;
+}
+.update-auto span { flex: 1 1 auto; }
+.update-auto:hover { border-color: rgba(var(--accent-rgb,139,123,255),.45); }
+html.ui-mobile .update-auto { display: none; }
 
 html.ui-mobile .update-notes { max-height: 34vh; font-size: 12.5px; }
 html.ui-mobile .update-vers .uv { font-size: 12.5px; }

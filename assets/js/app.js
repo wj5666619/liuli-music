@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.14';
+const APP_VERSION = '0.41.15';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -4510,6 +4510,51 @@ async function autoCheckMobileUpdate(force = false) {
   }
 }
 
+/* ---- 桌面端在线更新：启动静默检查，有新版直接后台下载并拉起安装 ---- */
+const DESKTOP_UPDATE_AT_KEY = 'liuli-desktop-update-at';
+const DESKTOP_UPDATE_AUTO_KEY = 'liuli-desktop-auto-update';
+const DESKTOP_UPDATE_EVERY = 6 * 3600 * 1000;
+
+function desktopUpdateHost() {
+  return window.liuliDesktop && window.liuliDesktop.checkUpdate ? window.liuliDesktop : null;
+}
+
+function desktopAutoUpdateEnabled() {
+  try { return localStorage.getItem(DESKTOP_UPDATE_AUTO_KEY) !== '0'; } catch (e) { return true; }
+}
+
+function setDesktopAutoUpdate(on) {
+  try { localStorage.setItem(DESKTOP_UPDATE_AUTO_KEY, on ? '1' : '0'); } catch (e) { /* 忽略 */ }
+}
+
+// 启动后调用：静默查一次最新版本（6 小时内不重复），有新版就自动下载并安装。
+// 任何一步失败都只写日志，不弹错误——开机不该被网络问题打扰。
+async function autoCheckDesktopUpdate(force = false, preset = null) {
+  const host = desktopUpdateHost();
+  if (!host || mobilePlatform()) return null;
+  if (!force && !desktopAutoUpdateEnabled()) return null;
+  if (!force) {
+    let last = 0;
+    try { last = Number(localStorage.getItem(DESKTOP_UPDATE_AT_KEY) || 0); } catch (e) { /* 忽略 */ }
+    if (last && Date.now() - last < DESKTOP_UPDATE_EVERY) return null;
+  }
+  let data = preset;
+  if (!data) {
+    try { data = await host.checkUpdate(); } catch (e) { data = null; }
+  }
+  if (!data || !data.ok) return null;
+  try { localStorage.setItem(DESKTOP_UPDATE_AT_KEY, String(Date.now())); } catch (e) { /* 忽略 */ }
+  if (!data.hasUpdate) return data;
+  const asset = chooseUpdateAsset(data);
+  if (!asset) {
+    toast(`发现新版本 v${data.latest}，但当前平台还没有可用安装包`, false, 4200);
+    return data;
+  }
+  toast(`发现新版本 v${data.latest}，正在后台下载并安装…`, false, 3200);
+  await checkForUpdates(false, data, { autoStart: true });
+  return data;
+}
+
 async function openUpdateSheet() {
   let data = state.pendingUpdate;
   if (!data?.ok) {
@@ -4659,7 +4704,7 @@ function cleanUpdateNotes(raw) {
     .trim();
 }
 
-async function checkForUpdates(manual = true, preloaded = null) {
+async function checkForUpdates(manual = true, preloaded = null, opts = {}) {
   let data;
   try {
     if (preloaded?.ok) {
@@ -4719,6 +4764,7 @@ async function checkForUpdates(manual = true, preloaded = null) {
       <span class="update-status" data-update-status>准备下载…</span>
     </div>
     <p class="update-hint">${esc(installHint)}${asset?.size ? ` · 安装包 ${esc(fmtUpdateSize(asset.size))}` : ''}</p>` : ''}
+    ${!mobile && has ? `<label class="update-auto"><input type="checkbox" data-auto-update${desktopAutoUpdateEnabled() ? ' checked' : ''}><span>每次启动时自动检查，有新版直接后台更新</span></label>` : ''}
     <div class="modal-actions">
       <button class="btn" data-cancel>关闭</button>
       ${has ? `<button class="btn primary" data-update-install${asset ? '' : ' disabled'}>${assetLabel}</button>` : ''}
@@ -4825,6 +4871,13 @@ async function checkForUpdates(manual = true, preloaded = null) {
       toast(`自动更新失败：${e.message || '未知错误'}`, true, 4200);
     }
   };
+  const autoBox = card.querySelector('[data-auto-update]');
+  if (autoBox) autoBox.onchange = () => setDesktopAutoUpdate(autoBox.checked);
+  // 启动自动更新：面板一出就点「下载并安装」，用户关掉面板即视为取消
+  if (install && asset && opts.autoStart && !mobile) {
+    setProgress(0, '开始自动更新…');
+    setTimeout(() => { if (!install.disabled) install.click(); }, 400);
+  }
   $('modal').onclick = e => { if (e.target === $('modal')) dismiss(); };
   if (!manual) toast(has ? `有新版本 v${data.latest}` : '当前已是最新版本');
 }
@@ -16559,6 +16612,9 @@ async function boot() {
   // 手机端在线更新：启动后静默查一次（6 小时内不重复），有新版本就在「我的」和抽屉里提示
   if (mobilePlatform()) setTimeout(() => { autoCheckMobileUpdate().catch(() => {}); }, 4200);
 
+  // 桌面端在线更新：启动后静默查一次（6 小时内不重复），有新版本直接后台下载并拉起安装
+  if (desktopUpdateHost()) setTimeout(() => { autoCheckDesktopUpdate().catch(() => {}); }, 5600);
+
   // 0.13.0 起不再随包内置版权录音：清掉旧的 10 首内置器乐，
   // 换成「${HOT_CHART.name}」在线歌单（元数据随包，音频由音源插件解析）。
   const firstHotRun = (Number(savedSettings.hotChartVersion) || 0) < HOT_CHART.version;
@@ -16674,7 +16730,7 @@ async function boot() {
     loadOnlineSource, installDemoPlugin, installOpenAudioPlugin, searchOnline, downloadOnline, playOnlineIndex,
     openDesktopLyrics, openTextDesktopLyrics, openEq, syncWatchFolder, chooseWatchFolder, editTagsModal, currentTrack, openMFBrowser,
     openSceneModal, openSceneTune, toggleSceneMode, applySceneState, sceneSettings: () => sceneSettings, lyricsStyle: () => lyricsStyle,
-    fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, createSmartPlaylist, smartMatches, persistPlaylist,
+    fetchOnlineLyrics, fetchOnlineCover, checkForUpdates, autoCheckDesktopUpdate, autoCheckMobileUpdate, createSmartPlaylist, smartMatches, persistPlaylist,
     lrclibBestLyrics, queueRemoteLyricsFallback, openLyricsEditor, cycleTrackQuality, toggleLyricRoma, setLyricRoma, buildLyricRows,
     replayGainDb, effectiveVolume, webdavUpload, webdavDownload, webdavFileURL, backupPayload,
     queueDownload, pickDownloadVariant, qualityLabel, openOptionsModal, openAppearanceModal, openMigrateModal, openLinkModal, openAccountModal, openTrackComments,
