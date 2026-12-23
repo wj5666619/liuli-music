@@ -141,6 +141,7 @@ const core = [
   './assets/css/style.min.css',
   './assets/css/lyrics-win.min.css',
   ...minFiles.map(name => `./assets/js/${name}`),
+  './assets/js/pinyin-init.js',
   './assets/vendor/big-integer.min.js',
   './assets/vendor/qs.min.js',
   // he / dayjs / crypto-js 只在 MusicFree 插件真要时按需加载，

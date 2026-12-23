@@ -2,7 +2,7 @@
  * 策略：网络优先，失败回落缓存 —— 本地服务在时永远拿最新文件，断网/服务停掉时还能打开壳。
  * 不做跨域缓存（在线音源插件自己处理请求）。
  */
-const CACHE = 'liuli-shell-0.41.16';
+const CACHE = 'liuli-shell-0.42.0';
 
 const CORE = [
   './',
@@ -18,6 +18,7 @@ const CORE = [
   './assets/js/plugin-catalog.min.js',
   './assets/js/qrc.min.js',
   './assets/js/quick-win.min.js',
+  './assets/js/pinyin-init.js',
   './assets/vendor/big-integer.min.js',
   './assets/vendor/qs.min.js',
   './assets/vendor/he.min.js',

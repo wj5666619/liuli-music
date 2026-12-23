@@ -2274,3 +2274,292 @@ app.on('quit', () => {
   if (macNowPlaying) { try { macNowPlaying.stop(); } catch (e) { /* ignore */ } macNowPlaying = null; }
   if (server) server.close();
 });
+
+
+/* ===================== 0.42.0 · 省电 / 手机遥控 / 二进制传输 ===================== */
+const { powerSaveBlocker } = require('electron');
+const osMod = require('os');
+const cryptoMod = require('crypto');
+
+let keepAwakeId = null;
+ipcMain.handle('power:keep-awake', (_e, on) => {
+  try {
+    if (on) {
+      if (keepAwakeId == null) keepAwakeId = powerSaveBlocker.start('prevent-display-sleep');
+      return { ok: true, active: powerSaveBlocker.isStarted(keepAwakeId) };
+    }
+    if (keepAwakeId != null) {
+      try { powerSaveBlocker.stop(keepAwakeId); } catch (e) { /* ignore */ }
+      keepAwakeId = null;
+    }
+    return { ok: true, active: false };
+  } catch (e) {
+    return { ok: false, error: e.message || '省电状态不可用' };
+  }
+});
+
+/* ---------- 手机遥控 ---------- */
+let remoteServer = null;
+let remotePort = 0;
+let remotePin = '';
+let remoteState = {};
+const REMOTE_PAGE = `<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>琉音遥控</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;background:radial-gradient(120% 80% at 50% 0%,#22304a 0%,#0c1018 62%,#080a0f 100%);color:#eef2f8;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;display:flex;align-items:center;justify-content:center;padding:18px}
+.card{width:100%;max-width:420px;background:rgba(20,26,38,.92);border:1px solid rgba(255,255,255,.09);border-radius:22px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.cover{width:100%;aspect-ratio:1/1;border-radius:18px;object-fit:cover;background:linear-gradient(135deg,#2a3550,#151b28);display:block}
+h1{font-size:17px;margin:14px 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{color:#8f9bb3;font-size:13px;margin:0 0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:6px;border-radius:99px;background:rgba(255,255,255,.12);position:relative;margin:10px 0 6px}
+.bar i{position:absolute;inset:0 auto 0 0;width:0;background:#5ac8fa;border-radius:99px}
+.time{display:flex;justify-content:space-between;color:#7d8aa3;font-size:12px;font-variant-numeric:tabular-nums}
+.seek{width:100%;margin:6px 0 2px}
+.row{display:flex;align-items:center;justify-content:center;gap:22px;margin:14px 0 4px}
+button{border:0;background:transparent;color:#eef2f8;font-size:26px;width:56px;height:56px;border-radius:50%;cursor:pointer}
+button:active{background:rgba(255,255,255,.1)}
+.play{background:#5ac8fa;color:#06202c;font-size:28px}
+.vol{display:flex;align-items:center;gap:10px;margin-top:14px;color:#8f9bb3;font-size:12px}
+.vol input{flex:1}
+.foot{display:flex;gap:10px;margin-top:14px}
+.foot button{flex:1;width:auto;height:40px;font-size:13px;background:rgba(255,255,255,.08);border-radius:12px}
+.pin{display:flex;gap:8px;margin-top:8px}
+.pin input{flex:1;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:12px;color:#fff;padding:11px 12px;font-size:16px;text-align:center;letter-spacing:.3em}
+.hint{color:#7d8aa3;font-size:12px;text-align:center;margin-top:10px}
+.err{color:#ff8f8f}
+</style></head>
+<body><div class="card">
+<img class="cover" id="cover" alt="">
+<h1 id="title">未连接</h1>
+<p class="sub" id="artist">在电脑上打开「设置 → 手机遥控」</p>
+<div class="bar"><i id="prog"></i></div>
+<div class="time"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+<input class="seek" id="seek" type="range" min="0" max="1000" value="0">
+<div class="row">
+  <button id="prev" aria-label="上一首">⏮</button>
+  <button id="play" class="play" aria-label="播放/暂停">▶</button>
+  <button id="next" aria-label="下一首">⏭</button>
+</div>
+<div class="vol"><span>音量</span><input id="vol" type="range" min="0" max="100" value="80"><span id="volv">80</span></div>
+<div class="foot"><button id="mode">列表循环</button><button id="like">♡ 喜欢</button></div>
+<div class="pin"><input id="pin" inputmode="numeric" maxlength="8" placeholder="遥控密码"></div>
+<p class="hint" id="hint">输入电脑上显示的 6 位密码</p>
+</div>
+<script>
+var pin = localStorage.getItem('liuli-remote-pin') || '';
+var $ = function(id){ return document.getElementById(id); };
+var dragging = false;
+$('pin').value = pin;
+function fmt(s){ s = Math.max(0, Math.floor(s||0)); return Math.floor(s/60) + ':' + String(s%60).padStart(2,'0'); }
+function cmd(c, v){
+  if (!pin) { $('hint').className = 'hint err'; $('hint').textContent = '先输入遥控密码'; return; }
+  fetch('/api/cmd?pin=' + encodeURIComponent(pin) + '&c=' + encodeURIComponent(c) + '&v=' + encodeURIComponent(v == null ? '' : v)).catch(function(){});
+}
+function paint(s){
+  if (!s || s.pinError) return;
+  $('title').textContent = s.title || '未播放';
+  $('artist').textContent = [s.artist, s.album].filter(Boolean).join(' · ') || '—';
+  if (s.cover) { $('cover').src = s.cover; $('cover').style.display = 'block'; } else { $('cover').style.display = 'none'; }
+  $('play').textContent = s.playing ? '⏸' : '▶';
+  $('pos').textContent = fmt(s.pos);
+  $('dur').textContent = fmt(s.dur);
+  var p = s.dur ? Math.min(1000, Math.round(s.pos / s.dur * 1000)) : 0;
+  $('prog').style.width = (p/10) + '%';
+  if (!dragging) $('seek').value = p;
+  $('vol').value = s.volume == null ? 80 : s.volume;
+  $('volv').textContent = s.volume == null ? 80 : s.volume;
+  $('mode').textContent = s.mode === 'one' ? '单曲循环' : s.mode === 'shuffle' ? '随机播放' : '列表循环';
+  $('like').textContent = s.fav ? '♥ 已喜欢' : '♡ 喜欢';
+}
+function poll(){
+  if (!pin) return;
+  fetch('/api/state?pin=' + encodeURIComponent(pin)).then(function(r){ return r.json(); }).then(function(s){
+    if (s && s.ok === false) { $('hint').className = 'hint err'; $('hint').textContent = '密码不对，或电脑端没开遥控'; return; }
+    $('hint').className = 'hint'; $('hint').textContent = '已连接';
+    paint(s);
+  }).catch(function(){ $('hint').className = 'hint err'; $('hint').textContent = '连不上电脑，确认同一 Wi-Fi'; });
+}
+$('pin').addEventListener('change', function(){ pin = $('pin').value.trim(); localStorage.setItem('liuli-remote-pin', pin); poll(); });
+$('play').onclick = function(){ cmd('playpause'); setTimeout(poll, 320); };
+$('prev').onclick = function(){ cmd('prev'); setTimeout(poll, 420); };
+$('next').onclick = function(){ cmd('next'); setTimeout(poll, 420); };
+$('mode').onclick = function(){ cmd('mode'); setTimeout(poll, 420); };
+$('like').onclick = function(){ cmd('like'); setTimeout(poll, 500); };
+$('vol').oninput = function(){ $('volv').textContent = this.value; cmd('vol', this.value); };
+$('seek').oninput = function(){ dragging = true; };
+$('seek').onchange = function(){ dragging = false; cmd('seek', Math.round(this.value / 10)); setTimeout(poll, 500); };
+setInterval(poll, 1500);
+poll();
+</script></body></html>`;
+
+function remoteUrls(port) {
+  const urls = [];
+  for (const [name, list] of Object.entries(osMod.networkInterfaces())) {
+    for (const item of list || []) {
+      if (item.internal || !/^IPv4$/i.test(item.family)) continue;
+      if (!item.address || item.address.startsWith('169.254.')) continue;
+      urls.push({ name, address: item.address, url: `http://${item.address}:${port}/` });
+    }
+  }
+  return urls;
+}
+
+function remoteDispatch(c, v) {
+  if (!win || win.isDestroyed()) return false;
+  win.webContents.send('remote:cmd', { c: String(c || ''), v: v === undefined ? '' : String(v) });
+  return true;
+}
+
+function readJsonBody(req, done) {
+  let raw = '';
+  req.on('data', chunk => {
+    raw += chunk;
+    if (raw.length > 4096) { try { req.destroy(); } catch (e) { /* ignore */ } }
+  });
+  req.on('end', () => {
+    try { done(JSON.parse(raw || '{}')); } catch (e) { done({}); }
+  });
+}
+
+function startRemoteServer(pin) {
+  return new Promise(resolve => {
+    if (remoteServer) {
+      remotePin = pin;
+      resolve({ ok: true, port: remotePort, pin, urls: remoteUrls(remotePort) });
+      return;
+    }
+    remotePin = String(pin || '');
+    const handler = (req, res) => {
+      const url = new URL(req.url, 'http://localhost');
+      const send = (code, type, body) => {
+        res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+        res.end(body);
+      };
+      if (url.pathname === '/' || url.pathname === '/remote' || url.pathname === '/remote/') {
+        send(200, 'text/html; charset=utf-8', REMOTE_PAGE);
+        return;
+      }
+      if (url.pathname === '/api/state') {
+        if (String(url.searchParams.get('pin') || '') !== remotePin) { send(200, 'application/json', JSON.stringify({ ok: false, error: 'pin' })); return; }
+        send(200, 'application/json', JSON.stringify({ ok: true, ...remoteState }));
+        return;
+      }
+      if (url.pathname === '/api/cmd') {
+        const done = payload => {
+          const p = String(payload.pin || url.searchParams.get('pin') || '');
+          if (p !== remotePin) { send(200, 'application/json', JSON.stringify({ ok: false, error: 'pin' })); return; }
+          const c = payload.c || url.searchParams.get('c') || '';
+          const v = payload.v !== undefined ? payload.v : (url.searchParams.get('v') || '');
+          send(200, 'application/json', JSON.stringify({ ok: remoteDispatch(c, v) }));
+        };
+        if (req.method === 'POST') readJsonBody(req, done);
+        else done({});
+        return;
+      }
+      send(404, 'text/plain; charset=utf-8', 'Not found');
+    };
+    const tryListen = (port, attempts) => {
+      const srv = http.createServer(handler);
+      srv.once('error', err => {
+        try { srv.close(); } catch (e) { /* ignore */ }
+        if (err.code === 'EADDRINUSE' && attempts > 0) { tryListen(port + 1, attempts - 1); return; }
+        resolve({ ok: false, error: err.message || '端口被占用' });
+      });
+      srv.listen(port, '0.0.0.0', () => {
+        remoteServer = srv;
+        remotePort = srv.address().port;
+        resolve({ ok: true, port: remotePort, pin: remotePin, urls: remoteUrls(remotePort) });
+      });
+    };
+    tryListen(45123, 8);
+  });
+}
+
+ipcMain.handle('remote:enable', (_e, payload = {}) => {
+  if (!payload.on) {
+    if (remoteServer) { try { remoteServer.close(); } catch (e) { /* ignore */ } remoteServer = null; remotePort = 0; }
+    return { ok: true, off: true, urls: [] };
+  }
+  const pin = String(payload.pin || '').replace(/\D/g, '').slice(0, 8) || String(cryptoMod.randomInt(100000, 999999));
+  return startRemoteServer(pin);
+});
+
+ipcMain.on('remote:push', (_e, s) => {
+  if (s && typeof s === 'object') remoteState = s;
+});
+
+/* ---------- 二进制：封面下载 / WebDAV 音频上传下载 ---------- */
+ipcMain.handle('net:fetch-bytes', async (_e, payload = {}) => {
+  const url = typeof payload.url === 'string' ? payload.url : '';
+  if (!/^https?:\/\//i.test(url)) return { ok: false, error: '只支持 http(s) 链接' };
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': `LiuliMusic/${app.getVersion()} ( https://github.com/wj5666619/liuli-music )`,
+        ...(payload.headers && typeof payload.headers === 'object' ? payload.headers : {})
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 12 * 1024 * 1024) return { ok: false, error: '文件超过 12MB' };
+    return { ok: true, bytes: buf, mime: res.headers.get('content-type') || 'application/octet-stream' };
+  } catch (e) {
+    return { ok: false, error: e.message || '下载失败' };
+  }
+});
+
+ipcMain.handle('webdav:put-binary', async (_e, payload = {}) => {
+  const url = typeof payload.url === 'string' ? payload.url : '';
+  const filePath = typeof payload.filePath === 'string' ? payload.filePath : '';
+  if (!/^https?:\/\//i.test(url) || !filePath) return { ok: false, error: '参数不完整' };
+  try {
+    const stat = await fs.promises.stat(filePath);
+    if (!stat.isFile()) return { ok: false, error: '不是文件' };
+    if (stat.size > 160 * 1024 * 1024) return { ok: false, error: '单个文件超过 160MB，暂不上传' };
+    const body = await fs.promises.readFile(filePath);
+    const res = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(body.length),
+        ...(payload.headers && typeof payload.headers === 'object' ? payload.headers : {})
+      },
+      body,
+      signal: AbortSignal.timeout(180000)
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (e) {
+    return { ok: false, error: e.message || '上传失败' };
+  }
+});
+
+ipcMain.handle('webdav:get-binary', async (_e, payload = {}) => {
+  const url = typeof payload.url === 'string' ? payload.url : '';
+  const dir = path.resolve(String(payload.dir || ''));
+  const name = String(payload.name || 'liuli-audio').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(0, 180) || 'liuli-audio';
+  if (!/^https?:\/\//i.test(url) || !path.isAbsolute(dir)) return { ok: false, error: '参数不完整' };
+  try {
+    const res = await fetch(url, {
+      headers: payload.headers && typeof payload.headers === 'object' ? payload.headers : {},
+      redirect: 'follow',
+      signal: AbortSignal.timeout(180000)
+    });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length) return { ok: false, error: '远端文件是空的' };
+    if (buf.length > 256 * 1024 * 1024) return { ok: false, error: '文件超过 256MB' };
+    await fs.promises.mkdir(dir, { recursive: true });
+    const full = path.join(dir, name);
+    await fs.promises.writeFile(full, buf);
+    return { ok: true, path: full, size: buf.length };
+  } catch (e) {
+    return { ok: false, error: e.message || '下载失败' };
+  }
+});
+

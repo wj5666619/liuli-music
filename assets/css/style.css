@@ -3029,3 +3029,60 @@ html.ui-mobile .market-row .plug-main span {
   white-space: normal; display: -webkit-box; -webkit-line-clamp: 2;
   -webkit-box-orient: vertical; overflow: hidden;
 }
+
+/* ===================== 0.42.0 · 扩展样式（拼音索引条 / 设置分区 / 服务器音乐库） ===================== */
+.alpha-bar{position:fixed;right:6px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:1px;padding:6px 3px;border-radius:12px;background:rgba(16,20,28,.62);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.08);z-index:60}
+.alpha-bar[hidden]{display:none}
+.alpha-bar button{width:18px;height:15px;line-height:15px;font-size:10px;font-weight:600;border:0;background:transparent;color:#aab4c6;cursor:pointer;border-radius:6px;padding:0}
+.alpha-bar button:hover{background:rgba(255,255,255,.12);color:#fff}
+.alpha-bar button.off{opacity:.28;pointer-events:none}
+.alpha-hit{outline:2px solid var(--accent,#5ac8fa);outline-offset:-2px;transition:outline-color .3s}
+@media (max-width:760px){.alpha-bar{display:none!important}}
+
+.ext-sec{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}
+.ext-sec-head{font-size:13px;font-weight:600;color:#cfd7e6;margin-bottom:8px;letter-spacing:.02em}
+.ext-row{display:flex;align-items:center;gap:9px;padding:7px 0;font-size:13px;color:#dfe6f2;flex-wrap:wrap}
+.ext-row input[type=checkbox]{width:16px;height:16px;accent-color:#5ac8fa;flex:0 0 auto}
+.ext-row em{color:#8b97ab;font-style:normal;font-size:12px;flex:1 1 100%;padding-left:25px}
+.ext-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ext-grid .ext-input:first-child{grid-column:1 / -1}
+.ext-input{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:9px;padding:8px 10px;color:#eef2f8;font-size:13px;min-width:0}
+.ext-input:focus{outline:1px solid #5ac8fa;border-color:#5ac8fa}
+.ext-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.ext-actions button{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:6px 14px;color:#dfe6f2;font-size:12px;cursor:pointer;transition:background .15s,border-color .15s}
+.ext-actions button:hover{background:rgba(90,200,250,.18);border-color:rgba(90,200,250,.5);color:#fff}
+.ext-actions button:active{transform:translateY(1px)}
+.ext-hint{color:#8b97ab;font-size:12px;line-height:1.5}
+.ext-remote-info{margin-top:6px;font-size:12px;display:flex;flex-direction:column;gap:6px}
+.ext-remote-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ext-remote-row code{background:rgba(255,255,255,.07);padding:4px 8px;border-radius:7px;font-size:12px;word-break:break-all}
+
+.x-overlay{position:fixed;inset:0;z-index:120;background:rgba(6,9,14,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:20px}
+.x-panel{width:min(920px,100%);max-height:min(82vh,760px);display:flex;flex-direction:column;background:#111722;border:1px solid rgba(255,255,255,.1);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.55);overflow:hidden}
+.x-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.07)}
+.x-head h3{margin:0;font-size:15px}
+.x-close{width:30px;height:30px;border:0;border-radius:9px;background:rgba(255,255,255,.08);color:#dfe6f2;font-size:18px;cursor:pointer}
+.x-body{padding:14px 18px 18px;overflow:auto}
+.x-loading{color:#8b97ab;font-size:13px;padding:24px 0;text-align:center}
+.x-loading.err{color:#ff8f8f}
+.x-tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.x-tabs button{border:1px solid rgba(255,255,255,.12);background:transparent;color:#aab4c6;border-radius:99px;padding:5px 12px;font-size:12px;cursor:pointer}
+.x-tabs button.on{background:#5ac8fa;color:#06202c;border-color:#5ac8fa;font-weight:600}
+.x-albums{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:12px}
+.x-album{display:flex;flex-direction:column;gap:5px;border:0;background:transparent;color:#eef2f8;cursor:pointer;text-align:left;padding:0}
+.x-album img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:11px;background:#1b2230}
+.x-album strong{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-album em{font-size:11px;color:#8b97ab;font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-songs{display:flex;flex-direction:column}
+.x-song{display:grid;grid-template-columns:1fr 160px 56px;gap:10px;align-items:center;border:0;background:transparent;color:#dfe6f2;padding:9px 10px;border-radius:9px;cursor:pointer;font-size:13px;text-align:left}
+.x-song:hover{background:rgba(255,255,255,.06)}
+.x-s-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-s-artist{color:#8b97ab;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-s-dur{color:#7d8aa3;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.x-foot{display:flex;gap:14px;margin-top:12px}
+@media (max-width:760px){
+  .x-overlay{padding:10px}
+  .x-song{grid-template-columns:1fr 56px}
+  .x-s-artist{display:none}
+  .ext-grid{grid-template-columns:1fr}
+}

@@ -83,5 +83,16 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   onPluginOpen: cb => {
     ipcRenderer.removeAllListeners('plugin:open');
     ipcRenderer.on('plugin:open', (_e, payload) => cb(payload || {}));
-  }
+  },
+  /* ---- 0.42.0 新增 ---- */
+  keepAwake: on => ipcRenderer.invoke('power:keep-awake', !!on),
+  remoteEnable: payload => ipcRenderer.invoke('remote:enable', payload || {}),
+  remotePush: state => ipcRenderer.send('remote:push', state || {}),
+  onRemoteCommand: cb => {
+    ipcRenderer.removeAllListeners('remote:cmd');
+    ipcRenderer.on('remote:cmd', (_e, payload) => cb(payload || {}));
+  },
+  fetchBytes: payload => ipcRenderer.invoke('net:fetch-bytes', payload || {}),
+  webdavPutBinary: payload => ipcRenderer.invoke('webdav:put-binary', payload || {}),
+  webdavGetBinary: payload => ipcRenderer.invoke('webdav:get-binary', payload || {})
 });

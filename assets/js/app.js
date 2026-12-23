@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.16';
+const APP_VERSION = '0.42.0';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -1567,7 +1567,7 @@ function viewBaseTracks() {
 function visibleTracks() {
   const q = state.search.trim().toLowerCase();
   let list = viewBaseTracks();
-  if (q) list = list.filter(t => `${t.title} ${t.artist} ${t.album} ${t.path || ''}`.toLowerCase().includes(q));
+  if (q) list = list.filter(t => mqMatch(t, q));
 
   const keepOrder = q || state.view.type === 'playlist' || state.view.type === 'smart' || state.view.type === 'recent' || state.view.type === 'queue';
   if (!keepOrder) {
@@ -1590,7 +1590,7 @@ function browseGroups(mode) {
   const q = state.search.trim().toLowerCase();
   const map = new Map();
   for (const t of state.tracks) {
-    if (q && !`${t.title} ${t.artist} ${t.album} ${t.path || ''}`.toLowerCase().includes(q)) continue;
+    if (q && !mqMatch(t, q)) continue;
     const key = keyOf(t);
     let g = map.get(key);
     if (!g) {
@@ -16804,4 +16804,922 @@ Promise.resolve()
     if (el) el.style.display = 'flex';
   })
   .finally(() => { if (window.__liuliBootGuard) clearTimeout(window.__liuliBootGuard); });
+
+/* ==========================================================================
+ * 琉音 0.42.0 扩展包
+ * 这一整段都在 app.js 的模块作用域里执行，可以复用上面的 state / 播放器 / 弹窗。
+ * 新增能力：
+ *   1 拼音首字母搜索 + 列表字母索引条
+ *   2 播放时阻止系统休眠
+ *   3 手机遥控（局域网遥控页 + PIN）
+ *   4 相似歌曲自动续播（Last.fm）
+ *   5 Subsonic / Navidrome / Airsonic 服务器音乐库
+ *   6 MusicBrainz 一键补全元数据与封面
+ *   7 CUE 分轨导入（同一音频文件内的虚拟分段）
+ *   8 WebDAV 音乐文件双向同步
+ * ========================================================================== */
+
+const EXT_CFG_KEY = 'liuli-ext-config-v1';
+const EXT_DEFAULT_CFG = {
+  pinyin: true,
+  alphaBar: true,
+  keepAwake: true,
+  remote: false,
+  remotePin: '',
+  autoRadio: false,
+  server: { url: '', user: '', pass: '', enabled: false },
+  cue: true
+};
+const extCfg = (() => {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(EXT_CFG_KEY) || '{}') || {}; } catch (e) { saved = {}; }
+  const cfg = { ...EXT_DEFAULT_CFG, ...saved };
+  cfg.server = { ...EXT_DEFAULT_CFG.server, ...(saved.server || {}) };
+  return cfg;
+})();
+function extSaveCfg() {
+  try { localStorage.setItem(EXT_CFG_KEY, JSON.stringify(extCfg)); } catch (e) { /* ignore */ }
+}
+
+/* ---------------- 1. 拼音首字母 ---------------- */
+let pyLoading = null;
+const pyCache = new Map();
+
+function pyTable() {
+  const t = window.LIULI_PY;
+  return t && t.map ? t : null;
+}
+function loadPinyinTable() {
+  if (pyTable()) return Promise.resolve(pyTable());
+  if (pyLoading) return pyLoading;
+  pyLoading = new Promise(resolve => {
+    const s = document.createElement('script');
+    s.src = 'assets/js/pinyin-init.js';
+    s.async = true;
+    s.onload = () => { pyLoading = null; resolve(pyTable()); };
+    s.onerror = () => { pyLoading = null; resolve(null); };
+    document.head.appendChild(s);
+  });
+  return pyLoading;
+}
+/** 把一段文本转成“首字母串”，数组形式按词切分：['zhong','guo'] -> 'z g' */
+function pyInitials(text) {
+  const src = String(text == null ? '' : text);
+  if (!src) return '';
+  const hit = pyCache.get(src);
+  if (hit != null) return hit;
+  const tab = pyTable();
+  let out = '';
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    const code = src.charCodeAt(i);
+    if (code >= 0x4e00 && code <= 0x9fa5 && tab) {
+      const c = tab.map.charAt(code - tab.base);
+      out += c && c !== '#' ? c : ch;
+    } else if (/[A-Za-z0-9]/.test(ch)) {
+      out += ch.toLowerCase();
+    } else {
+      out += ' ';
+    }
+  }
+  out = out.replace(/\s+/g, ' ').trim();
+  if (pyCache.size < 8000) pyCache.set(src, out);
+  return out;
+}
+function pyWords(text) {
+  return pyInitials(text).split(' ').filter(Boolean);
+}
+
+/** 统一搜索匹配：原文子串 + 拼音首字母（支持 z g / zg / zguo 这类写法） */
+function mqMatch(t, q) {
+  if (!q) return true;
+  const raw = `${t.title || ''} ${t.artist || ''} ${t.album || ''} ${t.path || ''} ${t.fileName || ''}`.toLowerCase();
+  if (raw.includes(q)) return true;
+  if (!extCfg.pinyin || !pyTable()) return false;
+  if (!/^[a-z0-9 ]+$/.test(q)) return false;
+  const qc = q.replace(/\s+/g, '');
+  if (!qc) return false;
+  const fields = [t.title, t.artist, t.album];
+  for (const f of fields) {
+    if (!f) continue;
+    const words = pyWords(f);
+    if (!words.length) continue;
+    if (words.join('').includes(qc)) return true;
+    if (words.some(w => w.startsWith(qc))) return true;
+    // 「中国风」=> zgf，允许用户只打 zf 这种“首字母跳过中间词”的写法：逐词前缀串
+    let acc = '';
+    for (const w of words) {
+      acc += w;
+      if (acc.startsWith(qc)) return true;
+    }
+  }
+  return false;
+}
+
+/* 搜索框第一次动就预载拼音表；空闲时也先拉一次，避免首字卡顿 */
+(function hookPinyinPrefetch() {
+  const boot = () => {
+    loadPinyinTable();
+    const input = $('search');
+    if (input) input.addEventListener('input', () => loadPinyinTable(), { passive: true, once: true });
+  };
+  if (document.readyState === 'complete') setTimeout(boot, 900);
+  else window.addEventListener('load', () => setTimeout(boot, 900), { once: true });
+})();
+
+/* ---------------- 本地列表字母索引条 ---------------- */
+const ALPHA = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+let alphaBarEl = null;
+let alphaBarTick = 0;
+
+function alphaLetterOf(t) {
+  const w = pyWords(t && t.title).join('');
+  const c = w.charAt(0);
+  return c && /[a-z0-9]/.test(c) ? c.toUpperCase() : '#';
+}
+function ensureAlphaBar() {
+  if (alphaBarEl) return alphaBarEl;
+  const bar = document.createElement('div');
+  bar.className = 'alpha-bar';
+  bar.hidden = true;
+  bar.innerHTML = ALPHA.map(l => `<button type="button" data-alpha="${l}">${l}</button>`).join('');
+  bar.addEventListener('click', e => {
+    const b = e.target.closest('[data-alpha]');
+    if (!b) return;
+    jumpToLetter(b.dataset.alpha);
+  });
+  document.body.appendChild(bar);
+  alphaBarEl = bar;
+  return bar;
+}
+function jumpToLetter(letter) {
+  const list = visibleTracks();
+  if (!list.length) return;
+  if (!pyTable()) {
+    loadPinyinTable().then(ok => { if (ok) jumpToLetter(letter); });
+    return;
+  }
+  const target = list.find(t => alphaLetterOf(t) === letter);
+  if (!target) { toast(`当前列表没有 ${letter === '#' ? '以数字或符号' : letter} 开头的曲目`); return; }
+  const esc2 = s => String(s).replace(/["\\]/g, '\\$&');
+  let row = document.querySelector(`[data-id="${esc2(target.id)}"]`);
+  if (!row) {
+    const idx = list.indexOf(target);
+    const rows = document.querySelectorAll('#main [data-id]');
+    row = rows[Math.min(idx, rows.length - 1)] || null;
+  }
+  if (row) {
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    row.classList.add('alpha-hit');
+    setTimeout(() => row.classList.remove('alpha-hit'), 1200);
+  }
+}
+function refreshAlphaBar() {
+  const bar = ensureAlphaBar();
+  const listView = ['library', 'home', 'playlist', 'smart', 'recent', 'album', 'artist', 'folder', 'search'].includes(state.view.type);
+  const count = listView ? visibleTracks().length : 0;
+  const show = extCfg.alphaBar && listView && count > 24 && innerWidth > 760;
+  bar.hidden = !show;
+  if (!show) return;
+  if (!pyTable() && count) { loadPinyinTable().then(() => { alphaBarTick = 0; }); return; }
+  const have = new Set();
+  if (pyTable()) for (const t of visibleTracks()) have.add(alphaLetterOf(t));
+  bar.querySelectorAll('[data-alpha]').forEach(b => {
+    const on = have.has(b.dataset.alpha);
+    b.classList.toggle('off', !on);
+  });
+}
+
+/* ---------------- 2. 播放时阻止系统休眠 ---------------- */
+let keepAwakeOn = false;
+function syncKeepAwake() {
+  const want = !!extCfg.keepAwake && !!state.playing;
+  if (want === keepAwakeOn) return;
+  keepAwakeOn = want;
+  try { window.liuliDesktop?.keepAwake?.(want); } catch (e) { /* ignore */ }
+  try {
+    if (want && navigator.wakeLock && !window.__liuliWakeLock) {
+      navigator.wakeLock.request('screen').then(l => {
+        window.__liuliWakeLock = l;
+        l.addEventListener('release', () => { window.__liuliWakeLock = null; });
+      }).catch(() => {});
+    } else if (!want && window.__liuliWakeLock) {
+      window.__liuliWakeLock.release().catch(() => {});
+      window.__liuliWakeLock = null;
+    }
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------------- 3. 手机遥控 ---------------- */
+let remoteInfo = null;
+let remotePushing = false;
+
+async function ensureRemotePin() {
+  if (!extCfg.remotePin || !/^\d{4,8}$/.test(extCfg.remotePin)) {
+    extCfg.remotePin = String(Math.floor(100000 + Math.random() * 900000));
+    extSaveCfg();
+  }
+  return extCfg.remotePin;
+}
+async function setRemoteEnabled(on) {
+  if (!window.liuliDesktop?.remoteEnable) { toast('遥控需要桌面端', true); return; }
+  const pin = await ensureRemotePin();
+  const r = await window.liuliDesktop.remoteEnable({ on: !!on, pin });
+  if (!r?.ok) { toast(r?.error || '遥控服务启动失败', true); extCfg.remote = false; extSaveCfg(); return; }
+  extCfg.remote = !!on;
+  extSaveCfg();
+  remoteInfo = r;
+  if (on) {
+    const urls = (r.urls || []).map(u => u.url);
+    toast(`遥控已开启：${urls[0] || `端口 ${r.port}`} · 密码 ${pin}`, false, 7000);
+  } else {
+    toast('遥控已关闭');
+  }
+  paintRemoteSection();
+}
+function remoteCommand(c) {
+  try {
+    if (!c || !c.c) return;
+    if (c.c === 'playpause') togglePlay();
+    else if (c.c === 'next') step(1);
+    else if (c.c === 'prev') step(-1);
+    else if (c.c === 'vol') { const v = clamp(Number(c.v) || 0, 0, 100) / 100; if (typeof setVolume === 'function') setVolume(v); else player().volume = v; }
+    else if (c.c === 'seek') { const el = player(); const d = Number(el.duration) || 0; const p = clamp(Number(c.v) || 0, 0, 100) / 100; if (d) el.currentTime = d * p; }
+    else if (c.c === 'like') { const t = currentTrack(); if (t) toggleFav(t).then(() => renderAll()); }
+    else if (c.c === 'mode') cycleMode();
+  } catch (e) { /* ignore */ }
+}
+(function hookRemoteCommands() {
+  const api = window.liuliDesktop;
+  if (!api?.onRemoteCommand) return;
+  api.onRemoteCommand(remoteCommand);
+  if (extCfg.remote) setTimeout(() => setRemoteEnabled(true), 2500);
+})();
+function pushRemoteState() {
+  if (!extCfg.remote || !window.liuliDesktop?.remotePush) return;
+  const el = player();
+  const t = currentTrack();
+  let coverUrl = '';
+  try { coverUrl = t ? coverURL(t) : ''; } catch (e) { coverUrl = ''; }
+  try {
+    window.liuliDesktop.remotePush({
+      title: t ? (t.title || '未播放') : '未播放',
+      artist: t ? (t.artist || '') : '',
+      album: t ? (t.album || '') : '',
+      playing: !!state.playing,
+      pos: Number(el.currentTime) || 0,
+      dur: Number(el.duration) || (t && t.duration) || 0,
+      volume: Math.round((state.muted ? 0 : state.volume) * 100),
+      mode: state.mode,
+      fav: !!(t && t.fav),
+      cover: coverUrl || ''
+    });
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------------- 4. 相似歌曲自动续播 ---------------- */
+let radioBusy = false;
+let radioFor = '';
+async function autoRadioExtend() {
+  if (!extCfg.autoRadio || radioBusy) return;
+  if (!state.playing || !state.queue.length) return;
+  const t = currentTrack();
+  if (!t || !state.queue.length) return;
+  if (state.qIndex < state.queue.length - 2) return;
+  if (state.mode === 'one') return;
+  const lf = state.connections?.lastfm || {};
+  if (!lf.apiKey) return;
+  const key = `${t.title}|${t.artist}`;
+  if (radioFor === key) return;
+  if (!t.title || !t.artist) return;
+  radioBusy = true;
+  radioFor = key;
+  try {
+    const data = await lastfmCall('track.getSimilar', {
+      artist: t.artist, track: t.title, limit: 12, autocorrect: 1
+    });
+    const sims = data?.similartracks?.track;
+    const list = Array.isArray(sims) ? sims : sims ? [sims] : [];
+    if (!list.length) return;
+    const byName = new Map();
+    for (const tr of state.tracks) {
+      if (!tr.title) continue;
+      byName.set(`${String(tr.title).toLowerCase()}|${String(tr.artist || '').toLowerCase()}`, tr.id);
+    }
+    const added = [];
+    for (const s of list) {
+      const id = byName.get(`${String(s.name || '').toLowerCase()}|${String(s.artist?.name || '').toLowerCase()}`);
+      if (!id || state.queue.includes(id) || added.includes(id)) continue;
+      added.push(id);
+      if (added.length >= 3) break;
+    }
+    if (!added.length) return;
+    state.queue.push(...added);
+    if (state.view.type === 'queue') renderMain();
+    toast(`已按相似度续播 ${added.length} 首`);
+  } catch (e) {
+    /* 静默：断网或没配 Last.fm 都不打扰听歌 */
+  } finally {
+    radioBusy = false;
+  }
+}
+
+/* ---------------- 5. Subsonic / Navidrome ---------------- */
+function srvBase() {
+  return String(extCfg.server.url || '').trim().replace(/\/+$/, '');
+}
+function srvParams() {
+  const s = extCfg.server;
+  const salt = Math.random().toString(36).slice(2, 10);
+  let token = '';
+  try { token = window.CryptoJS.MD5(String(s.pass || '') + salt).toString(); } catch (e) { token = ''; }
+  return `u=${encodeURIComponent(s.user)}&t=${token}&s=${salt}&v=1.16.1&c=LiuliMusic&f=json`;
+}
+async function srvCall(path) {
+  const base = srvBase();
+  if (!/^https?:\/\//i.test(base)) throw new Error('先填服务器地址，例如 http://192.168.1.5:4533');
+  const url = `${base}/rest/${path}${path.includes('?') ? '&' : '?'}${srvParams()}`;
+  const r = await netText(url, { timeout: 20000 });
+  if (!r?.ok) throw new Error(r?.error || '连不上服务器');
+  let json;
+  try { json = JSON.parse(r.text); } catch (e) { throw new Error('服务器返回的不是 Subsonic 数据'); }
+  const sub = json?.['subsonic-response'];
+  if (!sub) throw new Error('服务器返回格式不认识');
+  if (sub.status && sub.status !== 'ok') throw new Error(sub.error?.message || '服务器返回错误');
+  return sub;
+}
+function srvCoverURL(id, size = 300) {
+  if (!id) return '';
+  const base = srvBase();
+  if (!/^https?:\/\//i.test(base)) return '';
+  return `${base}/rest/getCoverArt?id=${encodeURIComponent(id)}&size=${size}&${srvParams()}`;
+}
+function srvStreamURL(id) {
+  return `${srvBase()}/rest/stream?id=${encodeURIComponent(id)}&${srvParams()}`;
+}
+async function srvTest() {
+  const sub = await srvCall('ping');
+  return sub?.version || 'ok';
+}
+
+function playServerSong(song, coverId) {
+  const id = `srv-${song.id}`;
+  let t = trackById(id);
+  if (!t) {
+    t = {
+      id,
+      title: String(song.title || '未命名'),
+      artist: String(song.artist || ''),
+      album: String(song.album || ''),
+      duration: Number(song.duration) || 0,
+      cover: srvCoverURL(coverId || song.coverArt || song.id, 300),
+      url: srvStreamURL(song.id),
+      platform: 'Subsonic',
+      addedAt: Date.now(),
+      _srv: true
+    };
+    state.tracks.push(t);
+  } else {
+    t.url = srvStreamURL(song.id);
+    t._prefetchedAt = 0;
+  }
+  const idx = state.queue.indexOf(id);
+  if (idx >= 0) { state.qIndex = idx; loadTrack(t, true); }
+  else playQueue([id], 0);
+}
+
+function closeXOverlay() {
+  const ov = document.getElementById('xOverlay');
+  if (ov) ov.remove();
+}
+function xOverlay(title, bodyHtml) {
+  closeXOverlay();
+  const ov = document.createElement('div');
+  ov.id = 'xOverlay';
+  ov.className = 'x-overlay';
+  ov.innerHTML = `<div class="x-panel">
+    <div class="x-head"><h3>${esc(title)}</h3><button class="x-close" type="button" aria-label="关闭">×</button></div>
+    <div class="x-body">${bodyHtml}</div>
+  </div>`;
+  ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('.x-close')) closeXOverlay(); });
+  document.body.appendChild(ov);
+  return ov;
+}
+
+async function openServerLibrary() {
+  if (!srvBase()) { toast('先在设置里填 Subsonic / Navidrome 服务器地址', true); return; }
+  const ov = xOverlay('服务器音乐库', '<div class="x-loading">正在读取专辑…</div>');
+  const body = ov.querySelector('.x-body');
+  const renderAlbums = async (type) => {
+    body.innerHTML = '<div class="x-loading">正在读取…</div>';
+    try {
+      const sub = await srvCall(`getAlbumList2?type=${encodeURIComponent(type)}&size=48`);
+      const albums = sub?.albumList2?.album || [];
+      if (!albums.length) { body.innerHTML = '<div class="x-loading">服务器上还没有专辑</div>'; return; }
+      body.innerHTML = `<div class="x-tabs">
+          ${['newest', 'frequent', 'random', 'alphabeticalByName'].map(k => `<button type="button" data-srvtype="${k}" class="${k === type ? 'on' : ''}">${k === 'newest' ? '最新' : k === 'frequent' ? '常听' : k === 'random' ? '随机' : '按字母'}</button>`).join('')}
+        </div>
+        <div class="x-albums">${albums.map(a => `
+          <button type="button" class="x-album" data-album="${esc(a.id)}">
+            <img loading="lazy" src="${esc(srvCoverURL(a.coverArt || a.id, 200))}" alt="">
+            <strong>${esc(a.name || a.title || '未命名')}</strong>
+            <em>${esc(a.artist || '')}${a.songCount ? ` · ${a.songCount} 首` : ''}</em>
+          </button>`).join('')}</div>`;
+    } catch (e) {
+      body.innerHTML = `<div class="x-loading err">${esc(e.message || '读取失败')}</div>`;
+    }
+  };
+  body.addEventListener('click', async e => {
+    const tab = e.target.closest('[data-srvtype]');
+    if (tab) { renderAlbums(tab.dataset.srvtype); return; }
+    const al = e.target.closest('[data-album]');
+    if (!al) return;
+    body.innerHTML = '<div class="x-loading">正在读取曲目…</div>';
+    try {
+      const sub = await srvCall(`getAlbum?id=${encodeURIComponent(al.dataset.album)}`);
+      const songs = sub?.album?.song || [];
+      body.innerHTML = `<div class="x-songs">${songs.map(s => `
+        <button type="button" class="x-song" data-song="${esc(s.id)}" data-cover="${esc(s.coverArt || al.dataset.album)}">
+          <span class="x-s-title">${esc(s.title || '')}</span>
+          <span class="x-s-artist">${esc(s.artist || '')}</span>
+          <span class="x-s-dur">${fmtTime(s.duration || 0)}</span>
+        </button>`).join('')}</div>
+        <div class="x-foot"><button type="button" class="mini-link" data-back>← 返回专辑</button>
+        <button type="button" class="mini-link" data-allplay>播放整张</button></div>`;
+      const songMap = new Map(songs.map(s => [String(s.id), s]));
+      body.querySelectorAll('[data-song]').forEach(btn => {
+        btn.onclick = () => {
+          const s = songMap.get(btn.dataset.song);
+          if (s) playServerSong(s, btn.dataset.cover);
+        };
+      });
+      body.querySelector('[data-back]').onclick = () => renderAlbums('newest');
+      body.querySelector('[data-allplay]').onclick = () => {
+        const ids = songs.map(s => {
+          playServerSong(s, s.coverArt || al.dataset.album);
+          return `srv-${s.id}`;
+        });
+        if (ids.length) playQueue(ids, 0);
+      };
+    } catch (err) {
+      body.innerHTML = `<div class="x-loading err">${esc(err.message || '读取失败')}</div>`;
+    }
+  });
+  renderAlbums('newest');
+}
+
+/* ---------------- 6. MusicBrainz 补全 ---------------- */
+const MB_API = 'https://musicbrainz.org/ws/2/';
+function mbQuery(q) {
+  return `${MB_API}recording?query=${encodeURIComponent(q)}&fmt=json&limit=6`;
+}
+async function mbLookup(t) {
+  if (!t?.title) throw new Error('这首没有标题，无法匹配');
+  const parts = [`recording:"${String(t.title).replace(/["\\]/g, ' ')}"`];
+  if (t.artist) parts.push(`artist:"${String(t.artist).replace(/["\\]/g, ' ')}"`);
+  const r = await netText(mbQuery(parts.join(' AND ')), { timeout: 20000, headers: { 'User-Agent': 'LiuliMusic/0.42 ( https://github.com/wj5666619/liuli-music )' } });
+  if (!r?.ok) throw new Error(r?.error || '连不上 MusicBrainz');
+  const json = JSON.parse(r.text || '{}');
+  const recs = json.recordings || [];
+  if (!recs.length) throw new Error('MusicBrainz 没有匹配结果');
+  const best = recs.find(x => (x.releases || []).length) || recs[0];
+  const rel = (best.releases || [])[0] || {};
+  const coverRel = (best.releases || []).find(x => x.id) || rel;
+  let date = rel.date || '';
+  const info = {
+    title: best.title || t.title,
+    artist: (best['artist-credit'] || []).map(a => a.name || a.artist?.name || '').join(' / ') || t.artist,
+    album: rel.title || t.album || '',
+    year: date ? String(date).slice(0, 4) : '',
+    releaseId: coverRel.id || '',
+    score: best.score || 0
+  };
+  if (info.releaseId) {
+    try {
+      const c = await window.liuliDesktop?.fetchBytes?.({ url: `https://coverartarchive.org/release/${info.releaseId}/front-500` });
+      if (c?.ok && c.bytes) info.cover = { bytes: c.bytes, mime: c.mime || 'image/jpeg' };
+    } catch (e) { /* 没封面也能写标签 */ }
+  }
+  return info;
+}
+async function mbScrapeTrack(t) {
+  if (!t) return;
+  toast('正在 MusicBrainz 查询…');
+  try {
+    const info = await mbLookup(t);
+    const ok = await confirmModal('用 MusicBrainz 的结果写入？', [
+      `标题：${info.title || '（空）'}`,
+      `歌手：${info.artist || '（空）'}`,
+      `专辑：${info.album || '（空）'}`,
+      `年份：${info.year || '（空）'}`,
+      info.cover ? '封面：已找到' : '封面：没有找到',
+      `匹配度：${info.score || '—'}`
+    ].join(' · '));
+    if (!ok) return;
+    t.title = info.title || t.title;
+    t.artist = info.artist || t.artist;
+    t.album = info.album || t.album;
+    t.year = info.year || t.year;
+    if (window.liuliDesktop?.writeTags && (t.absPath || t.path)) {
+      const payload = { title: t.title, artist: t.artist, album: t.album, year: t.year };
+      if (info.cover?.bytes) payload.cover = { data: info.cover.bytes, mime: info.cover.mime };
+      const w = await window.liuliDesktop.writeTags(t.absPath || t.path, payload);
+      if (!w?.ok) toast(w?.error || '标签写入失败，只更新了曲库', true);
+    }
+    if (info.cover?.bytes) {
+      try {
+        const blob = new Blob([info.cover.bytes], { type: info.cover.mime || 'image/jpeg' });
+        t.cover = blob;
+        if (coverURLs?.delete) coverURLs.delete(t.id);
+      } catch (e) { /* ignore */ }
+    }
+    await dbPut('tracks', t);
+    renderAll();
+    toast('已按 MusicBrainz 补全');
+  } catch (e) {
+    toast(e.message || 'MusicBrainz 查询失败', true);
+  }
+}
+
+/* ---------------- 7. CUE 分轨 ---------------- */
+function cueTime(str) {
+  const m = /^(\d+):(\d{1,2}):(\d{1,2})$/.exec(String(str || '').trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]) + Number(m[3]) / 75;
+}
+function parseCue(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const albumTitle = { v: '' };
+  const albumPerformer = { v: '' };
+  let fileName = '';
+  const tracks = [];
+  let cur = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    let m;
+    if ((m = /^FILE\s+(?:"([^"]+)"|(\S+))/i.exec(line))) {
+      fileName = m[1] || m[2] || '';
+      continue;
+    }
+    if ((m = /^TRACK\s+(\d+)\s+(AUDIO|BINARY)/i.exec(line))) {
+      cur = { no: Number(m[1]), title: '', performer: '', start: null };
+      tracks.push(cur);
+      continue;
+    }
+    if ((m = /^INDEX\s+(\d+)\s+(\S+)/i.exec(line))) {
+      if (!cur) continue;
+      if (Number(m[1]) === 1) cur.start = cueTime(m[2]);
+      else if (Number(m[1]) === 0) cur.pregap = cueTime(m[2]);
+      continue;
+    }
+    if ((m = /^TITLE\s+(.+)$/i.exec(line))) {
+      const v = m[1].replace(/^"|"$/g, '').trim();
+      if (cur) cur.title = cur.title || v;
+      else albumTitle.v = v;
+      continue;
+    }
+    if ((m = /^PERFORMER\s+(.+)$/i.exec(line))) {
+      const v = m[1].replace(/^"|"$/g, '').trim();
+      if (cur) cur.performer = cur.performer || v;
+      else albumPerformer.v = v;
+    }
+  }
+  return { fileName, albumTitle: albumTitle.v, albumPerformer: albumPerformer.v, tracks: tracks.filter(t => t.start != null) };
+}
+function cueImportFiles(fileList) {
+  const files = [...fileList];
+  const cueFile = files.find(f => /\.cue$/i.test(f.name));
+  if (!cueFile) { toast('请选择一个 .cue 文件', true); return; }
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const parsed = parseCue(reader.result);
+      if (!parsed.tracks.length) { toast('这个 CUE 里没有找到 INDEX 01 分轨', true); return; }
+      const audioFiles = files.filter(f => !/\.cue$/i.test(f.name));
+      const want = String(parsed.fileName || '').split(/[\\/]/).pop().toLowerCase();
+      let audio = audioFiles.find(f => f.name.toLowerCase() === want)
+        || audioFiles.find(f => want && f.name.toLowerCase().includes(want.replace(/\.[a-z0-9]+$/, '')))
+        || (audioFiles.length === 1 ? audioFiles[0] : null);
+      if (!audio) {
+        toast(`CUE 指向「${parsed.fileName || '未知音频'}」，请把它和 .cue 一起选中再导入`, true, 7000);
+        return;
+      }
+      const album = parsed.albumTitle || audio.name.replace(/\.[^.]+$/, '');
+      const stamp = Date.now();
+      const base = (parsed.tracks[0].start || 0);
+      const out = [];
+      for (let i = 0; i < parsed.tracks.length; i++) {
+        const tr = parsed.tracks[i];
+        const next = parsed.tracks[i + 1];
+        const start = tr.start;
+        const end = next ? next.start : null;
+        const t = {
+          id: `cue-${stamp}-${i}`,
+          title: tr.title || `${album} - ${String(i + 1).padStart(2, '0')}`,
+          artist: tr.performer || parsed.albumPerformer || '',
+          album,
+          duration: end ? Math.max(0, Math.round(end - start)) : 0,
+          file: audio,
+          fileName: audio.name,
+          absPath: window.liuliDesktop?.pathForFile ? window.liuliDesktop.pathForFile(audio) : '',
+          addedAt: stamp + i,
+          _cueStart: start - base,
+          _cueEnd: end ? end - base : null,
+          _cueSource: audio.name
+        };
+        out.push(t);
+        try { await dbPut('tracks', t); } catch (e) { /* ignore */ }
+      }
+      state.tracks.push(...out);
+      renderAll();
+      toast(`已导入 ${out.length} 个分轨（同一文件内分段）`);
+    } catch (e) {
+      toast(e.message || 'CUE 解析失败', true);
+    }
+  };
+  reader.onerror = () => toast('读取 CUE 失败', true);
+  reader.readAsText(cueFile, 'utf-8');
+}
+
+/* 播放时把 CUE 分段收拢在起止点内 */
+const _loadTrackExt = loadTrack;
+loadTrack = async function (t, autoplay = true, skipFade = false) {
+  if (t && t._cueStart != null && !t.file && t.absPath && state.watchFolder && window.liuliDesktop?.readFolderFiles) {
+    try {
+      const r = await window.liuliDesktop.readFolderFiles(state.watchFolder, [t.absPath]);
+      const got = r?.files?.[0];
+      if (got?.bytes) t.file = new File([got.bytes], t.fileName || 'cue-audio', { type: '' });
+    } catch (e) { /* 交给下面的失焦提示 */ }
+  }
+  const p = _loadTrack.call(this, t, autoplay, skipFade);
+  await p;
+  if (t && t._cueStart) {
+    state.__cueEnd = t._cueEnd == null ? null : t._cueEnd;
+    try {
+      const el = player();
+      const apply = () => { try { el.currentTime = t._cueStart; } catch (e) { /* ignore */ } };
+      apply();
+      setTimeout(apply, 260);
+    } catch (e) { /* ignore */ }
+  } else {
+    state.__cueEnd = null;
+  }
+  return p;
+};
+
+/* ---------------- 8. WebDAV 音乐文件双向同步 ---------------- */
+function webdavAuth() {
+  const c = state.webdav || {};
+  const raw = `${c.user || ''}:${c.pass || ''}`;
+  try { return { Authorization: `Basic ${btoa(unescape(encodeURIComponent(raw)))}` }; } catch (e) { return {}; }
+}
+function webdavDirURL(sub) {
+  const base = String(state.webdav?.url || '').replace(/\/+$/, '');
+  const dir = String(sub || state.downloads?.webdavDir || 'liuli-music').replace(/^\/+|\/+$/g, '');
+  const [root, query] = base.split('?');
+  const url = `${root}/${dir.split('/').map(encodeURIComponent).join('/')}/`;
+  return query ? `${url}?${query}` : url;
+}
+async function webdavEnsureDir(url) {
+  const r = await webdavRequest('MKCOL', url, webdavAuth());
+  return r; // 405 表示已存在
+}
+async function webdavUploadFiles() {
+  const list = visibleTracks().filter(t => t.absPath && t.file);
+  if (!list.length) { toast('当前列表没有可直接上传的本地文件', true); return; }
+  const pick = list.slice(0, 20);
+  const ok = await confirmModal('上传到 WebDAV 音乐目录？', `将上传当前列表前 ${pick.length} 个本地音频到 ${state.downloads?.webdavDir || 'liuli-music'}/。文件名按「歌手 - 标题」生成，已存在会被覆盖。`);
+  if (!ok) return;
+  const dir = webdavDirURL();
+  await webdavEnsureDir(dir);
+  let done = 0, failed = 0;
+  for (const t of pick) {
+    const name = `${t.artist || '未知歌手'} - ${t.title || '未命名'}.${(t.fileName || t.path || 'x.mp3').split('.').pop()}`.replace(/[\\/:*?"<>|]+/g, '_');
+    const url = dir + encodeURIComponent(name);
+    const r = await window.liuliDesktop?.webdavPutBinary?.({ url, headers: webdavAuth(), filePath: t.absPath });
+    if (r?.ok && r.status < 400) done++; else failed++;
+    toast(`上传中 ${done + failed}/${pick.length}…`, false, 1200);
+  }
+  toast(`WebDAV 上传完成：成功 ${done} 首${failed ? `，失败 ${failed} 首` : ''}`, failed > 0);
+}
+async function webdavPullFiles() {
+  const dir = webdavDirURL();
+  const r = await webdavRequest('PROPFIND', dir, { ...webdavAuth(), Depth: '1', 'Content-Type': 'application/xml' },
+    '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>');
+  if (!r?.ok) { toast(r?.error || '列目录失败，检查 WebDAV 地址', true); return; }
+  if (r.status >= 400) { toast(`列目录失败 · HTTP ${r.status}`, true); return; }
+  const files = [...String(r.text || '').matchAll(/<[^>]*href>([^<]+)<\/[^>]*href>/gi)]
+    .map(m => decodeURIComponent(m[1]))
+    .filter(h => /\.(mp3|flac|m4a|aac|ogg|opus|wav)$/i.test(h));
+  const uniq = [...new Set(files)];
+  if (!uniq.length) { toast('远端目录里还没有音频文件'); return; }
+  const ok = await confirmModal('从 WebDAV 拉取音频？', `发现 ${uniq.length} 个音频，将下载到下载目录后再扫描入库。`);
+  if (!ok) return;
+  const outDir = state.downloads?.dir || await window.liuliDesktop?.defaultDownloadDir?.();
+  if (!outDir) { toast('先设置下载目录', true); return; }
+  let done = 0, failed = 0;
+  for (const href of uniq.slice(0, 50)) {
+    const name = href.split('/').pop();
+    const abs = /^https?:/i.test(href) ? href : dir + encodeURIComponent(name);
+    const got = await window.liuliDesktop?.webdavGetBinary?.({ url: abs, headers: webdavAuth(), dir: outDir, name });
+    if (got?.ok) done++; else failed++;
+    toast(`下载中 ${done + failed}…`, false, 1000);
+  }
+  toast(`下载完成：成功 ${done} 个${failed ? `，失败 ${failed} 个` : ''}。可在「更多设置 → 文件夹」里扫描 ${outDir} 入库。`, failed > 0, 8000);
+}
+
+/* ---------------- 设置面板注入 ---------------- */
+function extOptionsHTML() {
+  const srv = extCfg.server || {};
+  return `
+  <div class="ext-sec" data-ext="search">
+    <div class="ext-sec-head">搜索与列表</div>
+    <label class="ext-row"><input type="checkbox" id="extPinyin" ${extCfg.pinyin ? 'checked' : ''}><span>拼音首字母搜索</span><em>打 zg / zhongguo 也能搜到「中国风」</em></label>
+    <label class="ext-row"><input type="checkbox" id="extAlphaBar" ${extCfg.alphaBar ? 'checked' : ''}><span>列表字母索引条</span><em>右侧 A–Z 快速跳转，手机端不显示</em></label>
+  </div>
+  <div class="ext-sec" data-ext="power">
+    <div class="ext-sec-head">播放与省电</div>
+    <label class="ext-row"><input type="checkbox" id="extKeepAwake" ${extCfg.keepAwake ? 'checked' : ''}><span>播放时阻止系统休眠</span><em>关掉屏幕保护与自动睡眠，暂停后自动恢复</em></label>
+    <label class="ext-row"><input type="checkbox" id="extAutoRadio" ${extCfg.autoRadio ? 'checked' : ''}><span>相似歌曲自动续播</span><em>队列快放完时按 Last.fm 相似度补 3 首本地曲目</em></label>
+  </div>
+  <div class="ext-sec" data-ext="remote">
+    <div class="ext-sec-head">手机遥控</div>
+    <label class="ext-row"><input type="checkbox" id="extRemote" ${extCfg.remote ? 'checked' : ''}><span>开启局域网遥控</span><em>手机浏览器打开遥控页，控制电脑上的播放</em></label>
+    <div class="ext-remote-info" id="extRemoteInfo"></div>
+  </div>
+  <div class="ext-sec" data-ext="server">
+    <div class="ext-sec-head">服务器音乐库（Subsonic / Navidrome）</div>
+    <div class="ext-grid">
+      <input class="ext-input" id="extSrvUrl" placeholder="http://192.168.1.5:4533" value="${esc(srv.url || '')}">
+      <input class="ext-input" id="extSrvUser" placeholder="账号" value="${esc(srv.user || '')}">
+      <input class="ext-input" id="extSrvPass" type="password" placeholder="密码" value="${esc(srv.pass || '')}">
+    </div>
+    <div class="ext-actions">
+      <button type="button" class="mini-link" id="extSrvTest">测试连接</button>
+      <button type="button" class="mini-link" id="extSrvOpen">打开音乐库</button>
+      <span class="ext-hint" id="extSrvHint"></span>
+    </div>
+  </div>
+  <div class="ext-sec" data-ext="cue">
+    <div class="ext-sec-head">CUE 分轨</div>
+    <div class="ext-actions">
+      <button type="button" class="mini-link" id="extCuePick">导入 .cue 分轨</button>
+      <span class="ext-hint">同时选中 .cue 和它指向的音频文件（flac/mp3/wav 均可）</span>
+    </div>
+  </div>
+  <div class="ext-sec" data-ext="webdav">
+    <div class="ext-sec-head">WebDAV 音乐文件同步</div>
+    <div class="ext-actions">
+      <button type="button" class="mini-link" id="extWdUp">上传当前列表音频</button>
+      <button type="button" class="mini-link" id="extWdDown">从远端拉取音频</button>
+    </div>
+    <p class="ext-hint">用「更多设置 → 连接」里填的 WebDAV 账号，目录为下载设置里的 WebDAV 子目录。</p>
+  </div>`;
+}
+function paintRemoteSection() {
+  const box = document.getElementById('extRemoteInfo');
+  if (!box) return;
+  if (!extCfg.remote) { box.innerHTML = '<span class="ext-hint">未开启</span>'; return; }
+  const urls = (remoteInfo?.urls || []).map(u => u.url);
+  const pin = extCfg.remotePin;
+  box.innerHTML = urls.length
+    ? urls.map(u => `<div class="ext-remote-row"><code>${esc(u)}remote</code><button type="button" class="mini-link" data-copy="${esc(u)}remote">复制</button></div>`).join('')
+      + `<div class="ext-hint">遥控密码：<strong>${esc(pin)}</strong></div>`
+    : `<div class="ext-hint">已开启，端口 ${remoteInfo?.port || '—'}，密码 <strong>${esc(pin)}</strong></div>`;
+  box.querySelectorAll('[data-copy]').forEach(b => {
+    b.onclick = () => {
+      const v = b.dataset.copy;
+      try { navigator.clipboard.writeText(v); toast('链接已复制'); } catch (e) { toast(v); }
+    };
+  });
+}
+function bindExtOptions() {
+  const card = $('modalCard');
+  if (!card) return;
+  const on = (id, ev, fn) => { const el = card.querySelector('#' + id); if (el) el[ev] = fn; };
+  on('extPinyin', 'onchange', e => { extCfg.pinyin = e.target.checked; extSaveCfg(); if (extCfg.pinyin) loadPinyinTable().then(() => renderAll()); else renderAll(); });
+  on('extAlphaBar', 'onchange', e => { extCfg.alphaBar = e.target.checked; extSaveCfg(); refreshAlphaBar(); });
+  on('extKeepAwake', 'onchange', e => { extCfg.keepAwake = e.target.checked; extSaveCfg(); syncKeepAwake(); });
+  on('extAutoRadio', 'onchange', e => { extCfg.autoRadio = e.target.checked; extSaveCfg(); toast(e.target.checked ? '相似续播已开启' : '相似续播已关闭'); });
+  on('extRemote', 'onchange', e => setRemoteEnabled(e.target.checked));
+  on('extSrvTest', 'onclick', async () => {
+    const hint = card.querySelector('#extSrvHint');
+    extCfg.server = {
+      url: card.querySelector('#extSrvUrl')?.value.trim() || '',
+      user: card.querySelector('#extSrvUser')?.value.trim() || '',
+      pass: card.querySelector('#extSrvPass')?.value || ''
+    };
+    extSaveCfg();
+    if (hint) hint.textContent = '正在连接…';
+    try {
+      const v = await srvTest();
+      if (hint) hint.textContent = `连接成功 · 服务器版本 ${v}`;
+    } catch (e) {
+      if (hint) hint.textContent = e.message || '连接失败';
+    }
+  });
+  on('extSrvOpen', 'onclick', () => {
+    const card2 = $('modalCard');
+    extCfg.server = {
+      url: card2.querySelector('#extSrvUrl')?.value.trim() || '',
+      user: card2.querySelector('#extSrvUser')?.value.trim() || '',
+      pass: card2.querySelector('#extSrvPass')?.value || ''
+    };
+    extSaveCfg();
+    $('modal').hidden = true;
+    openServerLibrary();
+  });
+  on('extCuePick', 'onclick', () => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.multiple = true;
+    inp.accept = '.cue,audio/*';
+    inp.onchange = () => cueImportFiles(inp.files || []);
+    inp.click();
+  });
+  on('extWdUp', 'onclick', () => webdavUploadFiles());
+  on('extWdDown', 'onclick', () => webdavPullFiles());
+  paintRemoteSection();
+}
+
+const _openOptionsModalExt = openOptionsModal;
+openOptionsModal = function (...args) {
+  const r = _openOptionsModalExt.apply(this, args);
+  try {
+    const card = $('modalCard');
+    if (card && !card.querySelector('.ext-sec')) {
+      const host = card.querySelector('.options-wrap') || card;
+      const actions = host.querySelector('.modal-actions');
+      if (actions) actions.insertAdjacentHTML('beforebegin', extOptionsHTML());
+      else host.insertAdjacentHTML('beforeend', extOptionsHTML());
+      bindExtOptions();
+    }
+  } catch (e) { console.warn('[ext] 设置注入失败', e); }
+  return r;
+};
+
+/* ---------------- 右键菜单挂 MusicBrainz ---------------- */
+const _showCtxMenuExt = showCtxMenu;
+showCtxMenu = function (t, x, y) {
+  _showCtxMenuExt.call(this, t, x, y);
+  try {
+    const m = $('ctxMenu');
+    if (!m || !t) return;
+    const danger = m.querySelector('[data-ctx="del"]');
+    const btn = document.createElement('button');
+    btn.dataset.ctx = 'mb';
+    btn.innerHTML = `${icon('globe')}MusicBrainz 补全`;
+    if (danger) m.insertBefore(btn, danger);
+    else m.appendChild(btn);
+    const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
+  } catch (e) { /* ignore */ }
+};
+const _runCtxActionExt = runCtxAction;
+runCtxAction = async function (action) {
+  if (action === 'mb') {
+    const t = ctxTarget;
+    hideCtxMenu();
+    if (t) await mbScrapeTrack(t);
+    return;
+  }
+  return _runCtxActionExt.call(this, action);
+};
+
+/* ---------------- 统一心跳 ---------------- */
+let extTickN = 0;
+function extTick() {
+  extTickN++;
+  syncKeepAwake();
+  pushRemoteState();
+  const el = player();
+  if (state.__cueEnd != null && el && !el.paused && el.currentTime >= state.__cueEnd - 0.18) {
+    state.__cueEnd = null;
+    step(1, true);
+    return;
+  }
+  if (extTickN % 3 === 0) refreshAlphaBar();
+  if (extTickN % 4 === 0) autoRadioExtend();
+}
+setInterval(extTick, 1000);
+
+window.__liuliExt = {
+  version: '0.42.0',
+  cfg: extCfg,
+  py: pyInitials,
+  mqMatch,
+  loadPy: loadPinyinTable,
+  openOptions: () => openOptionsModal(),
+  parseCue,
+  cueTime,
+  openServerLibrary,
+  mbScrapeTrack,
+  cueImportFiles,
+  webdavUploadFiles,
+  webdavPullFiles,
+  setRemoteEnabled,
+  refreshAlphaBar
+};
 
