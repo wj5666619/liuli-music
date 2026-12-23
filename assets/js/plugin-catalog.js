@@ -7,7 +7,7 @@
  * IndexedDB 中执行，请只安装你信任的来源。
  * ============================================================ */
 
-export const PLUGIN_CATALOG_VERSION = 5;
+export const PLUGIN_CATALOG_VERSION = 6;
 
 const GH = 'hebijunge/musicfree-plugins';
 const FILE_ROOT = {
@@ -43,17 +43,17 @@ const builtin = (id, name, version, file, badge, desc, region = 'global') => ({
 
 /* 默认安装：国内主流音乐 + 有声平台。启动时只保证这一组可用。 */
 export const PLUGIN_CATALOG = [
-  entry('netease', '网易云音乐', '1.9.68', 'netease-source.plugin.js', '音乐 · 热歌',
+  entry('netease', '网易云音乐', '1.9.72', 'netease-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、歌词、评论与多档音质；部分 VIP / 版权曲目会失败或只给试听。'),
-  entry('qq', 'QQ 音乐', '1.9.53', 'qq-source.plugin.js', '音乐 · 热歌',
+  entry('qq', 'QQ 音乐', '1.9.59', 'qq-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；支持多档音质与登录态。'),
-  entry('kugou', '酷狗音乐', '1.9.60', 'kugou-source.plugin.js', '音乐 · 热歌',
+  entry('kugou', '酷狗音乐', '1.9.63', 'kugou-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；VIP / 下架曲目可能无法取链。'),
-  entry('kuwo', '酷我音乐', '1.9.47', 'kuwo-source.plugin.js', '音乐 · 热歌',
+  entry('kuwo', '酷我音乐', '1.9.49', 'kuwo-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜、歌词与评论；支持常用音质档位。'),
-  entry('migu', '咪咕音乐', '1.9.39', 'migu-source.plugin.js', '音乐 · 热歌',
+  entry('migu', '咪咕音乐', '1.9.42', 'migu-source.plugin.js', '音乐 · 热歌',
     '搜索、歌单、排行榜与歌词；部分版权曲目需要会员。'),
-  entry('qishui', '汽水音乐', '1.9.61', 'qishui-source.plugin.js', '音乐 · 热歌',
+  entry('qishui', '汽水音乐', '1.9.66', 'qishui-source.plugin.js', '音乐 · 热歌',
     '抖音系曲库，搜索、歌单与歌词；部分内容受版权限制。'),
   entry('qianqian', '千千音乐', '1.1.2', 'qianqian-source.plugin.js', '音乐',
     '搜索、专辑、排行榜与歌单；当前平台曲库接口不稳定，搜索结果可能为空。'),
@@ -61,9 +61,9 @@ export const PLUGIN_CATALOG = [
     '搜索、歌单、排行榜与歌词；部分曲目取链依赖平台接口。'),
   entry('5sing', '5sing 原创音乐', '1.0.2', '5sing-source.plugin.js', '原创音乐',
     '原创音乐与翻唱曲库，搜索、歌单与歌词；部分曲目直链会校验失败。'),
-  entry('bilibili', 'B 站音频', '1.1.15', 'bilibili-source.plugin.js', '视频音频',
+  entry('bilibili', 'B 站音频', '1.1.16', 'bilibili-source.plugin.js', '视频音频',
     '搜索视频音频、合集与链接解析；适合现场、MV、翻唱与合集。'),
-  entry('ximalaya', '喜马拉雅', '1.2.5', 'ximalaya-source.plugin.js', '有声',
+  entry('ximalaya', '喜马拉雅', '1.2.6', 'ximalaya-source.plugin.js', '有声',
     '有声书、播客与电台搜索；付费 / DRM 内容无法播放。'),
   entry('qingting', '蜻蜓 FM', '1.1.0', 'qingting-source.plugin.js', '有声',
     '电台、新闻与有声内容；部分节目直链带校验。'),
@@ -85,17 +85,19 @@ export const PLUGIN_CATALOG = [
     '独立音乐与原创作品，搜索、歌单与榜单；曲库偏小众。', true),
   entry('kuaiyin', '快音', '1.0.4', 'kuaiyin-source.plugin.js', '扩展 · 短视频音频',
     '短视频热门音频与伴奏搜索；部分内容版权受限。', true),
-  entry('apple', 'Apple Music', '1.0.3', 'apple-music.plugin.js', '扩展 · 音乐',
+  entry('apple', 'Apple Music', '1.0.4', 'apple-music.plugin.js', '扩展 · 音乐',
     '苹果音乐目录与试听预览；无登录态时通常只能拿到试听片段。', true, 'global'),
   entry('jamendo', 'Jamendo', '1.0.4', 'jamendo-source.plugin.js', '扩展 · CC 音乐',
     'CC 授权独立音乐，免登录；曲库与华语流行差异较大。', true, 'global'),
   entry('ytmusic', 'YouTube Music', '0.1.0', 'ytmusic-source.plugin.js', '扩展 · 海外音乐',
     'YouTube Music 搜索、播放与歌词；0.1.0 早期版本，部分地区需要代理，版权曲目可能只给片段。', true, 'global'),
-  entry('agg', '聚合音源', '1.9.22', 'agg-source.plugin.js', '扩展 · 聚合',
+  entry('subsonic', '自建音乐库 Subsonic', '1.0.0', 'subsonic-source.plugin.js', '扩展 · 自建库',
+    '接自己的 Navidrome / Subsonic 服务器，填地址与账号后即可播放整库；不经过第三方版权内容。', true, 'global'),
+  entry('agg', '聚合音源', '1.9.23', 'agg-source.plugin.js', '扩展 · 聚合',
     '聚合多个平台的搜索结果与取链；单个平台失败时会尝试其他源。', true),
-  entry('joox', 'JOOX 音乐', '1.1.7', 'joox-source.plugin.js', '扩展 · 音乐',
+  entry('joox', 'JOOX 音乐', '1.1.8', 'joox-source.plugin.js', '扩展 · 音乐',
     '东南亚曲库，搜索与歌单；部分版权曲目需要登录或会员。', true, 'global'),
-  entry('htqyy', '好听轻音乐', '1.2.3', 'htqyy-source.plugin.js', '扩展 · 轻音乐',
+  entry('htqyy', '好听轻音乐', '1.2.4', 'htqyy-source.plugin.js', '扩展 · 轻音乐',
     '轻音乐、纯音乐与放松歌单；适合作为背景音乐补充。', true),
   entry('fanqie-audio', '番茄畅听·有声书', '1.2.0', 'fanqie-audio-source.plugin.js', '扩展 · 有声',
     '番茄畅听的有声书入口；付费章节与 DRM 内容仍受限。', true),
@@ -117,7 +119,7 @@ export const PLUGIN_CATALOG = [
     'DJ 舞曲与慢摇；免费搜索，站点广告较多但不影响取链。', true),
   entry('djkk', 'DJKK', '1.2.0', 'djkk-source.plugin.js', '扩展 · DJ',
     'DJ 舞曲、串烧与remix；公开曲目可试听。', true),
-  entry('ddddj', '清风 DJ', '1.3.0', 'ddddj-source.plugin.js', '扩展 · DJ',
+  entry('ddddj', '清风 DJ', '1.3.1', 'ddddj-source.plugin.js', '扩展 · DJ',
     '清风 DJ 舞曲库；免费公开曲目，适合车载与派对。', true),
   entry('qqdjs', 'QQDJ', '1.2.3', 'qqdjs-source.plugin.js', '扩展 · DJ',
     'QQDJ 舞曲与串烧；站点免费试听，部分曲目需登录。', true),
@@ -125,7 +127,7 @@ export const PLUGIN_CATALOG = [
     '36DJ 电音舞曲；免费公开曲目可直接播放。', true),
   entry('172mix', '172Mix', '1.3.1', '172mix-source.plugin.js', '扩展 · DJ',
     '172Mix 混音与串烧；免费公开曲目。', true),
-  entry('djyyy', 'DJ 耶耶耶', '1.1.2', 'djyyy-source.plugin.js', '扩展 · DJ',
+  entry('djyyy', 'DJ 耶耶耶', '1.1.3', 'djyyy-source.plugin.js', '扩展 · DJ',
     'DJ 耶耶耶舞曲库；免费搜索与试听。', true),
   entry('54dj', '我是 DJ', '1.2.0', '54dj-source.plugin.js', '扩展 · DJ',
     '我是 DJ 舞曲社区；免费试听，部分资源为外链。', true),
@@ -143,13 +145,13 @@ export const PLUGIN_CATALOG = [
     'DJ多多舞曲与慢摇；免费公开曲目，站点广告偏多。', true),
   entry('y2002', 'Y2002电音', '1.1.1', 'y2002-source.plugin.js', '扩展 · DJ',
     'Y2002 中文电音与舞曲；免费试听，部分曲目需跳转站点。', true),
-  entry('huolongdj', '火龙DJ', '1.0.4', 'huolongdj-source.plugin.js', '扩展 · DJ',
+  entry('huolongdj', '火龙DJ', '1.0.5', 'huolongdj-source.plugin.js', '扩展 · DJ',
     '火龙DJ 舞曲库；免费公开曲目。', true),
   entry('djshow', 'DJ秀', '1.0.6', 'djshow.plugin.js', '扩展 · DJ',
     'DJ秀 舞曲与串烧；免费公开曲目。', true),
   entry('djuu', 'djuu DJ', '1.2.1', 'djuu-source.plugin.js', '扩展 · DJ',
     'djuu 电音与舞曲；免费公开曲目。', true),
-  entry('dj766', 'DJ766', '1.4.3', 'dj766-source.plugin.js', '扩展 · DJ',
+  entry('dj766', 'DJ766', '1.4.4', 'dj766-source.plugin.js', '扩展 · DJ',
     'DJ766 舞曲与串烧；免费试听，部分资源为外链。', true),
   entry('82dj', '82DJ', '1.2.4', '82dj-source.plugin.js', '扩展 · DJ',
     '82DJ 舞曲库；免费公开曲目。', true),
@@ -185,7 +187,7 @@ export const PLUGIN_CATALOG = [
  * 版本必须和下面目录里的 version 一致，否则宁可走远程，避免把旧代码
  * 当成新版本装进去。 */
 export const BUNDLED_PLUGINS = {
-  kuwo: { file: 'assets/plugins/kuwo-source.plugin.js', version: '1.9.47' }
+  kuwo: { file: 'assets/plugins/kuwo-source.plugin.js', version: '1.9.49' }
 };
 
 export function pluginMirrors(item) {

@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.13';
+const APP_VERSION = '0.41.14';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -6881,6 +6881,32 @@ async function ensureDomesticPlugins(savedSettings = {}) {
   }
 }
 
+async function updateStalePlugins() {
+  const list = PLUGIN_MARKET.filter(entry => {
+    const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
+    return !!installed && catalogVersionNewer(entry.version, installed.version);
+  });
+  if (!list.length) { toast('已装音源都是目录里的最新版本'); return { ok: 0, fail: 0 }; }
+  toast(`开始更新 ${list.length} 个音源…`, false, 3200);
+  let ok = 0;
+  let fail = 0;
+  for (const entry of list) {
+    try {
+      const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
+      if (installed) await removePluginDef(installed);
+      const res = await installCatalogEntry(entry, { quiet: true });
+      if (res?.ok) ok += 1;
+      else fail += 1;
+    } catch (e) {
+      fail += 1;
+    }
+  }
+  await dbSetSetting('pluginCatalogVersion', PLUGIN_CATALOG_VERSION).catch(() => {});
+  renderAll();
+  toast(`音源更新完成：成功 ${ok} 个${fail ? `，失败 ${fail} 个` : ''}`, fail > 0, 4200);
+  return { ok, fail };
+}
+
 async function installMarketPlugin(id) {
   const entry = PLUGIN_MARKET.find(x => x.id === id);
   if (!entry) return;
@@ -7829,14 +7855,19 @@ function openPluginManager() {
     const checked = health?.checkedAt ? `${Math.max(0, Math.round((Date.now() - Number(health.checkedAt)) / 60000))} 分钟前体检` : '';
     const healthTitle = [health?.error, health?.count ? `搜索 ${health.count} 条` : '', health?.ms ? `${health.ms}ms` : '', checked, cooling ? '连续失败，已冷却' : ''].filter(Boolean).join(' · ');
     const healthText = health ? `<span class="market-health ${cooling ? 'bad' : (health.ok ? (health.playable ? 'ok' : 'warn') : 'bad')}" title="${esc(healthTitle)}">${cooling ? '冷却中' : (health.ok ? (health.playable ? '可用' : '仅搜索') : '待修复')}</span>` : '';
+    const searchKey = [entry.name, entry.badge, entry.author, entry.id, entry.desc].join(' ').toLowerCase();
+    const verTag = stale && installed?.version
+      ? `<em class="stale" title="本地 v${esc(installed.version)} → 目录 v${esc(entry.version)}">v${esc(installed.version)} → v${esc(entry.version)}</em>`
+      : `<em>v${esc(entry.version)}</em>`;
+    const action = upToDate ? '已安装' : (installed ? '更新' : '安装');
     return `
-      <div class="market-row">
+      <div class="market-row${stale ? ' has-update' : ''}" data-search="${esc(searchKey)}" data-market-row="${esc(entry.id)}">
         <div class="plug-ic">${icon('plug')}</div>
         <div class="plug-main">
-          <strong>${esc(entry.name)}<em>v${esc(entry.version)}</em><span class="market-badge">${esc(entry.badge)}</span>${healthText}</strong>
+          <strong>${esc(entry.name)}${verTag}<span class="market-badge">${esc(entry.badge)}</span>${healthText}</strong>
           <span>${esc(entry.author)} · ${esc(entry.desc)}</span>
         </div>
-        <button class="mini-link" data-market-install="${entry.id}" ${upToDate ? 'disabled' : ''}>${upToDate ? '已安装' : (installed ? '更新' : '安装')}</button>
+        <button class="mini-link${stale ? ' accent' : ''}" data-market-install="${entry.id}" ${upToDate ? 'disabled' : ''}>${action}</button>
       </div>`;
   }).join('');
   const market = renderMarketRows(DEFAULT_PLUGIN_MARKET);
@@ -7846,6 +7877,16 @@ function openPluginManager() {
   const installedGlobal = state.plugins.filter(p => GLOBAL_PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
   const installedExtra = state.plugins.filter(p => EXTENDED_PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
   const installedAll = state.plugins.filter(p => PLUGIN_MARKET.some(entry => entry.id === p.catalogId || entry.id === p.marketId)).length;
+  // 目录里有新版但本地还是旧的音源：给出「更新 N 个」入口，不用逐条点。
+  const staleEntries = PLUGIN_MARKET.filter(entry => {
+    const installed = state.plugins.find(p => p.catalogId === entry.id || p.marketId === entry.id);
+    return !!installed && catalogVersionNewer(entry.version, installed.version);
+  });
+  const healthyCount = PLUGIN_MARKET.filter(entry => {
+    const health = pluginHealth.get(entry.id);
+    return !!health?.ok && !pluginCooling(entry.id);
+  }).length;
+  const busy = !!(pluginGlobalTask || pluginCatalogTask || pluginExtraTask);
 
   card.innerHTML = `
     <h3>音源插件</h3>
@@ -7856,7 +7897,19 @@ function openPluginManager() {
       <button class="mini-link" data-line-install>导入</button>
     </div>
     <p class="market-tip">依赖 axios / cheerio / crypto-js / dayjs / he 已内置；插件优先从 jsDelivr 下载，失败自动切 GitHub Pages。VIP、付费、DRM 曲目仍可能无法播放；Audius / Apple 目录 / 全球电台是随包内置的公开接口。</p>
-    <div class="market-head"><span class="market-title">全部音源</span><em>${installedAll}/${PLUGIN_MARKET.length} 已安装 · 国内 + 海外</em><span class="market-actions"><button class="mini-link" data-market-health title="对已安装音源逐个搜索、取链">体检已装</button><button class="mini-link" data-market-health-all title="逐条安装未装音源再搜索、取链，耗时较长">全量体检</button><button class="mini-link" data-market-every title="安装并更新全部目录音源">${pluginGlobalTask || pluginCatalogTask || pluginExtraTask ? '安装中…' : '一键更新'}</button></span></div>
+    <div class="market-stats">
+      <span class="ms-chip"><em>${PLUGIN_MARKET.length}</em><span>音源总数</span></span>
+      <span class="ms-chip"><em>${installedAll}</em><span>已安装</span></span>
+      <span class="ms-chip${staleEntries.length ? ' warn' : ''}"><em>${staleEntries.length}</em><span>可更新</span></span>
+      <span class="ms-chip${healthyCount ? ' ok' : ''}"><em>${healthyCount}</em><span>体检可用</span></span>
+    </div>
+    <div class="market-filter">
+      <svg class="ic"><use href="#i-search"/></svg>
+      <input type="search" id="pluginFilter" placeholder="筛选音源关键词…" autocomplete="off" spellcheck="false">
+      <button class="clear-btn" data-filter-clear aria-label="清空筛选"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <p class="market-empty" id="pluginFilterEmpty" hidden>没有匹配的音源，换个关键词试试。</p>
+    <div class="market-head"><span class="market-title">全部音源</span><em>${installedAll}/${PLUGIN_MARKET.length} 已安装 · 国内 + 海外</em><span class="market-actions">${staleEntries.length ? `<button class="mini-link accent" data-market-update-stale title="只更新本地版本比目录旧的音源">更新 ${staleEntries.length} 个</button>` : ''}<button class="mini-link" data-market-health title="对已安装音源逐个搜索、取链">体检已装</button><button class="mini-link" data-market-health-all title="逐条安装未装音源再搜索、取链，耗时较长">全量体检</button><button class="mini-link" data-market-every title="安装并更新全部目录音源">${busy ? '安装中…' : '一键更新'}</button></span></div>
     <div class="market-head">国内平台音源 <em>${installedDefault}/${DEFAULT_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-all>${pluginCatalogTask ? '安装中…' : '补装国内全部'}</button></div>
     <div class="plugin-list market-list">${market}</div>
     <div class="market-head">海外 / 全球音源 <em>${installedGlobal}/${GLOBAL_PLUGIN_MARKET.length} 已安装</em><button class="mini-link" data-market-global>${pluginGlobalTask ? '安装中…' : '一键安装海外'}</button></div>
@@ -7871,7 +7924,37 @@ function openPluginManager() {
       <button class="btn primary" data-install>安装 .js</button>
     </div>`;
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  // 筛选：只切行显示，不重渲染，输入框不会失焦
+  const applyMarketFilter = q => {
+    const key = String(q || '').trim().toLowerCase();
+    let shown = 0;
+    card.querySelectorAll('.market-row[data-search]').forEach(row => {
+      const hit = !key || String(row.dataset.search || '').includes(key);
+      row.hidden = !hit;
+      if (hit) shown += 1;
+    });
+    const empty = card.querySelector('#pluginFilterEmpty');
+    if (empty) empty.hidden = !(key && !shown);
+    const clear = card.querySelector('[data-filter-clear]');
+    if (clear) clear.hidden = !key;
+    return shown;
+  };
+  card.oninput = e => {
+    if (e.target?.id === 'pluginFilter') applyMarketFilter(e.target.value);
+  };
+  applyMarketFilter('');
   card.onclick = async e => {
+    if (e.target.closest('[data-filter-clear]')) {
+      const input = card.querySelector('#pluginFilter');
+      if (input) { input.value = ''; applyMarketFilter(''); input.focus(); }
+      return;
+    }
+    if (e.target.closest('[data-market-update-stale]')) {
+      close();
+      await updateStalePlugins();
+      openPluginManager();
+      return;
+    }
     if (e.target.closest('[data-close]')) { close(); return; }
     if (e.target.closest('[data-install]')) { close(); $('pluginInput').click(); return; }
     if (e.target.closest('[data-market-all]') || e.target.closest('[data-market-all-bottom]')) {

@@ -76,6 +76,12 @@
       <button class="icon-btn drawer-close only-mobile" id="btnDrawerClose" aria-label="收起菜单"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
 
+    <button class="update-banner only-mobile" id="updateBanner" hidden>
+      <svg class="ic"><use href="#i-refresh"/></svg>
+      <span class="ub-text"><strong>发现新版本</strong><em id="updateBannerVer"></em></span>
+      <span class="ub-go">更新</span>
+    </button>
+
     <nav class="nav">
       <button class="nav-item" data-view="home">
         <svg class="ic"><use href="#i-style"/></svg><span>发现</span><em>每日</em>
@@ -136,6 +142,9 @@
       </button>
       <button class="side-link" id="btnOptions" title="选项中心">
         <svg class="ic"><use href="#i-options"/></svg><span>选项</span><em>播放与性能</em>
+      </button>
+      <button class="side-link only-mobile" id="btnUpdate" title="检查更新">
+        <svg class="ic"><use href="#i-refresh"/></svg><span>检查更新</span><em id="updateBadge">—</em>
       </button>
       <button class="import-btn" id="btnImport">
         <svg class="ic"><use href="#i-import"/></svg><span>导入音乐</span>
