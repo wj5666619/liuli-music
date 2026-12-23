@@ -2,6 +2,7 @@ appId: com.wj5666619.liuli-music
 productName: LiuliMusic
 asar: true
 compression: maximum
+afterPack: scripts/prune-runtime.cjs
 electronVersion: 22.3.27
 electronLanguages:
   - zh-CN
@@ -23,6 +24,8 @@ files:
   - '!assets/js/plugin-catalog.js'
   - '!assets/js/lyrics-win.js'
   - '!assets/js/quick-win.js'
+  - '!assets/css/style.css'
+  - '!assets/css/lyrics-win.css'
   - '!assets/vendor/README.md'
   - electron/**/*
   - '!scripts/**'

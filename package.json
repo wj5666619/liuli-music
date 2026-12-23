@@ -1,6 +1,6 @@
 {
   "name": "liuli-music",
-  "version": "0.41.15",
+  "version": "0.41.16",
   "private": true,
   "type": "module",
   "description": "琉音 · 本地优先的全平台音乐播放器",
@@ -29,6 +29,7 @@
     "appId": "com.wj5666619.liuli-music",
     "productName": "LiuliMusic",
     "asar": true,
+    "afterPack": "scripts/prune-runtime.cjs",
     "compression": "maximum",
     "electronLanguages": [
       "zh-CN"
@@ -52,6 +53,8 @@
       "!assets/js/plugin-catalog.js",
       "!assets/js/lyrics-win.js",
       "!assets/js/quick-win.js",
+      "!assets/css/style.css",
+      "!assets/css/lyrics-win.css",
       "!assets/vendor/README.md",
       "electron/**/*",
       "!scripts/**",
