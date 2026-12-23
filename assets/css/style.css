@@ -2887,3 +2887,65 @@ html[data-perf="low"] .overlay .ov-cover,
 html[data-perf="low"] .card,
 html[data-perf="low"] .hot-card,
 html[data-perf="low"] .nowbar { box-shadow: none !important; }
+/* ==========================================================================
+   0.41.13 手机端在线更新
+   ========================================================================== */
+.side-link.has-update em { color: #ffd76a; }
+.side-link.has-update .ic { color: #ffd76a; }
+html.ui-mobile #tabMine { position: relative; }
+html.ui-mobile #tabMine.has-update::after {
+  content: ''; position: absolute; top: 7px; right: 50%;
+  width: 7px; height: 7px; margin-right: -16px; border-radius: 50%;
+  background: var(--accent, #8b7bff); box-shadow: 0 0 8px var(--accent, #8b7bff);
+}
+html.ui-mobile #btnUpdate { min-height: 46px; }
+html.ui-mobile #btnUpdate em { font-size: 11.5px; }
+
+.update-vers { display: flex; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
+.update-vers .uv {
+  display: inline-block; padding: 5px 11px; border-radius: 99px; font-size: 12px;
+  border: 1px solid var(--stroke); background: rgba(255,255,255,.05); color: var(--muted, #9aa0b4);
+}
+.update-vers .uv + .uv { margin-left: 8px; }
+.update-vers .uv.new {
+  border-color: transparent; color: #10101a; font-weight: 600;
+  background: linear-gradient(135deg, var(--accent, #8b7bff), var(--accent-2, #5bd6ff));
+}
+.update-vers .uv-arrow { margin-left: 8px; font-size: 12px; color: var(--muted, #9aa0b4); }
+.update-hint { margin: 0 0 12px; font-size: 11.5px; line-height: 1.6; color: var(--muted, #9aa0b4); }
+
+html.ui-mobile .update-notes { max-height: 34vh; font-size: 12.5px; }
+html.ui-mobile .update-vers .uv { font-size: 12.5px; }
+html.ui-mobile .modal-actions { flex-direction: column-reverse; margin-top: 16px; }
+html.ui-mobile .modal-actions > * { width: 100%; min-height: 46px; justify-content: center; margin-left: 0; }
+html.ui-mobile .modal-actions > * + * { margin-top: 8px; }
+/* 抽屉顶部的新版本横幅（仅手机端） */
+.update-banner {
+  display: flex; align-items: center; width: 100%; margin: 0 0 10px; padding: 10px 12px;
+  border: 1px solid rgba(var(--accent-rgb, 139, 123, 255), .45); border-radius: 14px;
+  background: linear-gradient(135deg, rgba(var(--accent-rgb, 139, 123, 255), .22), rgba(91, 214, 255, .12));
+  color: var(--text); text-align: left; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.update-banner[hidden] { display: none; }
+.update-banner .ic { width: 18px; height: 18px; flex: none; color: var(--accent, #8b7bff); }
+.update-banner .ub-text { flex: 1; min-width: 0; margin-left: 9px; display: block; }
+.update-banner .ub-text strong { display: block; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.update-banner .ub-text em { display: block; margin-top: 2px; font-size: 11.5px; font-style: normal; color: var(--muted, #9aa0b4); }
+.update-banner .ub-go {
+  flex: none; margin-left: 10px; padding: 6px 13px; border-radius: 99px;
+  font-size: 12px; font-weight: 600; color: #10101a;
+  background: linear-gradient(135deg, var(--accent, #8b7bff), var(--accent-2, #5bd6ff));
+}
+html.ui-mobile .sidebar .update-banner { margin-top: 2px; }
+/* 抽屉滚动时品牌条不再透出下面的文字 */
+html.ui-mobile .sidebar .brand {
+  background: linear-gradient(180deg, rgba(7, 9, 16, .97), rgba(7, 9, 16, .88));
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .35);
+  margin: 0 -14px 8px;
+  padding: 4px 14px 9px;
+}
+html.ui-mobile .sidebar .brand-text strong { font-size: 19px; }
+/* 桌面端彻底不渲染手机端更新入口（.side-link / .update-banner 的 display 会盖过 .only-mobile） */
+html.ui-desktop #btnUpdate,
+html.ui-desktop #updateBanner { display: none !important; }

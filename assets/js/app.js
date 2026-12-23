@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.41.12';
+const APP_VERSION = '0.41.13';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -4441,8 +4441,97 @@ function capacitorPlugin(name) {
   }
 }
 
-function updateAssetRows(asset, platform) {
-  if (!asset || !asset.url) return [];
+/* ---- 手机端在线更新：启动静默检查、抽屉入口、角标 ---- */
+const UPDATE_CHECK_AT_KEY = 'liuli-update-check-at';
+const UPDATE_PENDING_KEY = 'liuli-update-pending';
+const UPDATE_SEEN_KEY = 'liuli-update-seen';
+const UPDATE_CHECK_EVERY = 6 * 3600 * 1000;
+
+function updateDom() {
+  return { tab: $('tabMine'), row: $('btnUpdate'), badge: $('updateBadge'), banner: $('updateBanner'), bannerVer: $('updateBannerVer') };
+}
+
+function clearUpdateBadge() {
+  const { tab, row, badge, banner } = updateDom();
+  if (tab) tab.classList.remove('has-update');
+  if (row) row.classList.remove('has-update');
+  if (badge) badge.textContent = 'v' + APP_VERSION;
+  if (banner) banner.hidden = true;
+}
+
+function markUpdateAvailable(latest) {
+  const { tab, row, badge, banner, bannerVer } = updateDom();
+  if (!latest) { clearUpdateBadge(); return; }
+  if (tab) tab.classList.add('has-update');
+  if (row) row.classList.add('has-update');
+  if (badge) badge.textContent = '新版 v' + latest;
+  if (bannerVer) bannerVer.textContent = 'v' + latest;
+  if (banner) banner.hidden = false;
+}
+
+function readPendingUpdate() {
+  try { return JSON.parse(localStorage.getItem(UPDATE_PENDING_KEY) || 'null'); } catch (e) { return null; }
+}
+
+function writePendingUpdate(data) {
+  try {
+    if (data?.hasUpdate) localStorage.setItem(UPDATE_PENDING_KEY, JSON.stringify({ latest: data.latest, notes: data.notes || '' }));
+    else localStorage.removeItem(UPDATE_PENDING_KEY);
+  } catch (e) { /* 无痕模式忽略 */ }
+}
+
+async function autoCheckMobileUpdate(force = false) {
+  if (!mobilePlatform()) return;
+  const cached = readPendingUpdate();
+  if (cached?.latest) markUpdateAvailable(cached.latest);
+
+  let last = 0;
+  try { last = Number(localStorage.getItem(UPDATE_CHECK_AT_KEY) || 0); } catch (e) { /* 忽略 */ }
+  if (!force && Date.now() - last < UPDATE_CHECK_EVERY) return;
+
+  let data = null;
+  try { data = await fetchMobileUpdateManifest(); } catch (e) { data = null; }
+  if (!data?.ok) return;
+  try { localStorage.setItem(UPDATE_CHECK_AT_KEY, String(Date.now())); } catch (e) { /* 忽略 */ }
+
+  state.pendingUpdate = data.hasUpdate ? data : null;
+  writePendingUpdate(data);
+  markUpdateAvailable(data.hasUpdate ? data.latest : '');
+
+  if (data.hasUpdate) {
+    let seen = '';
+    try { seen = localStorage.getItem(UPDATE_SEEN_KEY) || ''; } catch (e) { /* 忽略 */ }
+    if (seen !== data.latest) {
+      try { localStorage.setItem(UPDATE_SEEN_KEY, data.latest); } catch (e) { /* 忽略 */ }
+      setTimeout(() => {
+        toast(`发现新版本 v${data.latest}，可到「我的 · 检查更新」里安装`, false, 6500);
+      }, 1200);
+    }
+  }
+}
+
+async function openUpdateSheet() {
+  let data = state.pendingUpdate;
+  if (!data?.ok) {
+    const { badge } = updateDom();
+    if (badge) badge.textContent = '检查中…';
+    try { data = await fetchMobileUpdateManifest(); } catch (e) { data = null; }
+  }
+  if (!data?.ok) {
+    clearUpdateBadge();
+    toast('检查更新失败，请确认网络后重试', true, 3600);
+    return;
+  }
+  state.pendingUpdate = data.hasUpdate ? data : null;
+  writePendingUpdate(data);
+  markUpdateAvailable(data.hasUpdate ? data.latest : '');
+  await checkForUpdates(true, data);
+  // 面板已经打开过，红点先收掉；新版提示留在抽屉行里
+  const { tab } = updateDom();
+  if (tab) tab.classList.remove('has-update');
+}
+
+function updateAssetRows(asset, platform) {  if (!asset || !asset.url) return [];
   return [{
     ...asset,
     platform,
@@ -4570,10 +4659,12 @@ function cleanUpdateNotes(raw) {
     .trim();
 }
 
-async function checkForUpdates(manual = true) {
+async function checkForUpdates(manual = true, preloaded = null) {
   let data;
   try {
-    if (window.liuliDesktop?.checkUpdate) {
+    if (preloaded?.ok) {
+      data = preloaded;
+    } else if (window.liuliDesktop?.checkUpdate) {
       data = await window.liuliDesktop.checkUpdate();
     } else {
       const mobile = mobilePlatform();
@@ -4619,12 +4710,15 @@ async function checkForUpdates(manual = true) {
   $('modal').hidden = false;
   card.innerHTML = `
     <h3>${has ? '发现新版本' : '已经是最新版本'}</h3>
-    <p>当前版本 <strong>v${esc(data.current || APP_VERSION)}</strong>${has ? ` · 最新版本 <strong>v${esc(data.latest)}</strong>` : ''}</p>
+    ${has
+      ? `<div class="update-vers"><span class="uv">当前 v${esc(data.current || APP_VERSION)}</span><span class="uv-arrow">→</span><span class="uv new">最新 v${esc(data.latest)}</span></div>`
+      : `<p>当前版本 <strong>v${esc(data.current || APP_VERSION)}</strong></p>`}
     ${has ? `<div class="update-notes">${esc(cleanUpdateNotes(data.notes).slice(0, 1400))}</div>` : '<p class="muted">没有需要更新的内容。</p>'}
     ${has ? `<div class="update-progress" data-update-progress hidden>
       <div class="update-bar"><i data-update-bar style="width:0%"></i></div>
       <span class="update-status" data-update-status>准备下载…</span>
-    </div>` : ''}
+    </div>
+    <p class="update-hint">${esc(installHint)}${asset?.size ? ` · 安装包 ${esc(fmtUpdateSize(asset.size))}` : ''}</p>` : ''}
     <div class="modal-actions">
       <button class="btn" data-cancel>关闭</button>
       ${has ? `<button class="btn primary" data-update-install${asset ? '' : ' disabled'}>${assetLabel}</button>` : ''}
@@ -13813,6 +13907,16 @@ function bindEvents() {
     if (line) { state.userScrollAt = 0; autoScroll(line); }
   };
   if ($('btnCheckUpdate')) $('btnCheckUpdate').onclick = () => checkForUpdates(true);
+  // 手机端：抽屉里的「检查更新」独立入口，打开即用缓存清单，无缓存再联网
+  if ($('btnUpdate')) $('btnUpdate').onclick = async () => {
+    if (isUiMobile()) setDrawer(false);
+    await openUpdateSheet();
+  };
+  if ($('updateBanner')) $('updateBanner').onclick = async () => {
+    if (isUiMobile()) setDrawer(false);
+    await openUpdateSheet();
+  };
+  clearUpdateBadge();
   $('lrcMinus').onclick = () => stepLrcOffset(-0.5);
   $('lrcPlus').onclick = () => stepLrcOffset(0.5);
   $('lrcReset').onclick = resetLrcOffset;
@@ -16368,6 +16472,9 @@ async function boot() {
     window.liuliDesktop.onLibraryChanged(() => syncWatchFolder());
     if (state.watchFolder) setTimeout(resumeWatchFolder, 1200);
   }
+
+  // 手机端在线更新：启动后静默查一次（6 小时内不重复），有新版本就在「我的」和抽屉里提示
+  if (mobilePlatform()) setTimeout(() => { autoCheckMobileUpdate().catch(() => {}); }, 4200);
 
   // 0.13.0 起不再随包内置版权录音：清掉旧的 10 首内置器乐，
   // 换成「${HOT_CHART.name}」在线歌单（元数据随包，音频由音源插件解析）。
