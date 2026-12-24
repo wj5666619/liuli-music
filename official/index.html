@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>琉音 LUCENT · 官方网站</title>
-<meta name="description" content="琉音 LUCENT 是一款本地优先的全平台音乐播放器：液态毛玻璃界面、沉浸歌词、桌面歌词、游戏/听歌悬浮模式、10 段均衡器、65 个在线音源插件，并支持拼音首字母搜索、列表 A–Z 索引条、手机遥控、Subsonic / Navidrome 服务器音乐库、MusicBrainz 补全、CUE 分轨与 WebDAV 同步。开源、免费、无账号。">
+<meta name="description" content="琉音 LUCENT 是一款本地优先的全平台音乐播放器：液态毛玻璃界面、沉浸歌词、桌面歌词、游戏/听歌悬浮模式、10 段均衡器 + 参数均衡、65 个在线音源插件，并支持拼音首字母搜索、列表 A–Z 索引条、手机遥控、Subsonic / Navidrome 服务器音乐库、MusicBrainz 补全、CUE 分轨与 WebDAV 同步。开源、免费、无账号。">
 <meta name="theme-color" content="#08070f">
 <meta property="og:title" content="琉音 LUCENT · 让每一首歌落在桌面上">
 <meta property="og:description" content="全平台音乐播放器。本地优先，开源免费，65 个在线音源，拼音首字母搜索，手机当遥控器，也能连自己的 Subsonic / Navidrome 音乐库。">
@@ -482,11 +482,11 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
     <div class="hero-shade" aria-hidden="true"></div>
     <div class="hero-inner">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>v0.43.0 · 桌面 / 手机 / 网页</span></div>
+        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>v0.44.0 · 桌面 / 手机 / 网页</span></div>
         <h1 id="heroTitle">让每一首歌，<em>落在桌面上。</em></h1>
-        <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 65 个在线音源、10 段均衡器与整个曲库收进一处。0.42 添了几样顺手的东西：打 <code>zg</code> 搜「中国风」、A–Z 索引条、播放时不让系统打瞌睡、手机当遥控器。Windows 7、macOS 10.15 到 Android 7 都有安装包，旧机器自动进入轻量模式。</p>
+        <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 65 个在线音源、10 段均衡器与整个曲库收进一处。0.44 把听感调细了：每首歌单独记倍速、长静音自动跳过、音量忽大忽小用压限拉平、均衡器能自己画 12 条参数曲线；有声书按章跳，播客能下载和搬订阅。Windows 7、macOS 10.15 到 Android 7 都有安装包，旧机器自动进入轻量模式。</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/LiuliMusic-0.43.0-win-x64-setup.exe">
+          <a class="btn btn-primary" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/LiuliMusic-0.44.0-win-x64-setup.exe">
             <span>下载 Windows 版</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg>
           </a>
@@ -617,7 +617,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
         <article class="sound-card reveal">
           <div class="sound-card-kicker"><span>EQUALIZER / 10 BAND</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 18V9m5 9V6m5 12V4m5 14V8M2 20h20"/></svg></div>
           <div class="eq-viz" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <div><h3>把声音，调成你耳朵的样子。</h3><p>10 段均衡器、流行/摇滚/电子/人声/深夜等预设，自动保存，下一首继续。</p></div>
+          <div><h3>把声音，调成你耳朵的样子。</h3><p>10 段图形均衡器加最多 12 条参数滤波器（峰值 / 低架 / 高架），预设随切歌保留；再叠一层音量一致性压限，现场录音和播客不再忽大忽小。</p></div>
         </article>
         <article class="sound-card reveal delay-1">
           <div class="sound-card-kicker"><span>PLUGIN SOURCES</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 6.4l12.8 11.2M18.4 6.4 5.6 17.6"/></svg></div>
@@ -662,10 +662,10 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
               <div class="dl-meta"><span>SETUP 106.7 MB</span><span>PORTABLE 97.3 MB</span><span>WIN7 70.1 / 66.2 MB</span><span>X64 / IA32</span></div>
             </div>
             <div class="dl-actions">
-              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/LiuliMusic-0.43.0-win-x64-setup.exe"><span>下载安装包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/LiuliMusic-0.43.0-win-x64-portable.exe"><span>便携版 · 免安装</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/LiuliMusic-0.43.0-win7-x64-setup.exe"><span>Windows 7 / 8.1 · 64 位兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/LiuliMusic-0.43.0-win7-ia32-setup.exe"><span>Windows 7 / 8.1 · 32 位兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/LiuliMusic-0.44.0-win-x64-setup.exe"><span>下载安装包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/LiuliMusic-0.44.0-win-x64-portable.exe"><span>便携版 · 免安装</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/LiuliMusic-0.44.0-win7-x64-setup.exe"><span>Windows 7 / 8.1 · 64 位兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/LiuliMusic-0.44.0-win7-ia32-setup.exe"><span>Windows 7 / 8.1 · 32 位兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
             </div>
           </div>
           <div class="dl-panel" id="panelMac" role="tabpanel" hidden>
@@ -675,11 +675,11 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
               <div class="dl-meta"><span>APPLE SILICON 109.5 MB</span><span>INTEL 112.7 MB</span><span>10.15 84.4 MB</span><span>10.13 78.0 / 10.11 73.9 MB</span></div>
             </div>
             <div class="dl-actions">
-              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-arm64.dmg"><span>Apple Silicon · dmg</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-x64.dmg"><span>Intel · dmg</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-catalina-x64.dmg"><span>macOS 10.15 Catalina 兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-highsierra-x64.dmg"><span>macOS 10.13 / 10.14 兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-elcapitan-x64.dmg"><span>macOS 10.11 / 10.12 兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-arm64.dmg"><span>Apple Silicon · dmg</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-x64.dmg"><span>Intel · dmg</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-catalina-x64.dmg"><span>macOS 10.15 Catalina 兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-highsierra-x64.dmg"><span>macOS 10.13 / 10.14 兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-elcapitan-x64.dmg"><span>macOS 10.11 / 10.12 兼容包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
             </div>
           </div>
           <div class="dl-panel" id="panelLinux" role="tabpanel" hidden>
@@ -689,25 +689,25 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
               <div class="dl-meta"><span>APPIMAGE 99.8 MB</span><span>DEB 101.0 MB</span><span>老发行版 69.4 / 83.6 MB</span><span>glibc 2.31+ / 2.17+</span></div>
             </div>
             <div class="dl-actions">
-              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0.AppImage"><span>下载 AppImage</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0.deb"><span>Debian / Ubuntu · deb</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-linux-legacy.AppImage"><span>老发行版 AppImage · glibc 2.17+</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-linux-legacy.tar.gz"><span>老发行版 tar.gz · 无需 FUSE</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0.AppImage"><span>下载 AppImage</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0.deb"><span>Debian / Ubuntu · deb</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-linux-legacy.AppImage"><span>老发行版 AppImage · glibc 2.17+</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-linux-legacy.tar.gz"><span>老发行版 tar.gz · 无需 FUSE</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
             </div>
           </div>
           <div class="dl-panel" id="panelMobile" role="tabpanel" hidden>
             <div class="dl-panel-copy">
               <h3>Android 7+ / iOS 15+</h3>
-              <p>安卓 7.0 起、iPhone iOS 15 起可直接安装；装好之后在应用里「我的 · 检查更新」就能升级（手机端支持在线更新，启动时也会自动比对版本），不用回来找安装包。更老的系统仍可用网页版。安卓下载 APK 直接安装，iPhone 提供 0.43.0 无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签后才能装。</p>
+              <p>安卓 7.0 起、iPhone iOS 15 起可直接安装；装好之后在应用里「我的 · 检查更新」就能升级（手机端支持在线更新，启动时也会自动比对版本），不用回来找安装包。更老的系统仍可用网页版。安卓下载 APK 直接安装，iPhone 提供 0.44.0 无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签后才能装。</p>
               <div class="dl-meta"><span>APK 5.1 MB</span><span>IPA 1.8 MB</span><span>ARM64</span><span>应用内检查更新</span></div>
             </div>
             <div class="dl-actions">
-              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-android-debug.apk"><span>下载 Android APK</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
-              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.43.0/liuli-music-0.43.0-ios-unsigned.ipa"><span>iOS · 0.43.0 无签名 IPA</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
+              <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-android-debug.apk"><span>下载 Android APK</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
+              <a class="dl-sub" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.44.0/liuli-music-0.44.0-ios-unsigned.ipa"><span>iOS · 0.44.0 无签名 IPA</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a>
             </div>
           </div>
         </div>
-        <div class="dl-foot"><span>v0.43.0 · 发布于 2026.12.24 · 开源 MIT</span><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>查看全部版本与校验文件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a></div>
+        <div class="dl-foot"><span>v0.44.0 · 发布于 2026.12.24 · 开源 MIT</span><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>查看全部版本与校验文件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a></div>
       </div>
     </div>
   </section>
@@ -718,23 +718,23 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
       <div class="release-grid">
         <div class="release-copy reveal">
           <div class="section-no"><span>04</span><span class="rule"></span><span>RELEASE NOTES</span></div>
-          <h2>点歌，<em>能响了。</em></h2>
-          <p>0.43.0 是修复版：0.42.0 把播放函数的名字写错了一处，每次点歌都在最外层抛异常，表现就是「点了没反应」。这一版把播放包装改成旁路式——原逻辑照常返回，附带功能即使出错也拖不死播放。0.42 的九项能力全部照旧可用。</p>
-          <a href="https://github.com/wj5666619/liuli-music/releases/tag/v0.43.0" target="_blank" rel="noopener"><span>在 GitHub 阅读完整说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <h2>听感，<em>能调细了。</em></h2>
+          <p>0.44.0 集中在「听得顺」与「找得快」：倍速按单曲记、长静音跳过、音量压限、参数均衡，四件都作用在本地播放通路上；有声书读出 m4b 章节表，点一行跳到那一章；播客支持订阅级倍速、片头跳过、单集下载和 OPML 搬家；再补一个年度听歌回顾与 Ctrl / ⌘ + K 命令面板。</p>
+          <a href="https://github.com/wj5666619/liuli-music/releases/tag/v0.44.0" target="_blank" rel="noopener"><span>在 GitHub 阅读完整说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
         </div>
         <div class="release-card reveal delay-1">
-          <div class="release-head"><div class="release-version"><span>0.43.0</span></div><div class="release-date"><span>2026.12.24 · 修复版</span></div></div>
-          <h3>修掉了 0.42.0 的点歌失效，九项能力照旧。</h3>
+          <div class="release-head"><div class="release-version"><span>0.44.0</span></div><div class="release-date"><span>2026.12.24 · 功能版</span></div></div>
+          <h3>倍速、压限、参数均衡，加上章节、播客下载与命令面板。</h3>
           <ul class="release-list">
-            <li><i aria-hidden="true"></i><span>修复：0.42.0 点歌不播放（<code>loadTrack</code> 引用错误），播放链路改为旁路式，附带功能出错也不会中断播放。</span></li>
-            <li><i aria-hidden="true"></i><span>拼音首字母搜索：<code>zg</code> / <code>zgf</code> / <code>zhongguo</code> 都能命中「中国风」；20,902 字的首字母表按需加载，21 KB 不进主包。</span></li>
-            <li><i aria-hidden="true"></i><span>列表 A–Z 索引条：超过 24 首、窗口宽于 760px 才出现，本列表没有的字母自动淡化，点一下滚到该字母第一首；手机端自动隐藏。</span></li>
-            <li><i aria-hidden="true"></i><span>播放时阻止休眠：<code>powerSaveBlocker</code> 挡屏幕保护与自动睡眠，暂停、播完、睡眠定时都立刻释放；网页端退化为唤醒锁。</span></li>
-            <li><i aria-hidden="true"></i><span>手机遥控：手机浏览器打开 <code>http://电脑IP:45123/remote</code>，输 6 位密码即可控制上一首、播放暂停、下一首、音量、进度与喜欢，不经过任何服务器。</span></li>
-            <li><i aria-hidden="true"></i><span>相似续播：队列快放完时用 Last.fm 补最多 3 首「本地已有」的相似曲目，单曲循环不触发。</span>
-            <li><i aria-hidden="true"></i><span>服务器音乐库：Subsonic / Navidrome / Airsonic，按最新、常听、随机、字母浏览专辑，只读不改库。</span></li>
-            <li><i aria-hidden="true"></i><span>MusicBrainz 补全（专辑、年份、封面写回文件标签）、CUE 按 <code>INDEX 01</code> 分轨（共用一份音频，不转码）、WebDAV 音频双向同步（整文件上传，单文件 ≤160 MB）。</span></li>
-          </ul>
+            <li><i aria-hidden="true"></i><span>逐曲倍速：每首歌单独记倍速，下次再播自动照旧；右键「倍速跟随全局」可退回统一倍速。</span></li>
+<li><i aria-hidden="true"></i><span>跳过静音与音量一致性：长静音（&gt;1.2 秒）自动前跳，一次最多 30 秒；压限 <code>-18dB / 3.5:1</code> 把一段里的忽大忽小拉平，只作用于本地播放通路。</span></li>
+<li><i aria-hidden="true"></i><span>参数均衡：最多 12 条滤波器，峰值 / 低架 / 高架，20Hz–20kHz、±18dB、Q 0.1–12，实时生效并随备份保存。</span></li>
+<li><i aria-hidden="true"></i><span>M4B 章节：读 MP4 的 <code>chpl</code> 章节表，<code>moov</code> 在头在尾都能定位；右键「章节列表」，点一行跳到那一章，当前章高亮。</span></li>
+<li><i aria-hidden="true"></i><span>播客增强：每个源单独设默认倍速与片头跳过秒数；单集可下载离线听；订阅支持 OPML 导入导出，换设备不用一条条粘地址。</span></li>
+<li><i aria-hidden="true"></i><span>年度听歌回顾：今年的曲目数、累计播放、歌手 / 专辑 / 单曲榜，一键复制成文案；全部本机统计，不联网。</span></li>
+<li><i aria-hidden="true"></i><span>搜索历史与命令面板：空搜索框显示最近 8 条；<code>Ctrl / ⌘ + K</code> 呼出命令面板，输入即过滤，上下键选、回车执行。</span></li>
+<li><i aria-hidden="true"></i><span>无障碍：可聚焦控件补上 <code>:focus-visible</code> 焦点环，章节与命令列表都是原生按钮，Tab / Enter 可用。</span></li>
+</ul>
           <a class="release-link" href="#download"><span>回到下载</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
         </div>
       </div>
@@ -761,8 +761,8 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
             <div class="answer">安装包不包含任何版权录音。首次启动会安装国内平台音源与公开音源插件，播放时由插件解析地址；你也可以导入本地文件，或使用自己维护的插件。请遵守所在地区与平台的使用条款。</div>
           </details>
           <details>
-            <summary><span>0.38.8 删掉的服务器和 AI，0.43.0 怎么又回来了？</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="answer">0.38.7 曾移除 Navidrome / Subsonic / Jellyfin / Emby / Plex 接入与本地 AI 控制接口。0.43.0 只把其中的服务器音乐库以「只读」方式装回来：需要你自己填地址、账号和密码，只做专辑浏览与播放，不回写评分收藏，也不保留常驻连接。AI 控制接口没有回归；应用平时不监听任何端口，唯一的本地 HTTP 服务是你手动打开「手机遥控」时才在 45123 端口启动，只在局域网、必须输入 6 位密码，关掉开关就停。</div>
+            <summary><span>0.38.8 删掉的服务器和 AI，0.44.0 怎么又回来了？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">0.38.7 曾移除 Navidrome / Subsonic / Jellyfin / Emby / Plex 接入与本地 AI 控制接口。0.44.0 只把其中的服务器音乐库以「只读」方式装回来：需要你自己填地址、账号和密码，只做专辑浏览与播放，不回写评分收藏，也不保留常驻连接。AI 控制接口没有回归；应用平时不监听任何端口，唯一的本地 HTTP 服务是你手动打开「手机遥控」时才在 45123 端口启动，只在局域网、必须输入 6 位密码，关掉开关就停。</div>
           </details>
           <details>
             <summary><span>手机遥控怎么开？安全吗？</span><span class="plus" aria-hidden="true"></span></summary>
@@ -805,7 +805,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
         </div>
       </div>
       <div class="footer-links">
-        <div class="footer-col"><span>PRODUCT</span><a href="#features"><span>界面与曲库</span></a><a href="#modes"><span>游戏 / 听歌模式</span></a><a href="#sources"><span>音源与均衡器</span></a><a href="#release"><span>0.43.0 更新说明</span></a><a href="#download"><span>下载安装</span></a></div>
+        <div class="footer-col"><span>PRODUCT</span><a href="#features"><span>界面与曲库</span></a><a href="#modes"><span>游戏 / 听歌模式</span></a><a href="#sources"><span>音源与均衡器</span></a><a href="#release"><span>0.44.0 更新说明</span></a><a href="#download"><span>下载安装</span></a></div>
         <div class="footer-col"><span>PROJECT</span><a href="https://github.com/wj5666619/liuli-music" target="_blank" rel="noopener"><span>GitHub 仓库 ↗</span></a><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>版本发布 ↗</span></a><a href="https://wj5666619.github.io/liuli-music/" target="_blank" rel="noopener"><span>在线体验 ↗</span></a><a href="https://github.com/wj5666619/liuli-music/blob/main/README.md" target="_blank" rel="noopener"><span>使用说明 ↗</span></a></div>
         <div class="footer-col"><span>LEGAL</span><a href="https://github.com/wj5666619/liuli-music/blob/main/LICENSE" target="_blank" rel="noopener"><span>MIT License ↗</span></a><a href="#faq"><span>常见问题</span></a><a href="https://github.com/wj5666619/liuli-music/issues" target="_blank" rel="noopener"><span>反馈问题 ↗</span></a></div>
       </div>
