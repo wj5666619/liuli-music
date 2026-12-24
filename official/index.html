@@ -111,6 +111,7 @@ h1 em{display:block;font-style:normal;background:linear-gradient(105deg,#f6f2ff 
 .btn-primary:hover{transform:translateY(-2px);box-shadow:0 16px 46px rgba(124,90,255,.38),inset 0 1px rgba(255,255,255,.5)}
 .btn-quiet{border-color:rgba(255,255,255,.18);background:rgba(12,10,22,.34);backdrop-filter:blur(12px)}
 .btn-quiet:hover{border-color:rgba(255,255,255,.34);background:rgba(255,255,255,.08);transform:translateY(-2px)}
+.hero-note{max-width:540px;margin-top:20px;padding-left:14px;border-left:2px solid rgba(157,242,207,.45);color:#a8a2be;font-size:13px;font-weight:300;line-height:1.85;text-shadow:0 2px 14px rgba(0,0,0,.5)}.hero-note b{color:#d9d4ea;font-weight:600}
 .hero-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:30px;color:#8e88a4}
 .hero-meta span{font-size:11px;letter-spacing:.08em;text-transform:uppercase}
 .hero-meta i{width:3px;height:3px;border-radius:50%;background:#5c5670}
@@ -485,6 +486,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
         <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>v0.46.0 · 桌面 / 手机 / 网页</span></div>
         <h1 id="heroTitle">让每一首歌，<em>落在桌面上。</em></h1>
         <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 65 个在线音源、10 段均衡器与整个曲库收进一处。0.46 是一次全方向体检：静态扫描加 68 个界面入口的点击巡检，查出 8 个真问题并逐个修掉——旧 WebView 上在线音源全废的那条、点倍速把整个曲库带成 1.5× 的那条、下载列表移除后不刷新的那条，都在里面。没有加新功能。Windows 7、macOS 10.15 到 Android 7 都有安装包，旧机器自动进入轻量模式。</p>
+        <p class="hero-note"><b>「琉音」取琉璃与声音</b>，英文名 Lucent 意为「透光的」。它是一台播放器，不是在线音乐服务：没有账号、没有官方云、没有遥测，曲库索引与听歌记录只写在你本机的 IndexedDB 里，导入的音频不会被复制；只有你主动装在线音源插件、登录平台账号或填 WebDAV / 服务器地址时，它才往外连。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.46.0/LiuliMusic-0.46.0-win-x64-setup.exe">
             <span>下载 Windows 版</span>
