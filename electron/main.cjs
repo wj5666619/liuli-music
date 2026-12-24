@@ -305,6 +305,8 @@ function startServer() {
         res.writeHead(400); res.end('Bad request'); return;
       }
       if (filePath === '/') filePath = '/index.html';
+      // Chromium 会自己去要 /favicon.ico，直接指到已有图标，省掉一条固定 404
+      if (filePath === '/favicon.ico') filePath = '/assets/icon.ico';
       const full = path.join(ROOT, filePath);
       if (!full.startsWith(ROOT + path.sep) && full !== ROOT) {
         res.writeHead(403); res.end('Forbidden'); return;

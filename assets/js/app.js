@@ -72,9 +72,56 @@ async function ensurePluginDeps(code) {
   if (loads.length) await Promise.all(loads);
 }
 
+/* ---------- 0. 老运行库兜底 ----------
+ * 目标下限：Chromium 86 / Safari 14（iOS 15、macOS 10.11 的 Electron 20、老安卓 WebView）。
+ * 下面的 API 在这些环境里可能是 undefined，一旦缺失就是整条链路报错，所以统一补一层。
+ */
+if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout !== 'function') {
+  // Chrome 103 / Safari 16 才有。缺了会让所有带超时的 fetch 直接抛 TypeError。
+  AbortSignal.timeout = ms => {
+    const ctrl = new AbortController();
+    const wait = Math.max(1, Number(ms) || 0);
+    const timer = setTimeout(() => ctrl.abort(new DOMException('请求超时', 'TimeoutError')), wait);
+    if (typeof ctrl.signal.addEventListener === 'function') {
+      ctrl.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    }
+    return ctrl.signal;
+  };
+}
+if (typeof Promise.any !== 'function') {
+  // Chrome 85 / Safari 14
+  Promise.any = promises => new Promise((resolve, reject) => {
+    const list = Array.from(promises || []);
+    const errors = new Array(list.length);
+    let left = list.length;
+    if (!left) { reject(new Error('全部线路都失败')); return; }
+    list.forEach((p, i) => Promise.resolve(p).then(resolve, err => {
+      errors[i] = err;
+      left -= 1;
+      if (!left) {
+        const agg = new Error('全部线路都失败');
+        agg.name = 'AggregateError';
+        agg.errors = errors;
+        reject(agg);
+      }
+    }));
+  });
+}
+if (typeof Element !== 'undefined' && typeof Element.prototype.replaceChildren !== 'function') {
+  // Chrome 86 / Safari 14
+  Element.prototype.replaceChildren = function replaceChildren(...nodes) {
+    while (this.firstChild) this.removeChild(this.firstChild);
+    for (const n of nodes) if (n !== null && n !== undefined) this.append(n);
+  };
+}
+if (typeof structuredClone !== 'function') {
+  // Chrome 98 / Safari 15.4；这里只用于纯数据，JSON 往返足够
+  globalThis.structuredClone = value => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+}
+
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.45.0';
+const APP_VERSION = '0.46.0';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -4062,6 +4109,8 @@ function removeDownloadTask(task) {
   state.downloadQueue = state.downloadQueue.filter(x => x.id !== task.id);
   downloadQueueSave();
   renderDownloadBadge();
+  // 面板开着的时候要同步重绘，否则会出现「提示已移除、列表里还在」
+  renderDownloadQueuePanel();
 }
 
 function downloadStatusLabel(task) {
@@ -10187,22 +10236,23 @@ function applyTrackRate(t) {
 
 function setPlayRate(rate, announce = true, persist = true, perTrack = false) {
   const next = Math.round(clamp(Number(rate) || 1, 0.5, 2) * 100) / 100;
-  state.rate = next;
+  const t = perTrack ? currentTrack() : null;
+  // 只有改「全局默认」时才动 state.rate：给单曲记倍速不能顺手把整个曲库带跑
+  if (!t) {
+    state.rate = next;
+    if (persist) saveSetting('rate', next);
+  }
   player().playbackRate = next;
   if (graphReady) audio.playbackRate = next;
   if (spareAudio) spareAudio.playbackRate = next;
-  if (persist) saveSetting('rate', next);
   // 播放中改倍速：这一首单独记住（播客 / 有声书常用 1.5–2×，音乐保持 1×）
-  if (perTrack) {
-    const t = currentTrack();
-    if (t) {
-      t.rate = next;
-      if (!t.remote) dbPut('tracks', t).catch(() => {});
-      $('nbRate').textContent = `${next}×`;
-      $('ovRate').textContent = `${next}×`;
-      if (announce) toast(`这一首按 ${next}× 播放，已单独记住`);
-      return;
-    }
+  if (t) {
+    t.rate = next;
+    if (!t.remote) dbPut('tracks', t).catch(() => {});
+    $('nbRate').textContent = `${next}×`;
+    $('ovRate').textContent = `${next}×`;
+    if (announce) toast(`这一首按 ${next}× 播放，已单独记住`);
+    return;
   }
   $('nbRate').textContent = `${next}×`;
   $('ovRate').textContent = `${next}×`;
@@ -10212,7 +10262,7 @@ function setPlayRate(rate, announce = true, persist = true, perTrack = false) {
 function cycleRate() {
   const seq = [1, 1.25, 1.5, 2, 0.75];
   const cur = trackRate(currentTrack());
-  setPlayRate(seq[(seq.indexOf(cur) + 1) % seq.length] || 1, true, true, true);
+  setPlayRate(seq[(seq.indexOf(cur) + 1) % seq.length] || 1, true, false, true);
 }
 
 /* ---------------- 跳过静音 + 音量一致性 ---------------- */
@@ -13785,7 +13835,7 @@ function openDownloadsModal() {
     const task = state.downloadQueue.find(x => x.id === row?.dataset.dlId);
     if (!task) return;
     if (btn.dataset.dlAct === 'retry') retryDownload(task);
-    if (btn.dataset.dlAct === 'pause') { task.status = 'paused'; task._ac?.abort(); downloadQueueSave(); renderDownloadBadge(); }
+    if (btn.dataset.dlAct === 'pause') { task.status = 'paused'; task._ac?.abort(); downloadQueueSave(); renderDownloadBadge(); renderDownloadQueuePanel(); }
     if (btn.dataset.dlAct === 'remove') removeDownloadTask(task);
     if (btn.dataset.dlAct === 'open') openDownloadFolder();
   });
@@ -15950,9 +16000,11 @@ function applyAppearance() {
 const THEME_STORE_BASES = [
   'https://gh-proxy.org/https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
   'https://hk.gh-proxy.org/https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
-  'https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
-  'https://cdn.jsdelivr.net/gh/maotoumao/MusicFreeThemePacks@v1/prod/'
+  'https://ghproxy.net/https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
+  'https://gh-proxy.com/https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/',
+  'https://raw.githubusercontent.com/maotoumao/MusicFreeThemePacks/v1/prod/'
 ];
+// 注：jsDelivr 取不到这个仓库（@v1/prod 路径固定 404），换成了两个能通的 GitHub 加速镜像。
 let onlineThemes = [];
 let onlineThemesLoaded = false;
 let onlineThemesLoading = false;
@@ -16007,7 +16059,7 @@ function onlinePreviewSources(item) {
   }
   const rel = raw.replace(/^\.?\//, '');
   const direct = THEME_RAW_BASE + rel;
-  return [`https://gh-proxy.org/${direct}`, `https://hk.gh-proxy.org/${direct}`, direct, `https://cdn.jsdelivr.net/gh/maotoumao/MusicFreeThemePacks@v1/prod/${rel}`];
+  return [`https://gh-proxy.org/${direct}`, `https://hk.gh-proxy.org/${direct}`, `https://ghproxy.net/${direct}`, direct];
 }
 function onlinePreviewUrl(item) {
   return onlinePreviewSources(item)[0] || '';
@@ -16441,7 +16493,16 @@ function openOptionsModal() {
       setPlayRate(v, false, false);
       card.querySelector('#optRateVal').textContent = `${v}×`;
     };
-    rate.onchange = () => saveSetting('rate', state.rate);
+    rate.onchange = () => {
+      saveSetting('rate', state.rate);
+      // 拖全局倍速时顺手丢掉当前这首自己的倍速，否则它会继续按旧值播，看起来像没生效
+      const cur = currentTrack();
+      if (cur && cur.rate != null) {
+        delete cur.rate;
+        if (!cur.remote) dbPut('tracks', cur).catch(() => {});
+        applyTrackRate(cur);
+      }
+    };
   }
   const vol = card.querySelector('#optVolume');
   if (vol) vol.oninput = () => {
@@ -17347,6 +17408,7 @@ async function boot() {
     openListeningReport, statTick, statFlush, downloadReportCard,
     openYearRecap, openChaptersModal, openCommandPalette, downloadPodcastEpisode, podcastExportOpml, podcastImportOpml, paintParaEq, pushSearchHistory,
     openPodcastModal, podcastTrack, chapterStep, announce,
+    setPlayRate, cycleRate, trackRate, applyTrackRate,
     applyLibraryBackup, openBackupExportModal, openBackupImportPreview, importLibraryBackup, openBackupModal, BACKUP_DEFAULTS,
     importThemeFile, normalizeImportedTheme, applyCustomVars, themePack, allThemePacks,
     dailyMix, homeContinue, homeNewTracks, homeArtists, playHomeMix, playHomeContinue,
@@ -17413,7 +17475,7 @@ Promise.resolve()
   .finally(() => { if (window.__liuliBootGuard) clearTimeout(window.__liuliBootGuard); });
 
 /* ==========================================================================
- * 琉音 0.45.0 扩展包
+ * 琉音 0.46.0 扩展包
  * 这一整段都在 app.js 的模块作用域里执行，可以复用上面的 state / 播放器 / 弹窗。
  * 新增能力：
  *   1 拼音首字母搜索 + 列表字母索引条
@@ -18525,7 +18587,7 @@ function extTick() {
 setInterval(extTick, 1000);
 
 window.__liuliExt = {
-  version: '0.45.0',
+  version: '0.46.0',
   cfg: extCfg,
   py: pyInitials,
   mqMatch,
@@ -18543,7 +18605,7 @@ window.__liuliExt = {
 };
 
 
-/* ================= 0.45.0 扩展包 =================
+/* ================= 0.46.0 扩展包 =================
  * 1) 参数均衡编辑器  2) 跳过静音 / 音量一致性  3) M4B 章节
  * 4) 播客增强（倍速、跳片头、下载、OPML）  5) 听歌报告  6) 搜索历史 + Ctrl+K 命令面板
  */
@@ -18752,13 +18814,13 @@ runCtxAction = async function (action) {
     hideCtxMenu();
     if (!t) return;
     delete t.rate;
-    if (t.source !== 'online') dbPut('tracks', t).catch(() => {});
+    if (!t.remote) dbPut('tracks', t).catch(() => {});
     const cur = currentTrack();
     if (cur && cur.id === t.id) {
-      const el = player();
-      if (el) el.playbackRate = clamp(Number(state.rate) || 1, 0.5, 2);
+      // 走统一的 applyTrackRate，均衡器那条链上的 audio 也要一起改回来
+      applyTrackRate(cur);
     }
-    toast('这首跟随全局倍速了');
+    toast(`这首跟随全局倍速了：${state.rate}×`);
     return;
   }
   return _runCtxActionChap.call(this, action);
