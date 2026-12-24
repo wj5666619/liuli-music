@@ -484,7 +484,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
       <div class="hero-copy">
         <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>v0.42.1 · 桌面 / 手机 / 网页</span></div>
         <h1 id="heroTitle">让每一首歌，<em>落在桌面上。</em></h1>
-        <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 65 个在线音源、10 段均衡器与整个曲库收进一处。0.42.1 添了几样顺手的东西：打 <code>zg</code> 搜「中国风」、A–Z 索引条、播放时不让系统打瞌睡、手机当遥控器。Windows 7、macOS 10.15 到 Android 7 都有安装包，旧机器自动进入轻量模式。</p>
+        <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 65 个在线音源、10 段均衡器与整个曲库收进一处。0.42 添了几样顺手的东西：打 <code>zg</code> 搜「中国风」、A–Z 索引条、播放时不让系统打瞌睡、手机当遥控器。Windows 7、macOS 10.15 到 Android 7 都有安装包，旧机器自动进入轻量模式。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.1/LiuliMusic-0.42.1-win-x64-setup.exe">
             <span>下载 Windows 版</span>
@@ -643,7 +643,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
   <section class="download" id="download">
     <div class="wrap">
       <div class="download-head">
-        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>LATEST RELEASE · 2026.12.23</span></div>
+        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>LATEST RELEASE · 2026.12.24</span></div>
         <h2>把琉音，<em>带回去。</em></h2>
         <p>免费、开源、无账号。Windows、macOS、Linux、Android 与 iOS 用同一个代码库，你的曲库和设置留在本机。</p>
       </div>
@@ -698,7 +698,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
           <div class="dl-panel" id="panelMobile" role="tabpanel" hidden>
             <div class="dl-panel-copy">
               <h3>Android 7+ / iOS 15+</h3>
-              <p>安卓 7.0 起、iPhone iOS 15 起可直接安装；装好之后在应用里「我的 · 检查更新」就能升级（0.42.1 起手机端支持在线更新，启动时也会自动比对版本），不用回来找安装包。更老的系统仍可用网页版。安卓下载 APK 直接安装，iPhone 提供 0.42.1 无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签后才能装。</p>
+              <p>安卓 7.0 起、iPhone iOS 15 起可直接安装；装好之后在应用里「我的 · 检查更新」就能升级（手机端支持在线更新，启动时也会自动比对版本），不用回来找安装包。更老的系统仍可用网页版。安卓下载 APK 直接安装，iPhone 提供 0.42.1 无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签后才能装。</p>
               <div class="dl-meta"><span>APK 5.1 MB</span><span>IPA 1.8 MB</span><span>ARM64</span><span>应用内检查更新</span></div>
             </div>
             <div class="dl-actions">
@@ -707,7 +707,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
             </div>
           </div>
         </div>
-        <div class="dl-foot"><span>v0.42.1 · 发布于 2026.12.23 · 开源 MIT</span><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>查看全部版本与校验文件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a></div>
+        <div class="dl-foot"><span>v0.42.1 · 发布于 2026.12.24 · 开源 MIT</span><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>查看全部版本与校验文件</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9"/></svg></a></div>
       </div>
     </div>
   </section>
@@ -718,20 +718,21 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
       <div class="release-grid">
         <div class="release-copy reveal">
           <div class="section-no"><span>04</span><span class="rule"></span><span>RELEASE NOTES</span></div>
-          <h2>九项新能力，<br><em>装进一个播放器。</em></h2>
-          <p>0.42.1 是功能版，九项能力一次落地：拼音首字母搜索、列表 A–Z 索引条、播放时阻止休眠、手机遥控、相似续播、服务器音乐库（Subsonic / Navidrome / Airsonic）、MusicBrainz 补全、CUE 分轨、WebDAV 音频同步。桌面、手机、网页共用同一套代码，升级即得。</p>
+          <h2>点歌，<em>能响了。</em></h2>
+          <p>0.42.1 是修复版：0.42.0 把播放函数的名字写错了一处，每次点歌都在最外层抛异常，表现就是「点了没反应」。这一版把播放包装改成旁路式——原逻辑照常返回，附带功能即使出错也拖不死播放。0.42 的九项能力全部照旧可用。</p>
           <a href="https://github.com/wj5666619/liuli-music/releases/tag/v0.42.1" target="_blank" rel="noopener"><span>在 GitHub 阅读完整说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
         </div>
         <div class="release-card reveal delay-1">
-          <div class="release-head"><div class="release-version"><span>0.42.1</span></div><div class="release-date"><span>2026.12.23 · 功能迭代</span></div></div>
-          <h3>打 zg 就能搜到「中国风」，手机也能当遥控器。</h3>
+          <div class="release-head"><div class="release-version"><span>0.42.1</span></div><div class="release-date"><span>2026.12.24 · 修复版</span></div></div>
+          <h3>修掉了 0.42.0 的点歌失效，九项能力照旧。</h3>
           <ul class="release-list">
+            <li><i aria-hidden="true"></i><span>修复：0.42.0 点歌不播放（<code>loadTrack</code> 引用错误），播放链路改为旁路式，附带功能出错也不会中断播放。</span></li>
             <li><i aria-hidden="true"></i><span>拼音首字母搜索：<code>zg</code> / <code>zgf</code> / <code>zhongguo</code> 都能命中「中国风」；20,902 字的首字母表按需加载，21 KB 不进主包。</span></li>
             <li><i aria-hidden="true"></i><span>列表 A–Z 索引条：超过 24 首、窗口宽于 760px 才出现，本列表没有的字母自动淡化，点一下滚到该字母第一首；手机端自动隐藏。</span></li>
             <li><i aria-hidden="true"></i><span>播放时阻止休眠：<code>powerSaveBlocker</code> 挡屏幕保护与自动睡眠，暂停、播完、睡眠定时都立刻释放；网页端退化为唤醒锁。</span></li>
             <li><i aria-hidden="true"></i><span>手机遥控：手机浏览器打开 <code>http://电脑IP:45123/remote</code>，输 6 位密码即可控制上一首、播放暂停、下一首、音量、进度与喜欢，不经过任何服务器。</span></li>
             <li><i aria-hidden="true"></i><span>相似续播：队列快放完时用 Last.fm 补最多 3 首「本地已有」的相似曲目，单曲循环不触发。</span>
-            <li><i aria-hidden="true"></i><span>服务器音乐库：Subsonic / Navidrome / Airsonic，按最新、常听、随机、字母浏览专辑，只读不改库。</span></li></li>
+            <li><i aria-hidden="true"></i><span>服务器音乐库：Subsonic / Navidrome / Airsonic，按最新、常听、随机、字母浏览专辑，只读不改库。</span></li>
             <li><i aria-hidden="true"></i><span>MusicBrainz 补全（专辑、年份、封面写回文件标签）、CUE 按 <code>INDEX 01</code> 分轨（共用一份音频，不转码）、WebDAV 音频双向同步（整文件上传，单文件 ≤160 MB）。</span></li>
           </ul>
           <a class="release-link" href="#download"><span>回到下载</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
