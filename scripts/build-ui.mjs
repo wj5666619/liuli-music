@@ -112,13 +112,28 @@ function minifyCss(src) {
   return out.trim();
 }
 
+/* esbuild 的 CSS 压缩比手写的那版激进得多（合并简写、去重、去掉多余单位），
+ * 老浏览器兼容由 TARGET_CSS 兜着；万一 esbuild 抛错就退回保守压缩，保证能出包。 */
+const TARGET_CSS = ['chrome61', 'safari11', 'firefox60', 'edge18'];
+async function minifyCssSafe(src, outPath) {
+  try {
+    const res = await transform(src, { loader: 'css', minify: true, target: TARGET_CSS, legalComments: 'none' });
+    const out = res.code.trim();
+    if (/[{]/.test(out) && (!src.includes('@media') || out.includes('@media'))) return out;
+    console.warn(`[build-ui] esbuild CSS 结果异常，回退保守压缩：${outPath}`);
+  } catch (e) {
+    console.warn(`[build-ui] esbuild CSS 失败，回退保守压缩：${outPath} · ${e.message}`);
+  }
+  return minifyCss(src);
+}
+
 const cssJobs = [
   ['assets/css/style.css', 'assets/css/style.min.css'],
   ['assets/css/lyrics-win.css', 'assets/css/lyrics-win.min.css']
 ];
 for (const [srcPath, outPath] of cssJobs) {
   const css = await readFile(new URL(srcPath, root), 'utf8');
-  const out = minifyCss(css);
+  const out = await minifyCssSafe(css, outPath);
   if (!/[{]/.test(out)) throw new Error(`CSS 压缩后结构异常：${outPath}`);
   if (!out.includes('@media') && css.includes('@media')) throw new Error(`CSS 压缩丢了 @media：${outPath}`);
   await writeFile(new URL(outPath, root), `/* 琉音 · 由 ${srcPath} 生成，请修改源文件后运行 npm run build:ui */\n${out}\n`);

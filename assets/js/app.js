@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.44.0';
+const APP_VERSION = '0.45.0';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -17346,7 +17346,7 @@ async function boot() {
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openListeningReport, statTick, statFlush, downloadReportCard,
     openYearRecap, openChaptersModal, openCommandPalette, downloadPodcastEpisode, podcastExportOpml, podcastImportOpml, paintParaEq, pushSearchHistory,
-    openPodcastModal, podcastTrack,
+    openPodcastModal, podcastTrack, chapterStep, announce,
     applyLibraryBackup, openBackupExportModal, openBackupImportPreview, importLibraryBackup, openBackupModal, BACKUP_DEFAULTS,
     importThemeFile, normalizeImportedTheme, applyCustomVars, themePack, allThemePacks,
     dailyMix, homeContinue, homeNewTracks, homeArtists, playHomeMix, playHomeContinue,
@@ -17413,7 +17413,7 @@ Promise.resolve()
   .finally(() => { if (window.__liuliBootGuard) clearTimeout(window.__liuliBootGuard); });
 
 /* ==========================================================================
- * 琉音 0.44.0 扩展包
+ * 琉音 0.45.0 扩展包
  * 这一整段都在 app.js 的模块作用域里执行，可以复用上面的 state / 播放器 / 弹窗。
  * 新增能力：
  *   1 拼音首字母搜索 + 列表字母索引条
@@ -18490,37 +18490,6 @@ async function podcastLoadFeed(feed, force = false) {
   return data;
 }
 
-function playPodcastEpisode(feed, ep) {
-  const id = `pod-${String(ep.guid || ep.title).slice(0, 110)}`;
-  const t = {
-    id,
-    title: ep.title,
-    artist: feed.title,
-    album: '播客',
-    url: ep.audio,
-    cover: ep.cover || feed.image || '',
-    duration: ep.duration || 0,
-    remote: true,
-    quality: 'podcast',
-    colors: hashPalette(ep.title || 'podcast'),
-    addedAt: Date.now()
-  };
-  onlineMap.set(id, t);
-  state.queue = [id];
-  state.qIndex = 0;
-  const resume = podcastPos(id);
-  if (resume > 10) {
-    const el = player();
-    const seekOnce = () => {
-      try { el.currentTime = Math.max(0, Math.min(resume, (el.duration || resume + 5) - 2)); } catch (e) { /* ignore */ }
-    };
-    el.addEventListener('loadedmetadata', seekOnce, { once: true });
-    setTimeout(seekOnce, 2500);
-  }
-  loadTrack(t, true);
-  hidePodcastModal();
-  toast(resume > 10 ? `继续播放：${ep.title} · 从 ${fmtPodTime(resume)}` : `正在播放：${ep.title}`);
-}
 
 function hidePodcastModal() {
   const card = $('modalCard');
@@ -18529,122 +18498,6 @@ function hidePodcastModal() {
   if (card) card.className = 'modal-card';
 }
 
-function openPodcastModal() {
-  const card = $('modalCard');
-  $('modal').hidden = false;
-  card.className = 'modal-card';
-  const feeds = podcastFeeds();
-  card.innerHTML = `
-    <h3>播客 / 有声书</h3>
-    <p class="options-hint">订阅 RSS 或 Atom 地址，列最新 60 集；点了直接播，进度记在本机。</p>
-    <div style="display:flex;gap:8px;margin:10px 0 14px;flex-wrap:wrap">
-      <input id="podUrl" type="url" placeholder="https://example.com/feed.xml" style="flex:1;min-width:220px" spellcheck="false">
-      <button class="btn primary" data-pod-add>订阅</button>
-    </div>
-    <div id="podFeeds">${feeds.length ? '' : '<div class="options-hint">还没有订阅，先粘一个 RSS 地址。</div>'}</div>
-    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>`;
-  const list = card.querySelector('#podFeeds');
-  const addBox = card.querySelector('#podUrl');
-  const close = hidePodcastModal;
-  card.querySelector('[data-close]').onclick = close;
-  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
-
-  const renderFeeds = () => {
-    const now = podcastFeeds();
-    list.replaceChildren();
-    if (!now.length) {
-      const empty = document.createElement('div');
-      empty.className = 'options-hint';
-      empty.textContent = '还没有订阅，先粘一个 RSS 地址。';
-      list.append(empty);
-      return;
-    }
-    now.forEach(feed => {
-      const row = document.createElement('div');
-      row.style.cssText = 'border:1px solid rgba(127,127,127,.22);border-radius:10px;padding:10px 12px;margin-bottom:10px';
-      row.innerHTML = `
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <strong style="flex:1;min-width:160px">${esc(feed.title || feed.url)}</strong>
-          <button class="mini-link" data-pod-open>展开</button>
-          <button class="mini-link" data-pod-refresh>刷新</button>
-          <button class="mini-link" data-pod-del>取消订阅</button>
-        </div>
-        <div class="options-hint" style="margin-top:6px;word-break:break-all">${esc(feed.url)}</div>
-        <div data-pod-eps hidden style="margin-top:8px"></div>`;
-      const eps = row.querySelector('[data-pod-eps]');
-      const openBtn = row.querySelector('[data-pod-open]');
-      const fill = async (force = false) => {
-        eps.hidden = false;
-        eps.textContent = '正在拉取…';
-        try {
-          const data = await podcastLoadFeed(feed, force);
-          if (data.title && data.title !== feed.title) {
-            feed.title = data.title;
-            feed.image = data.image || feed.image;
-            savePodcastFeeds(podcastFeeds());
-          }
-          eps.replaceChildren();
-          if (!data.episodes.length) {
-            eps.textContent = '这个源里没有找到可播放的单集（enclosure / link 都为空）';
-            return;
-          }
-          data.episodes.forEach(ep => {
-            const item = document.createElement('div');
-            item.style.cssText = 'padding:8px 0;border-top:1px solid rgba(127,127,127,.14)';
-            const pos = podcastPos(`pod-${String(ep.guid).slice(0, 110)}`);
-            item.innerHTML = `
-              <div style="display:flex;gap:10px;align-items:center">
-                <button class="mini-link" data-pod-play style="flex:0 0 auto">播放</button>
-                <span style="flex:1;min-width:120px">${esc(ep.title)}</span>
-                <span style="opacity:.6;font-size:12px;white-space:nowrap">${[ep.duration ? fmtPodTime(ep.duration) : '', pos > 10 ? `续 ${fmtPodTime(pos)}` : ''].filter(Boolean).join(' · ')}</span>
-              </div>
-              ${ep.published ? `<div style="opacity:.5;font-size:12px;margin-top:2px">${esc(ep.published)}</div>` : ''}`;
-            item.querySelector('[data-pod-play]').onclick = () => playPodcastEpisode(feed, ep);
-            eps.append(item);
-          });
-        } catch (e) {
-          eps.textContent = `拉取失败：${e.message || e}`;
-        }
-      };
-      openBtn.onclick = () => {
-        if (!eps.hidden) { eps.hidden = true; openBtn.textContent = '展开'; return; }
-        openBtn.textContent = '收起';
-        fill(false);
-      };
-      row.querySelector('[data-pod-refresh]').onclick = () => fill(true);
-      row.querySelector('[data-pod-del]').onclick = () => {
-        savePodcastFeeds(podcastFeeds().filter(f => f.url !== feed.url));
-        podcastCache.delete(feed.url);
-        renderFeeds();
-        toast('已取消订阅');
-      };
-      list.append(row);
-    });
-  };
-
-  const addFeed = async () => {
-    const url = String(addBox.value || '').trim();
-    if (!/^https?:\/\//i.test(url)) { toast('填一个 http(s) 开头的 RSS 地址', true); return; }
-    if (podcastFeeds().some(f => f.url === url)) { toast('这个源已经订阅过了'); return; }
-    addBox.value = '';
-    const feed = { url, title: '', image: '', addedAt: Date.now() };
-    savePodcastFeeds([feed, ...podcastFeeds()]);
-    renderFeeds();
-    try {
-      const data = await podcastLoadFeed(feed, true);
-      feed.title = data.title;
-      feed.image = data.image;
-      savePodcastFeeds(podcastFeeds());
-      renderFeeds();
-      toast(`已订阅：${data.title}（${data.episodes.length} 集）`);
-    } catch (e) {
-      toast(`订阅失败：${e.message || e}`, true);
-    }
-  };
-  card.querySelector('[data-pod-add]').onclick = addFeed;
-  addBox.onkeydown = e => { if (e.key === 'Enter') addFeed(); };
-  renderFeeds();
-}
 
 /* 播客进度：每 15 秒记一次当前集位置 */
 setInterval(() => {
@@ -18672,7 +18525,7 @@ function extTick() {
 setInterval(extTick, 1000);
 
 window.__liuliExt = {
-  version: '0.44.0',
+  version: '0.45.0',
   cfg: extCfg,
   py: pyInitials,
   mqMatch,
@@ -18690,7 +18543,7 @@ window.__liuliExt = {
 };
 
 
-/* ================= 0.44.0 扩展包 =================
+/* ================= 0.45.0 扩展包 =================
  * 1) 参数均衡编辑器  2) 跳过静音 / 音量一致性  3) M4B 章节
  * 4) 播客增强（倍速、跳片头、下载、OPML）  5) 听歌报告  6) 搜索历史 + Ctrl+K 命令面板
  */
@@ -18788,7 +18641,7 @@ function chapterExt(t) {
 async function loadChapters(t) {
   if (!t || t.remote) return [];
   if (Array.isArray(t._chapters)) return t._chapters;
-  if (!['m4b', 'm4a', 'mp4', 'm4r', 'aac'].includes(chapterExt(t))) return [];
+  if (!['m4b', 'm4a', 'mp4', 'm4r', 'aac', 'mp3'].includes(chapterExt(t))) return [];
   if (!window.liuliDesktop?.readChapters) return [];
   const filePath = t.absPath || desktopPathFor(t.file);
   if (!filePath) return [];
@@ -18806,7 +18659,7 @@ async function openChaptersModal(t = currentTrack()) {
   if (!t) { toast('先播一首有声书（m4b / mp4）', true); return; }
   const chapters = await loadChapters(t);
   if (!chapters.length) {
-    toast('这首没有章节信息（只有带 chpl 的 m4b / mp4 才有）', true, 3200);
+    toast('这首没有章节信息（m4b / mp4 的 chpl，或 MP3 的 CHAP 帧）', true, 3200);
     return;
   }
   const card = $('modalCard');
@@ -18842,6 +18695,20 @@ async function openChaptersModal(t = currentTrack()) {
   $('modal').onclick = e => { if (e.target === $('modal')) close(); };
 }
 
+async function chapterStep(dir) {
+  const t = currentTrack();
+  if (!t) { toast('先播一首有声书（m4b / mp4 / mp3）', true); return; }
+  const chapters = await loadChapters(t);
+  if (chapters.length < 2) { toast('这首没有章节信息', true); return; }
+  const el = player();
+  const cur = el.currentTime || 0;
+  let idx = 0;
+  chapters.forEach((c, i) => { if (cur >= c.start - 0.5) idx = i; });
+  const next = clamp(idx + dir, 0, chapters.length - 1);
+  if (next === idx && dir > 0) { toast('已经是最后一章'); return; }
+  el.currentTime = chapters[next].start;
+  toast(`第 ${next + 1}/${chapters.length} 章 · ${chapters[next].title}`);
+}
 /* 右键菜单加「章节」 */
 const _showCtxMenuChap = showCtxMenu;
 showCtxMenu = function (t, x, y) {
@@ -18857,7 +18724,7 @@ showCtxMenu = function (t, x, y) {
       if (danger) m.insertBefore(btn, danger); else m.appendChild(btn);
     };
     let added = false;
-    if (!t.remote && ['m4b', 'mp4', 'm4a', 'm4r'].includes(chapterExt(t)) && !m.querySelector('[data-ctx="chap"]')) {
+    if (!t.remote && ['m4b', 'mp4', 'm4a', 'm4r', 'mp3'].includes(chapterExt(t)) && !m.querySelector('[data-ctx="chap"]')) {
       put('chap', '章节列表');
       added = true;
     }
@@ -18918,7 +18785,7 @@ function podcastTrack(feed, ep) {
   };
 }
 
-playPodcastEpisode = function (feed, ep) {
+function playPodcastEpisode(feed, ep) {
   const t = podcastTrack(feed, ep);
   onlineMap.set(t.id, t);
   state.queue = [t.id];
@@ -18988,7 +18855,7 @@ async function podcastImportOpml(text) {
   if (!$('modal').hidden) openPodcastModal();
 }
 
-openPodcastModal = function () {
+function openPodcastModal() {
   const card = $('modalCard');
   $('modal').hidden = false;
   card.className = 'modal-card';
@@ -19139,6 +19006,30 @@ openPodcastModal = function () {
   renderFeeds();
 }
 
+/* ---------- 4.5 无障碍播报 ---------- */
+let srTimer = 0;
+function announce(text) {
+  const box = $('srStatus');
+  if (!box || !text) return;
+  box.textContent = '';
+  clearTimeout(srTimer);
+  srTimer = setTimeout(() => { box.textContent = String(text).slice(0, 200); }, 40);
+}
+
+const _toastA11y = toast;
+toast = function (msg, isError = false, ms = 2200, detail = '') {
+  if (isError) announce(`提示：${msg}`);
+  return _toastA11y.call(this, msg, isError, ms, detail);
+};
+
+const _loadTrackA11y = loadTrack;
+loadTrack = async function (t, autoplay = true, skipFade = false) {
+  const res = await _loadTrackA11y.call(this, t, autoplay, skipFade);
+  try {
+    if (t) announce(`正在播放：${t.title || '未知曲目'}${t.artist ? ` · ${t.artist}` : ''}`);
+  } catch (e) { /* ignore */ }
+  return res;
+};
 /* ---------- 5. 听歌报告 ---------- */
 function openYearRecap(year = new Date().getFullYear()) {
   const tracks = state.tracks || [];
@@ -19271,6 +19162,8 @@ const COMMAND_LIST = () => [
   { id: 'pod', label: '播客 / 有声书', run: () => openPodcastModal() },
   { id: 'recap', label: '年度听歌回顾', run: () => openYearRecap() },
   { id: 'chap', label: '当前曲目的章节', run: () => openChaptersModal() },
+  { id: 'chapPrev', label: '上一章', run: () => chapterStep(-1) },
+  { id: 'chapNext', label: '下一章', run: () => chapterStep(1) },
   { id: 'random', label: '随机播一首', run: () => { const list = state.tracks; if (!list.length) { toast('曲库还是空的', true); return; } const t = list[Math.floor(Math.random() * list.length)]; state.queue = [t.id]; state.qIndex = 0; loadTrack(t, true); } },
   { id: 'import', label: '导入音乐文件夹', run: () => { const f = $('btnImport'); if (f) f.click(); } },
   { id: 'lyrics', label: '全屏歌词', run: () => (state.overlay ? closeOverlay() : openOverlay()) }

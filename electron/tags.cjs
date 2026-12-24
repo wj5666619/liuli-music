@@ -588,4 +588,56 @@ async function readMp4Chapters(filePath) {
   }
 }
 
-module.exports = { writeAudioTags, rewriteId3, rewriteFlac, rewriteMp4, readMp4Chapters };
+/* ---------------- MP3 / ID3 章节（CHAP） ----------------
+ * v2.3 与 v2.4 的 CHAP 帧：elementID(0 结尾) + start(4, ms) + end(4) + startOffset(4) + endOffset(4)
+ * 帧后半段是子帧区，标题一般在 TIT2 里。
+ */
+function parseChapFrame(data) {
+  const nul = data.indexOf(0);
+  if (nul < 0 || data.length < nul + 17) return null;
+  const startMs = u32be(data, nul + 1);
+  let p = nul + 17;
+  let title = '';
+  while (p + 10 <= data.length) {
+    const id = Buffer.from(data.subarray(p, p + 4)).toString('ascii');
+    if (!/^[A-Z0-9]{4}$/.test(id)) break;
+    const size = u32be(data, p + 4);
+    if (size <= 0 || p + 10 + size > data.length) break;
+    if (id === 'TIT2') title = decodeId3Text(data.subarray(p + 10, p + 10 + size));
+    p += 10 + size;
+  }
+  return { title, start: Math.max(0, Math.round((startMs / 1000) * 100) / 100) };
+}
+
+async function readId3Chapters(filePath) {
+  const fh = await fs.promises.open(filePath, 'r');
+  try {
+    const head = Buffer.alloc(10);
+    const got = await fh.read(head, 0, 10, 0);
+    if (got.bytesRead < 10) return [];
+    if (Buffer.from(head.subarray(0, 3)).toString('latin1') !== 'ID3') return [];
+    const tagSize = syncsafe(head, 6);
+    if (tagSize <= 10 || tagSize > 32 * 1024 * 1024) return [];
+    const buf = Buffer.alloc(tagSize + 10);
+    await fh.read(buf, 0, tagSize + 10, 0);
+    const { frames } = parseId3(buf);
+    const list = frames
+      .filter(f => f.id === 'CHAP')
+      .map(f => parseChapFrame(f.data))
+      .filter(Boolean)
+      .sort((a, b) => a.start - b.start);
+    const seen = new Set();
+    const out = [];
+    for (const c of list) {
+      const key = `${c.start}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ title: c.title || `第 ${out.length + 1} 章`, start: c.start });
+    }
+    return out;
+  } finally {
+    await fh.close().catch(() => {});
+  }
+}
+
+module.exports = { writeAudioTags, rewriteId3, rewriteFlac, rewriteMp4, readMp4Chapters, readId3Chapters };
