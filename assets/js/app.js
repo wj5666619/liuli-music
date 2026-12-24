@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.42.0';
+const APP_VERSION = '0.42.1';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -16806,7 +16806,7 @@ Promise.resolve()
   .finally(() => { if (window.__liuliBootGuard) clearTimeout(window.__liuliBootGuard); });
 
 /* ==========================================================================
- * 琉音 0.42.0 扩展包
+ * 琉音 0.42.1 扩展包
  * 这一整段都在 app.js 的模块作用域里执行，可以复用上面的 state / 播放器 / 弹窗。
  * 新增能力：
  *   1 拼音首字母搜索 + 列表字母索引条
@@ -17442,28 +17442,40 @@ function cueImportFiles(fileList) {
   reader.readAsText(cueFile, 'utf-8');
 }
 
-/* 播放时把 CUE 分段收拢在起止点内 */
+/* 播放时把 CUE 分段收拢在起止点内（旁路实现：任何异常都不许影响原播放） */
 const _loadTrackExt = loadTrack;
-loadTrack = async function (t, autoplay = true, skipFade = false) {
+loadTrack = function (t, autoplay = true, skipFade = false) {
+  /* 分轨条目可能只剩 absPath（重启后），先把 File 惰性补回来，失败也继续走原逻辑 */
   if (t && t._cueStart != null && !t.file && t.absPath && state.watchFolder && window.liuliDesktop?.readFolderFiles) {
-    try {
-      const r = await window.liuliDesktop.readFolderFiles(state.watchFolder, [t.absPath]);
-      const got = r?.files?.[0];
-      if (got?.bytes) t.file = new File([got.bytes], t.fileName || 'cue-audio', { type: '' });
-    } catch (e) { /* 交给下面的失焦提示 */ }
+    try { state.__cuePendingFile = window.liuliDesktop.readFolderFiles(state.watchFolder, [t.absPath]); }
+    catch (e) { state.__cuePendingFile = null; }
   }
-  const p = _loadTrack.call(this, t, autoplay, skipFade);
-  await p;
-  if (t && t._cueStart) {
-    state.__cueEnd = t._cueEnd == null ? null : t._cueEnd;
+  const p = _loadTrackExt.call(this, t, autoplay, skipFade);
+  if (!t || !t._cueStart) {
+    state.__cueEnd = null;
+    return p;
+  }
+  state.__cueEnd = t._cueEnd == null ? null : t._cueEnd;
+  const seek = () => {
     try {
       const el = player();
-      const apply = () => { try { el.currentTime = t._cueStart; } catch (e) { /* ignore */ } };
-      apply();
-      setTimeout(apply, 260);
+      if (!el) return;
+      el.currentTime = t._cueStart;
+      setTimeout(() => { try { el.currentTime = t._cueStart; } catch (e) { /* ignore */ } }, 260);
     } catch (e) { /* ignore */ }
-  } else {
-    state.__cueEnd = null;
+  };
+  Promise.resolve(p).then(seek, () => { /* 基础加载失败：交给原逻辑的提示 */ });
+  if (state.__cuePendingFile) {
+    state.__cuePendingFile.then(r => {
+      const got = r && r.files && r.files[0];
+      if (got && got.bytes) {
+        try {
+          t.file = new File([got.bytes], t.fileName || 'cue-audio', { type: '' });
+          seek();
+        } catch (e) { /* ignore */ }
+      }
+      state.__cuePendingFile = null;
+    }, () => { state.__cuePendingFile = null; });
   }
   return p;
 };
@@ -17706,7 +17718,7 @@ function extTick() {
 setInterval(extTick, 1000);
 
 window.__liuliExt = {
-  version: '0.42.0',
+  version: '0.42.1',
   cfg: extCfg,
   py: pyInitials,
   mqMatch,
