@@ -303,6 +303,152 @@ function rewriteFlac(raw, tags) {
   return Buffer.concat(out);
 }
 
+/* ---------------- MP4 / M4A / M4B 写回 ----------------
+ * MP4 没有 ID3，元数据在 moov/udta/meta/ilst 里，每个条目是 size + type + data。
+ * 只重写 标题 / 艺人 / 专辑 / 年份 / 歌词 / 封面，其余条目原样保留。
+ * moov 变长会让后面的 mdat 整体位移，所以必须同步平移 stco / co64 里的块偏移。
+ */
+const MP4_MANAGED = new Set(['\u00a9nam', '\u00a9ART', '\u00a9alb', '\u00a9day', '\u00a9lyr', 'covr']);
+const MP4_CONTAINERS = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'udta', 'meta', 'ilst']);
+
+function mp4Box(type, payload) {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(payload.length + 8, 0);
+  Buffer.from(type, 'latin1').copy(head, 4);
+  return Buffer.concat([head, payload]);
+}
+
+function mp4Boxes(buf, start, end) {
+  const out = [];
+  let p = start;
+  while (p + 8 <= end) {
+    let size = buf.readUInt32BE(p);
+    const type = buf.toString('latin1', p + 4, p + 8);
+    let head = 8;
+    if (size === 1) {
+      if (p + 16 > end) break;
+      size = Number(buf.readBigUInt64BE(p + 8));
+      head = 16;
+    } else if (size === 0) {
+      size = end - p;
+    }
+    if (size < head || p + size > end) break;
+    out.push({ type, start: p, size, dataStart: p + head, end: p + size });
+    p += size;
+  }
+  return out;
+}
+
+function mp4DataAtom(flag, payload) {
+  const head = Buffer.alloc(16);
+  head.writeUInt32BE(payload.length + 16, 0);
+  head.write('data', 4, 'latin1');
+  head.writeUInt32BE(flag >>> 0, 8);
+  return Buffer.concat([head, payload]);
+}
+
+const mp4TextItem = (type, value) => mp4Box(type, mp4DataAtom(1, Buffer.from(String(value), 'utf8')));
+
+function mp4CoverItem(cover) {
+  const data = cover.data;
+  const png = /png/i.test(cover.mime || '') || (data[0] === 0x89 && data[1] === 0x50);
+  return mp4Box('covr', mp4DataAtom(png ? 14 : 13, data));
+}
+
+function mp4Hdlr() {
+  return mp4Box('hdlr', Buffer.concat([
+    Buffer.alloc(4), // version + flags
+    Buffer.alloc(4), // pre_defined
+    Buffer.from('mdir', 'latin1'), // handler_type
+    Buffer.alloc(12), // reserved
+    Buffer.from('appl\0', 'latin1')
+  ]));
+}
+
+function shiftChunkOffsets(buf, start, end, moovStart, delta) {
+  for (const box of mp4Boxes(buf, start, end)) {
+    if (box.type === 'stco' || box.type === 'co64') {
+      const wide = box.type === 'co64';
+      if (box.dataStart + 8 > box.end) continue;
+      const count = buf.readUInt32BE(box.dataStart + 4);
+      const step = wide ? 8 : 4;
+      let p = box.dataStart + 8;
+      for (let i = 0; i < count && p + step <= box.end; i++, p += step) {
+        const value = wide ? Number(buf.readBigUInt64BE(p)) : buf.readUInt32BE(p);
+        if (value <= moovStart) continue; // 指向 moov 之前的数据不受位移影响
+        const next = value + delta;
+        if (wide) buf.writeBigUInt64BE(BigInt(next), p);
+        else if (next <= 0xffffffff) buf.writeUInt32BE(next, p);
+      }
+      continue;
+    }
+    if (MP4_CONTAINERS.has(box.type)) {
+      shiftChunkOffsets(buf, box.type === 'meta' ? box.dataStart + 4 : box.dataStart, box.end, moovStart, delta);
+    }
+  }
+}
+
+function rewriteMp4(raw, tags) {
+  const top = mp4Boxes(raw, 0, raw.length);
+  const moov = top.find(b => b.type === 'moov');
+  if (!moov) throw new Error('不是有效的 MP4 / M4A 文件');
+  const moovKids = mp4Boxes(raw, moov.dataStart, moov.end);
+  const udta = moovKids.find(b => b.type === 'udta') || null;
+  const udtaKids = udta ? mp4Boxes(raw, udta.dataStart, udta.end) : [];
+  const metaInUdta = !!udtaKids.find(b => b.type === 'meta');
+  const meta = (metaInUdta ? udtaKids.find(b => b.type === 'meta') : null) || moovKids.find(b => b.type === 'meta') || null;
+  let ilst = null;
+  let hdlr = null;
+  if (meta) {
+    const metaKids = mp4Boxes(raw, meta.dataStart + 4, meta.end);
+    ilst = metaKids.find(b => b.type === 'ilst') || null;
+    hdlr = metaKids.find(b => b.type === 'hdlr') || null;
+  }
+
+  const items = [];
+  if (ilst) {
+    for (const it of mp4Boxes(raw, ilst.dataStart, ilst.end)) {
+      if (!MP4_MANAGED.has(it.type)) items.push(raw.subarray(it.start, it.end));
+    }
+  }
+  const t = tags || {};
+  const text = (key) => String(t[key] == null ? '' : t[key]).trim();
+  if (text('title')) items.push(mp4TextItem('\u00a9nam', text('title')));
+  if (text('artist')) items.push(mp4TextItem('\u00a9ART', text('artist')));
+  if (text('album')) items.push(mp4TextItem('\u00a9alb', text('album')));
+  if (text('year')) items.push(mp4TextItem('\u00a9day', text('year').slice(0, 10)));
+  if (text('lyrics')) items.push(mp4TextItem('\u00a9lyr', text('lyrics').slice(0, 200000)));
+  if (t.cover && t.cover.data && t.cover.data.length) items.push(mp4CoverItem(t.cover));
+
+  const metaBuf = mp4Box('meta', Buffer.concat([
+    Buffer.alloc(4), // version + flags
+    hdlr ? raw.subarray(hdlr.start, hdlr.end) : mp4Hdlr(),
+    mp4Box('ilst', Buffer.concat(items))
+  ]));
+
+  const rawKids = moovKids.filter(b => b.type !== 'meta');
+  const keptUdta = udtaKids.filter(b => b.type !== 'meta').map(b => raw.subarray(b.start, b.end));
+  let newKids;
+  if (metaInUdta) {
+    newKids = rawKids.filter(b => b.type !== 'udta').map(b => raw.subarray(b.start, b.end));
+    newKids.push(mp4Box('udta', Buffer.concat([...keptUdta, metaBuf])));
+  } else if (meta) {
+    newKids = rawKids.map(b => raw.subarray(b.start, b.end));
+    newKids.push(metaBuf); // 原本就挂在 moov 下，跟随原位置
+  } else {
+    const other = rawKids.filter(b => b.type !== 'udta').map(b => raw.subarray(b.start, b.end));
+    const otherUdta = rawKids.filter(b => b.type === 'udta').map(b => raw.subarray(b.start, b.end));
+    newKids = [...other, mp4Box('udta', Buffer.concat([...otherUdta, metaBuf]))];
+  }
+  const newMoov = mp4Box('moov', Buffer.concat(newKids));
+
+  const delta = newMoov.length - moov.size;
+  const out = Buffer.concat([raw.subarray(0, moov.start), newMoov, raw.subarray(moov.end)]);
+  const dataAfter = top.some(b => b.start >= moov.end && b.type === 'mdat');
+  if (delta && dataAfter) shiftChunkOffsets(out, moov.start, moov.start + newMoov.length, moov.start, delta);
+  return out;
+}
+
 function isMpegAudio(raw) {
   if (!raw || raw.length < 4) return false;
   if (raw[0] !== 0xff || (raw[1] & 0xe0) !== 0xe0) return false;
@@ -319,7 +465,8 @@ function writeAudioTags(filePath, tags) {
   let out;
   if (raw.subarray(0, 3).toString('ascii') === 'ID3' || isMpegAudio(raw)) out = rewriteId3(raw, tags || {});
   else if (raw.subarray(0, 4).toString('ascii') === 'fLaC') out = rewriteFlac(raw, tags || {});
-  else throw new Error('只支持 MP3（ID3v2 或无标签 MP3）与 FLAC 文件');
+  else if (raw.length > 8 && /^(ftyp|moov|mdat|free|skip|wide)$/.test(raw.subarray(4, 8).toString('ascii'))) out = rewriteMp4(raw, tags || {});
+  else throw new Error('只支持 MP3（ID3v2 或无标签 MP3）、FLAC 与 MP4 / M4A / M4B 文件');
 
   const backup = `${filePath}.liuli-bak`;
   let madeBackup = false;
@@ -345,4 +492,4 @@ function writeAudioTags(filePath, tags) {
   return { ok: true, backup, madeBackup, size: now.size, mtime: now.mtimeMs };
 }
 
-module.exports = { writeAudioTags, rewriteId3, rewriteFlac };
+module.exports = { writeAudioTags, rewriteId3, rewriteFlac, rewriteMp4 };

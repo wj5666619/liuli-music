@@ -94,5 +94,9 @@ contextBridge.exposeInMainWorld('liuliDesktop', {
   },
   fetchBytes: payload => ipcRenderer.invoke('net:fetch-bytes', payload || {}),
   webdavPutBinary: payload => ipcRenderer.invoke('webdav:put-binary', payload || {}),
+  onWebdavProgress: cb => {
+    ipcRenderer.removeAllListeners('webdav:put-progress');
+    ipcRenderer.on('webdav:put-progress', (_e, data) => cb(data || {}));
+  },
   webdavGetBinary: payload => ipcRenderer.invoke('webdav:get-binary', payload || {})
 });

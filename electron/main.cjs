@@ -2514,29 +2514,63 @@ ipcMain.handle('net:fetch-bytes', async (_e, payload = {}) => {
   }
 });
 
-ipcMain.handle('webdav:put-binary', async (_e, payload = {}) => {
+/* WebDAV 上传：桌面端流式发送，不再整文件读进内存，也不再卡 160MB；
+   失败按 3 次退避重试，并把进度推给渲染进程（webdav:put-progress）。 */
+ipcMain.handle('webdav:put-binary', async (event, payload = {}) => {
   const url = typeof payload.url === 'string' ? payload.url : '';
   const filePath = typeof payload.filePath === 'string' ? payload.filePath : '';
+  const uploadId = String(payload.uploadId || '');
   if (!/^https?:\/\//i.test(url) || !filePath) return { ok: false, error: '参数不完整' };
+  const sender = event?.sender;
+  const pushProgress = (sent, total) => {
+    if (!sender || sender.isDestroyed()) return;
+    try { sender.send('webdav:put-progress', { uploadId, sent, total }); } catch {}
+  };
+  let stat;
   try {
-    const stat = await fs.promises.stat(filePath);
+    stat = await fs.promises.stat(filePath);
     if (!stat.isFile()) return { ok: false, error: '不是文件' };
-    if (stat.size > 160 * 1024 * 1024) return { ok: false, error: '单个文件超过 160MB，暂不上传' };
-    const body = await fs.promises.readFile(filePath);
-    const res = await fetch(url, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        'Content-Length': String(body.length),
-        ...(payload.headers && typeof payload.headers === 'object' ? payload.headers : {})
-      },
-      body,
-      signal: AbortSignal.timeout(180000)
-    });
-    return { ok: res.ok, status: res.status };
+    if (stat.size > 8 * 1024 * 1024 * 1024) return { ok: false, error: '单个文件超过 8GB，暂不上传' };
   } catch (e) {
-    return { ok: false, error: e.message || '上传失败' };
+    return { ok: false, error: e.message || '读不到文件' };
   }
+  const headers = {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': String(stat.size),
+    ...(payload.headers && typeof payload.headers === 'object' ? payload.headers : {})
+  };
+  let lastError = '';
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      let sent = 0;
+      const stream = fs.createReadStream(filePath, { highWaterMark: 1 << 20 });
+      stream.on('data', chunk => {
+        sent += chunk.length;
+        pushProgress(sent, stat.size);
+      });
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers,
+        body: require('stream').Readable.toWeb(stream),
+        duplex: 'half',
+        signal: AbortSignal.timeout(30 * 60 * 1000)
+      });
+      if (res.ok || res.status === 204) {
+        pushProgress(stat.size, stat.size);
+        return { ok: true, status: res.status, size: stat.size };
+      }
+      // 4xx 是地址/权限问题，重试没有意义
+      if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+        return { ok: false, status: res.status, error: `HTTP ${res.status}` };
+      }
+      lastError = `HTTP ${res.status}`;
+      try { stream.destroy(); } catch {}
+    } catch (e) {
+      lastError = e?.message === 'fetch failed' ? '连不上 WebDAV，检查地址与网络' : (e?.message || '上传失败');
+    }
+    if (attempt < 3) await new Promise(r => setTimeout(r, 1200 * attempt));
+  }
+  return { ok: false, error: lastError || '上传失败' };
 });
 
 ipcMain.handle('webdav:get-binary', async (_e, payload = {}) => {
