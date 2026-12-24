@@ -4,7 +4,7 @@
   "name": "琉音 0.42.0 · 功能迭代",
   "releaseUrl": "https://github.com/wj5666619/liuli-music/releases/tag/v0.42.0",
   "publishedAt": "2026-12-23T16:45:43Z",
-  "notes": "拼音首字母搜索、列表 A–Z 索引、播放时阻止休眠、手机遥控（PIN）、相似歌曲续播、Subsonic/Navidrome 音乐库、MusicBrainz 一键补全、CUE 分轨、WebDAV 音频双向同步。",
+  "notes": "拼音首字母搜索、列表 A–Z 索引条、播放时阻止休眠、手机遥控（PIN）、相似续播、服务器音乐库（Subsonic / Navidrome / Airsonic）、MusicBrainz 补全、CUE 分轨、WebDAV 音频同步。",
   "assets": {
     "android": {
       "name": "liuli-music-0.42.0-android-debug.apk",
@@ -23,7 +23,25 @@
           "label": "国内加速 · hk.gh-proxy"
         }
       ]
+    },
+    "ios": {
+      "name": "liuli-music-0.42.0-ios-unsigned.ipa",
+      "size": 1818403,
+      "sha256": "e99dfcd0459742a9ce9ed91f5c6cfb11777f8affe1523e78073a9b507264501a",
+      "url": "https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-ios-unsigned.ipa",
+      "routes": [
+        {
+          "domestic": true,
+          "url": "https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-ios-unsigned.ipa",
+          "label": "国内加速 · gh-proxy"
+        },
+        {
+          "domestic": true,
+          "url": "https://hk.gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-ios-unsigned.ipa",
+          "label": "国内加速 · hk.gh-proxy"
+        }
+      ]
     }
   },
-  "iosNote": "本版 iOS 未签名 IPA 仍在排队构建，产出后会在同一 Release 里补齐。"
+  "iosNote": "iOS 为无签名 IPA，需用 AltStore / Sideloadly / Xcode 自签后安装。"
 }

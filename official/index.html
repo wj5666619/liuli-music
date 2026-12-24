@@ -4,12 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>琉音 LUCENT · 官方网站</title>
-<meta name="description" content="琉音 LUCENT 是一款本地优先的全平台桌面音乐播放器：液态毛玻璃界面、沉浸歌词、桌面歌词、游戏/听歌悬浮模式、10 段均衡器与 65 个音源插件。开源、免费、无账号。">
+<meta name="description" content="琉音 LUCENT 是一款本地优先的全平台音乐播放器：液态毛玻璃界面、沉浸歌词、桌面歌词、游戏/听歌悬浮模式、10 段均衡器、65 个在线音源插件，并支持拼音首字母搜索、列表 A–Z 索引条、手机遥控、Subsonic / Navidrome 服务器音乐库、MusicBrainz 补全、CUE 分轨与 WebDAV 同步。开源、免费、无账号。">
 <meta name="theme-color" content="#08070f">
 <meta property="og:title" content="琉音 LUCENT · 让每一首歌落在桌面上">
-<meta property="og:description" content="全平台桌面音乐播放器。本地优先，开源免费，65 个音源，游戏与听歌悬浮歌词。">
+<meta property="og:description" content="全平台音乐播放器。本地优先，开源免费，65 个在线音源，拼音首字母搜索，手机当遥控器，也能连自己的 Subsonic / Navidrome 音乐库。">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/Ij8AbUWG1ojr8hxxYFHcB2BPntf">
+<link rel="canonical" href="https://wj5666619.github.io/liuli-music/official/index.html">
+<meta property="og:url" content="https://wj5666619.github.io/liuli-music/official/index.html">
+<meta property="og:site_name" content="琉音 LUCENT">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/MLhZb0hogoQ6hsx1azcccLQPnid">
 <link rel="preconnect" href="https://miaoda.feishu.cn">
 <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@300;400;500;600&display=swap">
@@ -478,9 +482,9 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
     <div class="hero-shade" aria-hidden="true"></div>
     <div class="hero-inner">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>v0.42.0 · Windows / macOS / Linux</span></div>
+        <div class="eyebrow"><span class="pulse" aria-hidden="true"></span><span>v0.42.0 · 桌面 / 手机 / 网页</span></div>
         <h1 id="heroTitle">让每一首歌，<em>落在桌面上。</em></h1>
-        <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 65 个音源、10 段均衡器与整个曲库收进一处。Windows 7、macOS 10.15 到 Android 7 都有对应安装包，旧机器会自动进入轻量模式。</p>
+        <p class="hero-lead">琉音 LUCENT 是一款本地优先的全平台音乐播放器。它不只是一个网页，而是住进你桌面的一层玻璃——随封面呼吸，让歌词浮在游戏之上，把 65 个在线音源、10 段均衡器与整个曲库收进一处。0.42.0 添了几样顺手的东西：打 <code>zg</code> 搜「中国风」、A–Z 索引条、播放时不让系统打瞌睡、手机当遥控器。Windows 7、macOS 10.15 到 Android 7 都有安装包，旧机器自动进入轻量模式。</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/LiuliMusic-0.42.0-win-x64-setup.exe">
             <span>下载 Windows 版</span>
@@ -492,9 +496,15 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
           </a>
         </div>
         <div class="hero-meta">
-          <span>约 80 MB</span><i aria-hidden="true"></i>
+          <span>约 107 MB</span><i aria-hidden="true"></i>
           <span>开源 · MIT</span><i aria-hidden="true"></i>
           <span>无账号 · 无遥测</span>
+        </div>
+        <div class="hero-meta" style="margin-top:10px">
+          <span>拼音首字母搜索</span><i aria-hidden="true"></i>
+          <span>手机遥控</span><i aria-hidden="true"></i>
+          <span>服务器音乐库</span><i aria-hidden="true"></i>
+          <span>CUE 分轨</span>
         </div>
       </div>
       <div class="hero-side" aria-hidden="true"><span>LISTEN MODE</span><span class="line"></span><span>2026 / LUCENT</span></div>
@@ -511,13 +521,13 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
         </div>
         <div class="manifesto-note reveal delay-1">
           <strong><span>本地优先，意味着你拥有全部。</span></strong>
-          <span>歌曲、封面、歌词、播放记录、听歌报告，都留在你的电脑里。没有账号体系，没有云端同步，也没有需要一直开着的服务器。打开即听，关掉即走。</span>
+          <span>歌曲、封面、歌词、播放记录、听歌报告，都留在你的电脑里。没有账号体系，没有官方云服务，也没有必须一直开着的服务器——要连自己的音乐库或 WebDAV，才去找它。打开即听，关掉即走。</span>
         </div>
       </div>
       <div class="ticker" aria-hidden="true">
         <div class="ticker-track">
-          <span>LOCAL FIRST</span><span><b>·</b></span><span>NO ACCOUNT</span><span><b>·</b></span><span>44 SOURCES</span><span><b>·</b></span><span>GAPLESS PLAYBACK</span><span><b>·</b></span><span>DESKTOP LYRICS</span><span><b>·</b></span><span>MIT LICENSE</span><span><b>·</b></span><span>WINDOWS / macOS / LINUX</span><span><b>·</b></span>
-          <span>LOCAL FIRST</span><span><b>·</b></span><span>NO ACCOUNT</span><span><b>·</b></span><span>44 SOURCES</span><span><b>·</b></span><span>GAPLESS PLAYBACK</span><span><b>·</b></span><span>DESKTOP LYRICS</span><span><b>·</b></span><span>MIT LICENSE</span><span><b>·</b></span><span>WINDOWS / macOS / LINUX</span><span><b>·</b></span>
+          <span>LOCAL FIRST</span><span><b>·</b></span><span>NO ACCOUNT</span><span><b>·</b></span><span>65 SOURCES</span><span><b>·</b></span><span>GAPLESS PLAYBACK</span><span><b>·</b></span><span>DESKTOP LYRICS</span><span><b>·</b></span><span>MIT LICENSE</span><span><b>·</b></span><span>WINDOWS / macOS / LINUX / ANDROID / iOS</span><span><b>·</b></span>
+          <span>LOCAL FIRST</span><span><b>·</b></span><span>NO ACCOUNT</span><span><b>·</b></span><span>65 SOURCES</span><span><b>·</b></span><span>GAPLESS PLAYBACK</span><span><b>·</b></span><span>DESKTOP LYRICS</span><span><b>·</b></span><span>MIT LICENSE</span><span><b>·</b></span><span>WINDOWS / macOS / LINUX / ANDROID / iOS</span><span><b>·</b></span>
         </div>
       </div>
     </div>
@@ -601,7 +611,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
           <div class="section-no"><span>03</span><span class="rule"></span><span>THE SOUND</span></div>
           <h2>65 个音源，<br><em>装进一个播放器。</em></h2>
         </div>
-        <p class="reveal delay-1">国内平台、海外公开音源、DJ / 电音与有声书，一键装齐；插件由社区维护，琉音只负责把它们接进同一个播放队列。琉音本身不需要注册账号。</p>
+        <p class="reveal delay-1">国内平台、海外公开音源、DJ / 电音与有声书，一键装齐；这些「在线音源」是社区维护的插件，琉音只负责把它们接进同一个播放队列。你自己搭的 Subsonic / Navidrome / Airsonic 算另一种东西——「服务器音乐库」，填地址账号就能浏览播放，两条来源可以同时存在。琉音本身不需要注册账号。</p>
       </div>
       <div class="sound-grid">
         <article class="sound-card reveal">
@@ -612,7 +622,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
         <article class="sound-card reveal delay-1">
           <div class="sound-card-kicker"><span>PLUGIN SOURCES</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3v18M3 12h18M5.6 6.4l12.8 11.2M18.4 6.4 5.6 17.6"/></svg></div>
           <div class="source-cloud">
-            <span>网易云</span><span>QQ 音乐</span><span>酷狗</span><span>酷我</span><span>咪咕</span><span>汽水</span><span>B 站</span><span>喜马拉雅</span><span>猫耳</span><span>街声</span><span>+34</span>
+            <span>网易云</span><span>QQ 音乐</span><span>酷狗</span><span>酷我</span><span>咪咕</span><span>汽水</span><span>B 站</span><span>喜马拉雅</span><span>猫耳</span><span>街声</span><span>+55</span>
           </div>
           <div class="source-more"><span>音源市场持续扩充</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" width="13" height="13" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></div>
         </article>
@@ -649,7 +659,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
             <div class="dl-panel-copy">
               <h3>Windows 10 / 11 · x64</h3>
               <p>推荐使用安装版：自动创建桌面与开始菜单快捷方式，支持升级覆盖。Windows 7 / 8 / 8.1 请用下方兼容包，32 位与 64 位都有，界面会自动进入轻量模式。</p>
-              <div class="dl-meta"><span>SETUP 80.7 MB</span><span>PORTABLE 74.2 MB</span><span>WIN7 66.9 / 63.1 MB</span><span>X64 / IA32</span></div>
+              <div class="dl-meta"><span>SETUP 106.7 MB</span><span>PORTABLE 97.3 MB</span><span>WIN7 70.1 / 66.2 MB</span><span>X64 / IA32</span></div>
             </div>
             <div class="dl-actions">
               <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/LiuliMusic-0.42.0-win-x64-setup.exe"><span>下载安装包</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
@@ -662,7 +672,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
             <div class="dl-panel-copy">
               <h3>macOS 11+ · Intel / Apple Silicon</h3>
               <p>Apple Silicon 与 Intel 各自提供 dmg 安装包，也提供 zip 版本。macOS 10.15 及更低版本请用对应的兼容包（10.15 Catalina / 10.13–10.14 High Sierra / 10.11–10.12 El Capitan）；首次打开若被 Gatekeeper 拦截，请在「系统设置 → 隐私与安全性」里允许。</p>
-              <div class="dl-meta"><span>APPLE SILICON</span><span>INTEL</span><span>10.15 / 10.13 / 10.11</span><span>DMG / ZIP</span></div>
+              <div class="dl-meta"><span>APPLE SILICON 109.5 MB</span><span>INTEL 112.7 MB</span><span>10.15 84.4 MB</span><span>10.13 78.0 / 10.11 73.9 MB</span></div>
             </div>
             <div class="dl-actions">
               <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-arm64.dmg"><span>Apple Silicon · dmg</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
@@ -676,7 +686,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
             <div class="dl-panel-copy">
               <h3>Linux · x64</h3>
               <p>主线包支持 Ubuntu 20.04、Debian 10 及更新版本（glibc 2.31+）；标了 glibc 2.17+ 的老发行版包给 CentOS 7、Ubuntu 16.04 这类机器用。AppImage 下载后赋予可执行权限即可运行；deb 适合 Debian / Ubuntu 系发行版；机器上没有 FUSE 的用老发行版 tar.gz，解压即跑，不用挂载。桌面歌词依赖窗口合成器，Wayland 下能力以系统支持为准。</p>
-              <div class="dl-meta"><span>UBUNTU 20.04+</span><span>APPIMAGE</span><span>DEB</span><span>TAR.GZ</span></div>
+              <div class="dl-meta"><span>APPIMAGE 99.8 MB</span><span>DEB 101.0 MB</span><span>老发行版 69.4 / 83.6 MB</span><span>glibc 2.31+ / 2.17+</span></div>
             </div>
             <div class="dl-actions">
               <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0.AppImage"><span>下载 AppImage</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
@@ -688,8 +698,8 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
           <div class="dl-panel" id="panelMobile" role="tabpanel" hidden>
             <div class="dl-panel-copy">
               <h3>Android 7+ / iOS 15+</h3>
-              <p>安卓 7.0 起、iPhone iOS 15 起可直接安装；装好之后在应用里「我的 · 检查更新」就能升级，不用回来找安装包。更老的系统仍可用网页版。安卓下载 APK 直接安装，iPhone 提供 0.42.0 无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签后才能装。</p>
-              <div class="dl-meta"><span>APK 4.9 MB</span><span>IPA 1.6 MB</span><span>ARM64</span><span>离线曲库</span></div>
+              <p>安卓 7.0 起、iPhone iOS 15 起可直接安装；装好之后在应用里「我的 · 检查更新」就能升级（0.42.0 起手机端支持在线更新，启动时也会自动比对版本），不用回来找安装包。更老的系统仍可用网页版。安卓下载 APK 直接安装，iPhone 提供 0.42.0 无签名 IPA，需用 AltStore、Sideloadly 或 Xcode 自签后才能装。</p>
+              <div class="dl-meta"><span>APK 5.1 MB</span><span>IPA 1.8 MB</span><span>ARM64</span><span>应用内检查更新</span></div>
             </div>
             <div class="dl-actions">
               <a class="dl-main" href="https://gh-proxy.org/https://github.com/wj5666619/liuli-music/releases/download/v0.42.0/liuli-music-0.42.0-android-debug.apk"><span>下载 Android APK</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 17v3h16v-3"/></svg></a>
@@ -708,8 +718,8 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
       <div class="release-grid">
         <div class="release-copy reveal">
           <div class="section-no"><span>04</span><span class="rule"></span><span>RELEASE NOTES</span></div>
-          <h2>八项新能力，<br><em>装进一个播放器。</em></h2>
-          <p>0.42.0 是功能版：拼音首字母搜索、列表 A–Z 索引、播放时阻止休眠、手机遥控、相似歌曲续播、Subsonic / Navidrome 音乐库、MusicBrainz 一键补全、CUE 分轨、WebDAV 音频双向同步，一次全部落地。桌面、手机、PWA 共用同一套代码，升级即得。</p>
+          <h2>九项新能力，<br><em>装进一个播放器。</em></h2>
+          <p>0.42.0 是功能版，九项能力一次落地：拼音首字母搜索、列表 A–Z 索引条、播放时阻止休眠、手机遥控、相似续播、服务器音乐库（Subsonic / Navidrome / Airsonic）、MusicBrainz 补全、CUE 分轨、WebDAV 音频同步。桌面、手机、网页共用同一套代码，升级即得。</p>
           <a href="https://github.com/wj5666619/liuli-music/releases/tag/v0.42.0" target="_blank" rel="noopener"><span>在 GitHub 阅读完整说明</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
         </div>
         <div class="release-card reveal delay-1">
@@ -717,11 +727,12 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
           <h3>打 zg 就能搜到「中国风」，手机也能当遥控器。</h3>
           <ul class="release-list">
             <li><i aria-hidden="true"></i><span>拼音首字母搜索：<code>zg</code> / <code>zgf</code> / <code>zhongguo</code> 都能命中「中国风」；20,902 字的首字母表按需加载，21 KB 不进主包。</span></li>
-            <li><i aria-hidden="true"></i><span>列表右侧 A–Z 索引条：超过 24 首才出现，没有的字母自动淡化，点一下滚到该字母第一首；手机端自动隐藏。</span></li>
-            <li><i aria-hidden="true"></i><span>播放时阻止系统休眠：<code>powerSaveBlocker</code> 挡屏幕保护与自动睡眠，暂停、播完、睡眠定时都会立刻释放。</span></li>
+            <li><i aria-hidden="true"></i><span>列表 A–Z 索引条：超过 24 首、窗口宽于 760px 才出现，本列表没有的字母自动淡化，点一下滚到该字母第一首；手机端自动隐藏。</span></li>
+            <li><i aria-hidden="true"></i><span>播放时阻止休眠：<code>powerSaveBlocker</code> 挡屏幕保护与自动睡眠，暂停、播完、睡眠定时都立刻释放；网页端退化为唤醒锁。</span></li>
             <li><i aria-hidden="true"></i><span>手机遥控：手机浏览器打开 <code>http://电脑IP:45123/remote</code>，输 6 位密码即可控制上一首、播放暂停、下一首、音量、进度与喜欢，不经过任何服务器。</span></li>
-            <li><i aria-hidden="true"></i><span>相似续播 + 服务器音乐库：队列快放完时用 Last.fm 补 3 首本地相似曲目；Subsonic / Navidrome / Airsonic 支持专辑浏览与播放。</span></li>
-            <li><i aria-hidden="true"></i><span>MusicBrainz 一键补全（专辑、年份、封面写回标签）、CUE 按 <code>INDEX 01</code> 分轨、WebDAV 音频文件双向同步。</span></li>
+            <li><i aria-hidden="true"></i><span>相似续播：队列快放完时用 Last.fm 补最多 3 首「本地已有」的相似曲目，单曲循环不触发。</span>
+            <li><i aria-hidden="true"></i><span>服务器音乐库：Subsonic / Navidrome / Airsonic，按最新、常听、随机、字母浏览专辑，只读不改库。</span></li></li>
+            <li><i aria-hidden="true"></i><span>MusicBrainz 补全（专辑、年份、封面写回文件标签）、CUE 按 <code>INDEX 01</code> 分轨（共用一份音频，不转码）、WebDAV 音频双向同步（整文件上传，单文件 ≤160 MB）。</span></li>
           </ul>
           <a class="release-link" href="#download"><span>回到下载</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
         </div>
@@ -742,15 +753,31 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
         <div class="faq-list reveal delay-1">
           <details open>
             <summary><span>琉音免费吗？会收集我的数据吗？</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="answer">完全免费，源码以 MIT 协议开放。应用没有账号体系、没有云端同步、没有遥测；曲库、封面、歌词、播放记录和听歌报告都保存在本机。你可以随时导出备份。</div>
+            <div class="answer">完全免费，源码以 MIT 协议开放。应用没有账号体系、没有官方云服务、没有遥测；曲库、封面、歌词、播放记录和听歌报告都存在本机，索引在你的磁盘上，随时可整库导出备份。WebDAV 同步是可选项，读写的是你自己填的存储，不经过我们。</div>
           </details>
           <details>
             <summary><span>歌曲从哪里来？会随安装包附带录音吗？</span><span class="plus" aria-hidden="true"></span></summary>
             <div class="answer">安装包不包含任何版权录音。首次启动会安装国内平台音源与公开音源插件，播放时由插件解析地址；你也可以导入本地文件，或使用自己维护的插件。请遵守所在地区与平台的使用条款。</div>
           </details>
           <details>
-            <summary><span>0.38.8 为什么移除了服务器和 AI？</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="answer">0.38.7 起，琉音删除了 Navidrome / Subsonic / Jellyfin / Emby / Plex 接入，以及本地 AI 控制接口与 4789 端口。应用更轻，也不再常驻任何本地 HTTP 服务；服务器上的音乐文件不会受影响。</div>
+            <summary><span>0.38.8 删掉的服务器和 AI，0.42.0 怎么又回来了？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">0.38.7 曾移除 Navidrome / Subsonic / Jellyfin / Emby / Plex 接入与本地 AI 控制接口。0.42.0 只把其中的服务器音乐库以「只读」方式装回来：需要你自己填地址、账号和密码，只做专辑浏览与播放，不回写评分收藏，也不保留常驻连接。AI 控制接口没有回归；应用平时不监听任何端口，唯一的本地 HTTP 服务是你手动打开「手机遥控」时才在 45123 端口启动，只在局域网、必须输入 6 位密码，关掉开关就停。</div>
+          </details>
+          <details>
+            <summary><span>手机遥控怎么开？安全吗？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">桌面端打开「选项中心 → 手机遥控」，会得到 6 位密码和 <code>http://电脑IP:45123/remote</code> 地址；手机与电脑连同一个 Wi-Fi，浏览器打开地址、输入密码即可控制上一首、播放暂停、下一首、音量、进度、循环与喜欢。指令全部校验密码，不经任何中转服务器；不用时关掉开关，端口立刻释放。</div>
+          </details>
+          <details>
+            <summary><span>「服务器音乐库」和「在线音源」有什么区别？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">在线音源是 65 个社区维护的插件，把各平台的公开接口接进同一个播放队列；服务器音乐库是你自己的 Subsonic / Navidrome / Airsonic，读的是你服务器上的文件。前者靠插件解析地址，后者靠你自己的账号密码直连；两者可以同时装着，播放队列共用。</div>
+          </details>
+          <details>
+            <summary><span>拼音搜索和 A–Z 索引条怎么用？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">搜索框里直接打首字母：<code>zg</code> 或 <code>zgf</code> 命中「中国风」，<code>qlx</code> 命中「七里香」，连写 <code>zhongguo</code> 也认；中文原文匹配优先，拼音只做兜底。列表右侧的 A–Z 条在超过 24 首、窗口宽于 760px 时出现，本列表没有的字母会淡化，点一下滚到该字母第一首。</div>
+          </details>
+          <details>
+            <summary><span>CUE 分轨和 WebDAV 同步要注意什么？</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="answer">CUE 要把 <code>.cue</code> 和它指向的那份音频一起选中导入，按 <code>INDEX 01</code> 拆成虚拟分轨，共用同一个文件，不复制也不转码；重启后需要「音乐文件夹」能读到这份音频才会自动接上。WebDAV 填好地址、账号与目录后可上传当前列表或下载远端音频，整文件上传、没有断点续传，单文件上限 160 MB。</div>
           </details>
           <details>
             <summary><span>Windows 提示「未知发布者」怎么办？</span><span class="plus" aria-hidden="true"></span></summary>
@@ -758,7 +785,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
           </details>
           <details>
             <summary><span>手机能用吗？</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="answer">可以。手机浏览器访问在线体验即可添加到主屏幕，曲库与播放页都能用。桌面歌词、全屏悬浮、全局快捷键等能力属于桌面端。</div>
+            <div class="answer">可以。有 Android 与 iOS 安装包，装好后在应用内「我的 · 检查更新」升级；手机浏览器也能把在线体验添加到主屏幕。手机端是竖屏音乐 App 的布局，底栏播放条、大封面、手势切歌，不照搬桌面版。桌面歌词、全屏悬浮、全局快捷键属于桌面端；手机反过来可以当桌面端的遥控器。</div>
           </details>
         </div>
       </div>
@@ -777,7 +804,7 @@ footer{border-top:1px solid var(--line-soft);padding:64px 0 38px;background:var(
         </div>
       </div>
       <div class="footer-links">
-        <div class="footer-col"><span>PRODUCT</span><a href="#features"><span>界面与曲库</span></a><a href="#modes"><span>游戏 / 听歌模式</span></a><a href="#sources"><span>音源与均衡器</span></a><a href="#download"><span>下载安装</span></a></div>
+        <div class="footer-col"><span>PRODUCT</span><a href="#features"><span>界面与曲库</span></a><a href="#modes"><span>游戏 / 听歌模式</span></a><a href="#sources"><span>音源与均衡器</span></a><a href="#release"><span>0.42.0 更新说明</span></a><a href="#download"><span>下载安装</span></a></div>
         <div class="footer-col"><span>PROJECT</span><a href="https://github.com/wj5666619/liuli-music" target="_blank" rel="noopener"><span>GitHub 仓库 ↗</span></a><a href="https://github.com/wj5666619/liuli-music/releases" target="_blank" rel="noopener"><span>版本发布 ↗</span></a><a href="https://wj5666619.github.io/liuli-music/" target="_blank" rel="noopener"><span>在线体验 ↗</span></a><a href="https://github.com/wj5666619/liuli-music/blob/main/README.md" target="_blank" rel="noopener"><span>使用说明 ↗</span></a></div>
         <div class="footer-col"><span>LEGAL</span><a href="https://github.com/wj5666619/liuli-music/blob/main/LICENSE" target="_blank" rel="noopener"><span>MIT License ↗</span></a><a href="#faq"><span>常见问题</span></a><a href="https://github.com/wj5666619/liuli-music/issues" target="_blank" rel="noopener"><span>反馈问题 ↗</span></a></div>
       </div>
