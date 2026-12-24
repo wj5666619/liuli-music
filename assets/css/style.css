@@ -3086,3 +3086,25 @@ html.ui-mobile .market-row .plug-main span {
   .x-s-artist{display:none}
   .ext-grid{grid-template-columns:1fr}
 }
+
+/* ---------- 0.44.0：参数均衡 / 无障碍聚焦 / 命令面板 ---------- */
+.eq-para{margin-top:8px;border-top:1px solid rgba(127,127,127,.16);padding-top:8px}
+.eq-para-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;opacity:.85}
+.eq-para-list{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-height:150px;overflow:auto}
+.eq-para-row{display:flex;gap:4px;align-items:center;font-size:12px}
+.eq-para-row select,.eq-para-row input{background:transparent;border:1px solid rgba(127,127,127,.28);border-radius:6px;padding:2px 4px;font-size:12px;color:inherit;min-width:0}
+.eq-para-row input{width:56px}
+.eq-para-row .eq-para-del{background:none;border:0;cursor:pointer;opacity:.6;padding:0 3px;font-size:12px}
+.eq-para-empty{font-size:12px;opacity:.55;padding:4px 0}
+.eq-para-row input:focus-visible,.eq-para-row select:focus-visible{outline:2px solid var(--accent,#e8c07a);outline-offset:1px}
+:focus-visible{outline:2px solid var(--accent,#e8c07a);outline-offset:2px}
+.search-history{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px}
+.search-history button{background:rgba(127,127,127,.14);border:0;border-radius:999px;padding:3px 10px;font-size:12px;color:inherit;cursor:pointer}
+.ck-list{display:flex;flex-direction:column;gap:2px;max-height:340px;overflow:auto;margin-top:8px}
+.ck-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;background:none;border:0;color:inherit;text-align:left;width:100%;font-size:13px}
+.ck-item em{opacity:.5;font-size:11px;margin-left:auto}
+.ck-item.active,.ck-item:hover{background:rgba(127,127,127,.16)}
+.chapter-row{display:flex;align-items:center;gap:10px;padding:8px 4px;border-top:1px solid rgba(127,127,127,.14);cursor:pointer;background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;width:100%;text-align:left}
+.chapter-row:hover{background:rgba(127,127,127,.1)}
+.chapter-row.current{color:var(--accent,#e8c07a)}
+.chapter-row span{opacity:.6;font-size:12px;white-space:nowrap}

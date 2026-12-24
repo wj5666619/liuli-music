@@ -11,7 +11,7 @@ const os = require('os');
 const fs = require('fs');
 const crypto = require('crypto');
 const { Readable } = require('stream');
-const { writeAudioTags } = require('./tags.cjs');
+const { writeAudioTags, readMp4Chapters } = require('./tags.cjs');
 const { DiscordPresence } = require('./discord.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -1337,6 +1337,17 @@ ipcMain.handle('tags:write', (_e, payload = {}) => {
     return writeAudioTags(filePath, clean);
   } catch (e) {
     return { ok: false, error: e.message || '写回失败' };
+  }
+});
+
+ipcMain.handle('tags:chapters', async (_e, payload = {}) => {
+  try {
+    const filePath = typeof payload.path === 'string' ? payload.path : '';
+    if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: '文件不存在' };
+    const chapters = await readMp4Chapters(filePath);
+    return { ok: true, chapters };
+  } catch (e) {
+    return { ok: false, error: e.message || '读取章节失败' };
   }
 });
 

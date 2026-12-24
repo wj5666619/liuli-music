@@ -492,4 +492,100 @@ function writeAudioTags(filePath, tags) {
   return { ok: true, backup, madeBackup, size: now.size, mtime: now.mtimeMs };
 }
 
-module.exports = { writeAudioTags, rewriteId3, rewriteFlac, rewriteMp4 };
+/* ---------------- M4B / MP4 章节（chpl） ----------------
+ * chpl 结构：size(4) 'chpl' version+flags(4) reserved(4) count(1)
+ * 之后每条：start(8, 100ns 单位) titleLen(1) title(utf8)
+ * 章节一般挂在 moov/udta/chpl，少数实现挂在 moov/chpl。
+ */
+function mp4Walk(buf, start, end, visit) {
+  let p = start;
+  while (p + 8 <= end) {
+    let size = u32be(buf, p);
+    const type = Buffer.from(buf.subarray(p + 4, p + 8)).toString('latin1');
+    let header = 8;
+    if (size === 1) {
+      if (p + 16 > end) break;
+      const hi = u32be(buf, p + 8);
+      const lo = u32be(buf, p + 12);
+      size = hi * 4294967296 + lo;
+      header = 16;
+    } else if (size === 0) {
+      size = end - p;
+    }
+    if (size < header || p + size > end) break;
+    visit(type, p + header, p + size, p);
+    p += size;
+  }
+}
+
+function findMp4Box(buf, start, end, target, depth = 0) {
+  let found = null;
+  mp4Walk(buf, start, end, (type, bodyStart, bodyEnd) => {
+    if (found) return;
+    if (type === target) { found = { start: bodyStart, end: bodyEnd }; return; }
+    if (depth < 6 && ['moov', 'trak', 'mdia', 'minf', 'stbl', 'udta', 'meta', 'ilst', 'edts', 'tref'].includes(type)) {
+      let inner = bodyStart;
+      if (type === 'meta') inner += 4; // meta 是 fullbox
+      const hit = findMp4Box(buf, inner, bodyEnd, target, depth + 1);
+      if (hit) found = hit;
+    }
+  });
+  return found;
+}
+
+function parseChpl(buf, start, end) {
+  const out = [];
+  if (start + 9 > end) return out;
+  // version+flags 4 字节，之后 4 字节保留，1 字节 count
+  let p = start + 8;
+  const count = buf[p];
+  p += 1;
+  for (let i = 0; i < count && p + 9 <= end; i += 1) {
+    const hi = u32be(buf, p);
+    const lo = u32be(buf, p + 4);
+    p += 8;
+    const startSec = (hi * 4294967296 + lo) / 1e7;
+    const len = buf[p];
+    p += 1;
+    if (p + len > end) break;
+    const title = Buffer.from(buf.subarray(p, p + len)).toString('utf8').replace(/\0/g, '').trim() || `第 ${i + 1} 章`;
+    p += len;
+    out.push({ title, start: Math.max(0, Math.round(startSec * 100) / 100) });
+  }
+  return out;
+}
+
+/** 读文件里的章节；只读头部 64KB 定位 moov，再把 moov 整体读进来（上限 64MB） */
+async function readMp4Chapters(filePath) {
+  const fh = await fs.promises.open(filePath, 'r');
+  try {
+    const stat = await fh.stat();
+    const headLen = Math.min(stat.size, 64 * 1024);
+    const head = Buffer.alloc(headLen);
+    await fh.read(head, 0, headLen, 0);
+    let moov = null;
+    mp4Walk(head, 0, headLen, (type, bodyStart, bodyEnd, boxStart) => {
+      if (type === 'moov') moov = { boxStart, size: bodyEnd - boxStart + 8 };
+    });
+    let buf;
+    if (moov && moov.size <= 64 * 1024 * 1024 && moov.boxStart + moov.size <= stat.size) {
+      buf = Buffer.alloc(moov.size);
+      await fh.read(buf, 0, moov.size, moov.boxStart);
+    } else if (stat.size <= 128 * 1024 * 1024) {
+      buf = Buffer.alloc(stat.size);
+      await fh.read(buf, 0, stat.size, 0);
+    } else {
+      // moov 放在文件尾：读最后 16MB 再找一次
+      const tailLen = Math.min(stat.size, 16 * 1024 * 1024);
+      buf = Buffer.alloc(tailLen);
+      await fh.read(buf, 0, tailLen, stat.size - tailLen);
+    }
+    const chpl = findMp4Box(buf, 0, buf.length, 'chpl');
+    if (!chpl) return [];
+    return parseChpl(buf, chpl.start, chpl.end);
+  } finally {
+    await fh.close().catch(() => {});
+  }
+}
+
+module.exports = { writeAudioTags, rewriteId3, rewriteFlac, rewriteMp4, readMp4Chapters };

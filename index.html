@@ -412,6 +412,20 @@
     <span>音量标准化（ReplayGain）</span>
     <em id="rgInfo">当前曲目没有增益标签</em>
   </label>
+  <label class="eq-rg">
+    <input type="checkbox" id="skipSilenceToggle">
+    <span>跳过静音</span>
+    <em>有声书 / 播客的长静音自动跳过（仅本地文件）</em>
+  </label>
+  <label class="eq-rg">
+    <input type="checkbox" id="loudNormToggle">
+    <span>音量一致性（压限）</span>
+    <em>把忽大忽小的段落拉平，现场录音与播客更明显</em>
+  </label>
+  <div class="eq-para" id="eqPara">
+    <div class="eq-para-head"><strong>参数均衡</strong><button class="mini-link" id="eqParaAdd">加一条</button></div>
+    <div class="eq-para-list" id="eqParaList"></div>
+  </div>
   <div class="eq-foot">
     <span id="eqHint">拖动推子调整各频段增益，实时生效</span>
     <button class="mini-link" id="eqReset">恢复平直</button>

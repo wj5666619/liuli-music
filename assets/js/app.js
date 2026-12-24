@@ -74,7 +74,7 @@ async function ensurePluginDeps(code) {
 
 const $ = id => document.getElementById(id);
 let audio = $('audio');
-const APP_VERSION = '0.43.0';
+const APP_VERSION = '0.44.0';
 const UA_TEXT = navigator.userAgent || '';
 const DEVICE_MEMORY_GB = Number(navigator.deviceMemory || 8);
 const CPU_CORES = Number(navigator.hardwareConcurrency || 4);
@@ -261,6 +261,10 @@ const state = {
   abActive: false,
   crossfade: true,
   gapless: true,
+  skipSilence: false,
+  loudNorm: false,
+  paraEq: [],
+  searchHistory: [],
   connections: {
     lastfm: { enabled: true, apiKey: '', sharedSecret: '', sessionKey: '', username: '', token: '' },
     listenbrainz: { enabled: true, token: '', username: '' },
@@ -8283,6 +8287,9 @@ function openPluginManager() {
 
 /* ---------------- 均衡器 ---------------- */
 let eqNodes = [];
+let paraNodes = [];
+let preAnalyser = null;
+let compNode = null;
 
 function eqGainValue(i) {
   return state.eqEnabled ? (state.eqGains[i] || 0) : 0;
@@ -8290,7 +8297,54 @@ function eqGainValue(i) {
 
 function applyEq() {
   eqNodes.forEach((n, i) => { n.gain.value = eqGainValue(i); });
+  paraNodes.forEach((n, i) => {
+    const f = (state.paraEq || [])[i];
+    if (!f) return;
+    n.gain.value = clamp(Number(f.gain) || 0, -18, 18);
+    n.frequency.value = clamp(Number(f.fc) || 1000, 20, 20000);
+    n.Q.value = clamp(Number(f.q) || 0.7, 0.1, 12);
+  });
+  applyLoudNorm();
   paintEqUi();
+  if (typeof paintParaEq === 'function') paintParaEq();
+}
+
+function paraTypeOf(type) {
+  const t = String(type || 'PK').toUpperCase();
+  if (t === 'LS') return 'lowshelf';
+  if (t === 'HS') return 'highshelf';
+  return 'peaking';
+}
+
+/** 按 state.paraEq 重建参数滤波器，串在 10 段图形 EQ 之后 */
+function rebuildParaEq() {
+  if (!graphReady || !actx || !preAnalyser) return;
+  const lastEq = eqNodes[eqNodes.length - 1] || null;
+  try { if (lastEq) lastEq.disconnect(); } catch (e) { /* ignore */ }
+  paraNodes.forEach(n => { try { n.disconnect(); } catch (e) { /* ignore */ } });
+  paraNodes = (state.paraEq || []).slice(0, 12).map(f => {
+    const n = actx.createBiquadFilter();
+    n.type = paraTypeOf(f.type);
+    n.frequency.value = clamp(Number(f.fc) || 1000, 20, 20000);
+    n.Q.value = clamp(Number(f.q) || 0.7, 0.1, 12);
+    n.gain.value = clamp(Number(f.gain) || 0, -18, 18);
+    return n;
+  });
+  let prev = lastEq;
+  paraNodes.forEach(n => { if (prev) prev.connect(n); prev = n; });
+  if (prev) prev.connect(preAnalyser);
+  applyEq();
+}
+
+/** 音量一致性：压限；关掉时把 ratio 归 1 等于旁路 */
+function applyLoudNorm() {
+  if (!compNode) return;
+  const on = !!state.loudNorm;
+  compNode.threshold.value = on ? -18 : 0;
+  compNode.knee.value = on ? 8 : 0;
+  compNode.ratio.value = on ? 3.5 : 1;
+  compNode.attack.value = 0.004;
+  compNode.release.value = 0.24;
 }
 
 function paintEqUi() {
@@ -9448,18 +9502,24 @@ function ensureGraph() {
     const head = eqNodes[0] || analyser;
     srcNodes.forEach(n => n.connect(head));
     let node = head;
+    preAnalyser = actx.createGain();
+    preAnalyser.gain.value = 1;
     if (head !== analyser) {
       for (let i = 1; i < eqNodes.length; i++) {
         node.connect(eqNodes[i]);
         node = eqNodes[i];
       }
-      node.connect(analyser);
+      node.connect(preAnalyser);
     }
+    preAnalyser.connect(analyser);
+    compNode = actx.createDynamicsCompressor();
     analyser.connect(gainNode);
-    gainNode.connect(actx.destination);
+    gainNode.connect(compNode);
+    compNode.connect(actx.destination);
     freqData = new Uint8Array(analyser.frequencyBinCount);
     graphReady = true;
     applyEq();
+    rebuildParaEq();
   } catch (e) {
     console.warn('音频图初始化失败', e);
   }
@@ -9738,7 +9798,7 @@ async function loadTrack(t, autoplay = true, skipFade = false) {
     audioSrcUrl = URL.createObjectURL(t.file);
     audio.src = audioSrcUrl;
   }
-  el.playbackRate = state.rate;
+  el.playbackRate = trackRate(t);
   el.volume = !isRemote && state.crossfade && autoplay ? 0 : targetVolume;
 
   state.currentId = t.id;
@@ -10109,13 +10169,41 @@ function cycleMode() {
   setPlayMode(state.mode === 'list' ? 'one' : state.mode === 'one' ? 'shuffle' : 'list');
 }
 
-function setPlayRate(rate, announce = true, persist = true) {
+/* 逐曲倍速：曲目自己有 rate 就用它，否则用全局默认 */
+function trackRate(t) {
+  const v = Number(t && t.rate);
+  return Number.isFinite(v) && v > 0 ? clamp(v, 0.5, 2) : state.rate;
+}
+
+function applyTrackRate(t) {
+  const el = player();
+  const rate = trackRate(t);
+  el.playbackRate = rate;
+  if (graphReady) audio.playbackRate = rate;
+  if (spareAudio) spareAudio.playbackRate = rate;
+  $('nbRate').textContent = `${rate}×`;
+  $('ovRate').textContent = `${rate}×`;
+}
+
+function setPlayRate(rate, announce = true, persist = true, perTrack = false) {
   const next = Math.round(clamp(Number(rate) || 1, 0.5, 2) * 100) / 100;
   state.rate = next;
   player().playbackRate = next;
   if (graphReady) audio.playbackRate = next;
   if (spareAudio) spareAudio.playbackRate = next;
   if (persist) saveSetting('rate', next);
+  // 播放中改倍速：这一首单独记住（播客 / 有声书常用 1.5–2×，音乐保持 1×）
+  if (perTrack) {
+    const t = currentTrack();
+    if (t) {
+      t.rate = next;
+      if (!t.remote) dbPut('tracks', t).catch(() => {});
+      $('nbRate').textContent = `${next}×`;
+      $('ovRate').textContent = `${next}×`;
+      if (announce) toast(`这一首按 ${next}× 播放，已单独记住`);
+      return;
+    }
+  }
   $('nbRate').textContent = `${next}×`;
   $('ovRate').textContent = `${next}×`;
   if (announce) toast(`播放速度：${next}×`);
@@ -10123,7 +10211,41 @@ function setPlayRate(rate, announce = true, persist = true) {
 
 function cycleRate() {
   const seq = [1, 1.25, 1.5, 2, 0.75];
-  setPlayRate(seq[(seq.indexOf(state.rate) + 1) % seq.length] || 1);
+  const cur = trackRate(currentTrack());
+  setPlayRate(seq[(seq.indexOf(cur) + 1) % seq.length] || 1, true, true, true);
+}
+
+/* ---------------- 跳过静音 + 音量一致性 ---------------- */
+let skipSilenceBuf = null;
+let silenceSince = 0;
+let lastSkipAt = 0;
+let skipBudget = 0;
+
+function skipSilenceTick() {
+  if (!state.skipSilence || !graphReady || remoteMode || !state.playing) { silenceSince = 0; return; }
+  const el = player();
+  if (!el || !el.src || el.paused) { silenceSince = 0; return; }
+  try {
+    if (!skipSilenceBuf || skipSilenceBuf.length !== analyser.fftSize) skipSilenceBuf = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(skipSilenceBuf);
+    let sum = 0;
+    for (let i = 0; i < skipSilenceBuf.length; i += 1) {
+      const v = (skipSilenceBuf[i] - 128) / 128;
+      sum += v * v;
+    }
+    const rms = Math.sqrt(sum / skipSilenceBuf.length);
+    if (rms > 0.006) { silenceSince = 0; skipBudget = 0; return; }
+    const now = Date.now();
+    if (!silenceSince) { silenceSince = now; return; }
+    if (now - silenceSince < 1200 || now - lastSkipAt < 800) return;
+    if (skipBudget >= 15) return; // 一次静音最多跳 30 秒
+    const dur = Number(el.duration) || 0;
+    if (dur && el.currentTime > dur - 5) return;
+    lastSkipAt = now;
+    skipBudget += 1;
+    silenceSince = now;
+    el.currentTime = Math.min((dur || el.currentTime + 2) - 1, el.currentTime + 2);
+  } catch (e) { /* ignore */ }
 }
 
 function setCrossfade(on, announce = true) {
@@ -13124,6 +13246,9 @@ function backupSettingsSnapshot() {
     eqPreset: state.eqPreset,
     eqEnabled: state.eqEnabled,
     rgEnabled: state.rgEnabled,
+    skipSilence: !!state.skipSilence,
+    loudNorm: !!state.loudNorm,
+    paraEq: (state.paraEq || []).map(f => ({ type: f.type, fc: f.fc, gain: f.gain, q: f.q })),
     crossfade: state.crossfade,
     gapless: state.gapless,
     aggregateOnline: state.aggregateOnline,
@@ -16937,6 +17062,20 @@ async function boot() {
     if (settings.eqPreset) state.eqPreset = settings.eqPreset;
     if (typeof settings.eqEnabled === 'boolean') state.eqEnabled = settings.eqEnabled;
     if (typeof settings.rgEnabled === 'boolean') state.rgEnabled = settings.rgEnabled;
+    if (typeof settings.skipSilence === 'boolean') state.skipSilence = settings.skipSilence;
+    if (typeof settings.loudNorm === 'boolean') state.loudNorm = settings.loudNorm;
+    if (Array.isArray(settings.searchHistory)) state.searchHistory = settings.searchHistory.filter(v => typeof v === 'string' && v.trim()).slice(0, 8);
+    if (Array.isArray(settings.paraEq)) {
+      state.paraEq = settings.paraEq
+        .filter(f => f && typeof f === 'object')
+        .slice(0, 12)
+        .map(f => ({
+          type: ['PK', 'LS', 'HS'].includes(String(f.type || '').toUpperCase()) ? String(f.type).toUpperCase() : 'PK',
+          fc: clamp(Number(f.fc) || 1000, 20, 20000),
+          gain: clamp(Number(f.gain) || 0, -18, 18),
+          q: clamp(Number(f.q) || 0.7, 0.1, 12)
+        }));
+    }
     if (settings.webdav && typeof settings.webdav === 'object') {
       state.webdav = {
         url: String(settings.webdav.url || ''),
@@ -17018,6 +17157,7 @@ async function boot() {
   applyVolume();
   renderSleep();
   heartbeat.add(1000, checkSleepTimer);
+  heartbeat.add(400, skipSilenceTick);
   renderNav();
   downloadQueueLoad();
   renderAll();
@@ -17205,6 +17345,8 @@ async function boot() {
     importPluginLine, installPluginLinks, handlePluginOpenPayload, pluginInstallTargets, installPluginSubscription, pluginSecurityScan,
     audioFingerprint, fingerprintGroups, removeDuplicateGroups, openPluginManager, openLanModal,
     openListeningReport, statTick, statFlush, downloadReportCard,
+    openYearRecap, openChaptersModal, openCommandPalette, downloadPodcastEpisode, podcastExportOpml, podcastImportOpml, paintParaEq, pushSearchHistory,
+    openPodcastModal, podcastTrack,
     applyLibraryBackup, openBackupExportModal, openBackupImportPreview, importLibraryBackup, openBackupModal, BACKUP_DEFAULTS,
     importThemeFile, normalizeImportedTheme, applyCustomVars, themePack, allThemePacks,
     dailyMix, homeContinue, homeNewTracks, homeArtists, playHomeMix, playHomeContinue,
@@ -17271,7 +17413,7 @@ Promise.resolve()
   .finally(() => { if (window.__liuliBootGuard) clearTimeout(window.__liuliBootGuard); });
 
 /* ==========================================================================
- * 琉音 0.43.0 扩展包
+ * 琉音 0.44.0 扩展包
  * 这一整段都在 app.js 的模块作用域里执行，可以复用上面的 state / 播放器 / 弹窗。
  * 新增能力：
  *   1 拼音首字母搜索 + 列表字母索引条
@@ -18530,7 +18672,7 @@ function extTick() {
 setInterval(extTick, 1000);
 
 window.__liuliExt = {
-  version: '0.43.0',
+  version: '0.44.0',
   cfg: extCfg,
   py: pyInitials,
   mqMatch,
@@ -18547,3 +18689,655 @@ window.__liuliExt = {
   refreshAlphaBar
 };
 
+
+/* ================= 0.44.0 扩展包 =================
+ * 1) 参数均衡编辑器  2) 跳过静音 / 音量一致性  3) M4B 章节
+ * 4) 播客增强（倍速、跳片头、下载、OPML）  5) 听歌报告  6) 搜索历史 + Ctrl+K 命令面板
+ */
+
+/* ---------- 1. 参数均衡 ---------- */
+const PARA_TYPES = [['PK', '峰值'], ['LS', '低架'], ['HS', '高架']];
+
+function paintParaEq() {
+  const list = $('eqParaList');
+  if (list) {
+    const rows = state.paraEq || [];
+    if (!rows.length) {
+      list.dataset.rendered = '0';
+      list.innerHTML = '<div class="eq-para-empty">还没有滤波器，点「加一条」或导入 AutoEQ</div>';
+    } else if (list.dataset.rendered !== String(rows.length)) {
+      list.dataset.rendered = String(rows.length);
+      const opts = f => PARA_TYPES.map(([v, l]) => `<option value="${v}"${f.type === v ? ' selected' : ''}>${l}</option>`).join('');
+      list.innerHTML = rows.map((f, i) => '<div class="eq-para-row" data-para-row="' + i + '">'
+        + '<select data-para="type">' + opts(f) + '</select>'
+        + `<input data-para="fc" type="number" min="20" max="20000" step="10" value="${Math.round(Number(f.fc) || 1000)}" title="中心频率 Hz">`
+        + `<input data-para="gain" type="number" min="-18" max="18" step="0.5" value="${Number(f.gain) || 0}" title="增益 dB">`
+        + `<input data-para="q" type="number" min="0.1" max="12" step="0.1" value="${Number(f.q) || 0.7}" title="Q 值">`
+        + `<button class="eq-para-del" data-para-del="${i}" title="删除">✕</button>`
+        + '</div>').join('');
+    }
+  }
+  const ss = $('skipSilenceToggle');
+  if (ss) ss.checked = !!state.skipSilence;
+  const ln = $('loudNormToggle');
+  if (ln) ln.checked = !!state.loudNorm;
+}
+
+(function initParaEqUi() {
+  const list = $('eqParaList');
+  if (list) {
+    list.addEventListener('input', e => {
+      const row = e.target.closest('[data-para-row]');
+      const key = e.target.dataset ? e.target.dataset.para : '';
+      if (!row || !key) return;
+      const f = (state.paraEq || [])[Number(row.dataset.paraRow)];
+      if (!f) return;
+      if (key === 'type') f.type = ['PK', 'LS', 'HS'].includes(e.target.value) ? e.target.value : 'PK';
+      else if (key === 'fc') f.fc = clamp(Number(e.target.value) || 1000, 20, 20000);
+      else if (key === 'gain') f.gain = clamp(Number(e.target.value) || 0, -18, 18);
+      else if (key === 'q') f.q = clamp(Number(e.target.value) || 0.7, 0.1, 12);
+      saveSetting('paraEq', state.paraEq);
+      rebuildParaEq();
+    });
+    list.addEventListener('click', e => {
+      const del = e.target.closest('[data-para-del]');
+      if (!del) return;
+      state.paraEq.splice(Number(del.dataset.paraDel), 1);
+      saveSetting('paraEq', state.paraEq);
+      list.dataset.rendered = '';
+      paintParaEq();
+      rebuildParaEq();
+    });
+  }
+  const add = $('eqParaAdd');
+  if (add) add.onclick = () => {
+    if ((state.paraEq || []).length >= 12) { toast('最多 12 条滤波器', true); return; }
+    state.paraEq = [...(state.paraEq || []), { type: 'PK', fc: 1000, gain: 3, q: 1 }];
+    saveSetting('paraEq', state.paraEq);
+    if (list) list.dataset.rendered = '';
+    paintParaEq();
+    rebuildParaEq();
+    toast('加了一条峰值滤波器，拖动数值实时生效');
+  };
+})();
+
+/* ---------- 2. 跳过静音 / 音量一致性开关 ---------- */
+(function initAudioExtras() {
+  const ss = $('skipSilenceToggle');
+  if (ss) ss.onchange = () => {
+    state.skipSilence = !!ss.checked;
+    saveSetting('skipSilence', state.skipSilence);
+    silenceSince = 0;
+    skipBudget = 0;
+    toast(state.skipSilence ? '跳过静音：开（本地文件生效）' : '跳过静音：关');
+  };
+  const ln = $('loudNormToggle');
+  if (ln) ln.onchange = () => {
+    state.loudNorm = !!ln.checked;
+    saveSetting('loudNorm', state.loudNorm);
+    applyLoudNorm();
+    toast(state.loudNorm ? '音量一致性：开（压限 3.5:1）' : '音量一致性：关');
+  };
+})();
+
+/* ---------- 3. M4B / MP4 章节 ---------- */
+function chapterExt(t) {
+  return String(t && (t.fileName || t.path) || '').split('.').pop().toLowerCase();
+}
+
+async function loadChapters(t) {
+  if (!t || t.remote) return [];
+  if (Array.isArray(t._chapters)) return t._chapters;
+  if (!['m4b', 'm4a', 'mp4', 'm4r', 'aac'].includes(chapterExt(t))) return [];
+  if (!window.liuliDesktop?.readChapters) return [];
+  const filePath = t.absPath || desktopPathFor(t.file);
+  if (!filePath) return [];
+  try {
+    const r = await window.liuliDesktop.readChapters(filePath);
+    if (!r?.ok || !Array.isArray(r.chapters)) return [];
+    t._chapters = r.chapters;
+    return r.chapters;
+  } catch (e) {
+    return [];
+  }
+}
+
+async function openChaptersModal(t = currentTrack()) {
+  if (!t) { toast('先播一首有声书（m4b / mp4）', true); return; }
+  const chapters = await loadChapters(t);
+  if (!chapters.length) {
+    toast('这首没有章节信息（只有带 chpl 的 m4b / mp4 才有）', true, 3200);
+    return;
+  }
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card';
+  card.innerHTML = `<h3>章节 · ${esc(t.title || '')}</h3>
+    <div class="options-hint">共 ${chapters.length} 章，点一行跳到该章。</div>
+    <div id="chapterList"></div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>`;
+  const list = card.querySelector('#chapterList');
+  const render = () => {
+    const cur = player().currentTime || 0;
+    list.replaceChildren();
+    chapters.forEach((c, i) => {
+      const next = chapters[i + 1];
+      const isCur = cur >= c.start - 0.5 && (!next || cur < next.start);
+      const btn = document.createElement('button');
+      btn.className = `chapter-row${isCur ? ' current' : ''}`;
+      btn.innerHTML = `<strong style="flex:1;min-width:80px">${esc(c.title)}</strong><span>${fmtPodTime(c.start)}</span>`;
+      btn.onclick = () => {
+        const el = player();
+        if (!el.src) { toast('还没有加载音频', true); return; }
+        el.currentTime = c.start;
+        toast(`跳到：${c.title}`);
+        render();
+      };
+      list.append(btn);
+    });
+  };
+  render();
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+}
+
+/* 右键菜单加「章节」 */
+const _showCtxMenuChap = showCtxMenu;
+showCtxMenu = function (t, x, y) {
+  _showCtxMenuChap.call(this, t, x, y);
+  try {
+    const m = $('ctxMenu');
+    if (!t || !m) return;
+    const danger = m.querySelector('[data-ctx="del"]');
+    const put = (id, html) => {
+      const btn = document.createElement('button');
+      btn.dataset.ctx = id;
+      btn.innerHTML = html;
+      if (danger) m.insertBefore(btn, danger); else m.appendChild(btn);
+    };
+    let added = false;
+    if (!t.remote && ['m4b', 'mp4', 'm4a', 'm4r'].includes(chapterExt(t)) && !m.querySelector('[data-ctx="chap"]')) {
+      put('chap', '章节列表');
+      added = true;
+    }
+    if (Number(t.rate) > 0 && !m.querySelector('[data-ctx="rateFollow"]')) {
+      put('rateFollow', `倍速跟随全局（当前 ${t.rate}×）`);
+      added = true;
+    }
+    if (added) {
+      const w = m.offsetWidth, h = m.offsetHeight;
+      m.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
+      m.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
+    }
+  } catch (e) { /* ignore */ }
+};
+const _runCtxActionChap = runCtxAction;
+runCtxAction = async function (action) {
+  if (action === 'chap') {
+    const t = ctxTarget;
+    hideCtxMenu();
+    if (t) await openChaptersModal(t);
+    return;
+  }
+  if (action === 'rateFollow') {
+    const t = ctxTarget;
+    hideCtxMenu();
+    if (!t) return;
+    delete t.rate;
+    if (t.source !== 'online') dbPut('tracks', t).catch(() => {});
+    const cur = currentTrack();
+    if (cur && cur.id === t.id) {
+      const el = player();
+      if (el) el.playbackRate = clamp(Number(state.rate) || 1, 0.5, 2);
+    }
+    toast('这首跟随全局倍速了');
+    return;
+  }
+  return _runCtxActionChap.call(this, action);
+};
+
+/* ---------- 4. 播客增强 ---------- */
+function podcastTrack(feed, ep) {
+  const id = `pod-${String(ep.guid || ep.title).slice(0, 110)}`;
+  return {
+    id,
+    title: ep.title,
+    artist: feed.title,
+    album: '播客',
+    url: ep.audio,
+    cover: ep.cover || feed.image || '',
+    duration: ep.duration || 0,
+    remote: true,
+    quality: 'podcast',
+    colors: hashPalette(ep.title || 'podcast'),
+    addedAt: Date.now(),
+    pageUrl: ep.audio,
+    sourceName: feed.title || '播客',
+    rate: Number(feed.speed) > 0 ? Number(feed.speed) : undefined
+  };
+}
+
+playPodcastEpisode = function (feed, ep) {
+  const t = podcastTrack(feed, ep);
+  onlineMap.set(t.id, t);
+  state.queue = [t.id];
+  state.qIndex = 0;
+  const resume = podcastPos(t.id);
+  const skip = clamp(Number(feed.skipIntro) || 0, 0, 300);
+  const seekTo = resume > 10 ? resume : (skip > 0 ? skip : 0);
+  if (seekTo > 0) {
+    const el = player();
+    const seekOnce = () => {
+      try { el.currentTime = Math.max(0, Math.min(seekTo, (el.duration || seekTo + 5) - 2)); } catch (e) { /* ignore */ }
+    };
+    el.addEventListener('loadedmetadata', seekOnce, { once: true });
+    setTimeout(seekOnce, 2500);
+  }
+  loadTrack(t, true);
+  hidePodcastModal();
+  const bits = [];
+  if (resume > 10) bits.push(`从 ${fmtPodTime(resume)} 继续`);
+  else if (skip > 0) bits.push(`跳过片头 ${skip}s`);
+  if (Number(feed.speed) > 0) bits.push(`${feed.speed}×`);
+  toast(`正在播放：${ep.title}${bits.length ? ` · ${bits.join(' · ')}` : ''}`);
+}
+
+function downloadPodcastEpisode(feed, ep) {
+  const t = podcastTrack(feed, ep);
+  onlineMap.set(t.id, t);
+  const task = downloadOnline(t);
+  if (task) toast(`已加入下载：${ep.title}`, false, 2600);
+}
+
+function podcastExportOpml() {
+  const feeds = podcastFeeds();
+  if (!feeds.length) { toast('还没有订阅可以导出', true); return; }
+  const body = feeds.map(f => `    <outline type="rss" text="${esc(f.title || f.url)}" title="${esc(f.title || f.url)}" xmlUrl="${esc(f.url)}"/>`).join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>琉音播客订阅</title></head>\n  <body>\n${body}\n  </body>\n</opml>\n`;
+  const blob = new Blob([xml], { type: 'text/x-opml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `liuli-podcasts-${new Date().toISOString().slice(0, 10)}.opml`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast(`已导出 ${feeds.length} 个订阅`);
+}
+
+async function podcastImportOpml(text) {
+  const urls = [...String(text || '').matchAll(/xmlUrl\s*=\s*["']([^"']+)["']/gi)]
+    .map(m => m[1].replace(/&amp;/g, '&'))
+    .filter(u => /^https?:\/\//i.test(u));
+  if (!urls.length) { toast('这个文件里没有 xmlUrl 订阅项', true); return; }
+  const exists = new Set(podcastFeeds().map(f => f.url));
+  const fresh = [...new Set(urls)].filter(u => !exists.has(u));
+  if (!fresh.length) { toast('这些订阅都已经在了'); return; }
+  savePodcastFeeds([...fresh.map(url => ({ url, title: '', image: '', addedAt: Date.now() })), ...podcastFeeds()]);
+  toast(`导入 ${fresh.length} 个订阅，正在拉取标题`);
+  for (const url of fresh.slice(0, 20)) {
+    try {
+      const data = await podcastLoadFeed({ url, title: '' }, true);
+      const cur = podcastFeeds().find(f => f.url === url);
+      if (cur) { cur.title = data.title; cur.image = data.image; }
+    } catch (e) { /* 单个失败不影响其它 */ }
+  }
+  savePodcastFeeds(podcastFeeds());
+  if (!$('modal').hidden) openPodcastModal();
+}
+
+openPodcastModal = function () {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card';
+  const feeds = podcastFeeds();
+  card.innerHTML = `
+    <h3>播客 / 有声书</h3>
+    <p class="options-hint">订阅 RSS 或 Atom 地址，列最新 60 集；每个源可单独设倍速和片头跳过，单集可下载。</p>
+    <div style="display:flex;gap:8px;margin:10px 0 12px;flex-wrap:wrap">
+      <input id="podUrl" type="url" placeholder="https://example.com/feed.xml" style="flex:1;min-width:200px" spellcheck="false">
+      <button class="btn primary" data-pod-add>订阅</button>
+      <button class="mini-link" data-pod-opml-in>导入 OPML</button>
+      <button class="mini-link" data-pod-opml-out>导出 OPML</button>
+      <input type="file" id="podOpmlFile" accept=".opml,.xml,text/xml,text/x-opml" hidden>
+    </div>
+    <div id="podFeeds"></div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button></div>`;
+  const list = card.querySelector('#podFeeds');
+  const addBox = card.querySelector('#podUrl');
+  const opmlFile = card.querySelector('#podOpmlFile');
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+
+  card.querySelector('[data-pod-opml-out]').onclick = podcastExportOpml;
+  card.querySelector('[data-pod-opml-in]').onclick = () => opmlFile.click();
+  opmlFile.onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try { await podcastImportOpml(await f.text()); } catch (err) { toast(`导入失败：${err.message || err}`, true); }
+  };
+
+  const renderFeeds = () => {
+    const now = podcastFeeds();
+    list.replaceChildren();
+    if (!now.length) {
+      const empty = document.createElement('div');
+      empty.className = 'options-hint';
+      empty.textContent = '还没有订阅，先粘一个 RSS 地址。';
+      list.append(empty);
+      return;
+    }
+    now.forEach(feed => {
+      const row = document.createElement('div');
+      row.style.cssText = 'border:1px solid rgba(127,127,127,.22);border-radius:10px;padding:10px 12px;margin-bottom:10px';
+      const speedOpts = [0, 1, 1.1, 1.25, 1.5, 1.75, 2].map(v => `<option value="${v}"${Number(feed.speed || 0) === v ? ' selected' : ''}>${v ? `${v}×` : '默认'}</option>`).join('');
+      row.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <strong style="flex:1;min-width:150px">${esc(feed.title || feed.url)}</strong>
+          <button class="mini-link" data-pod-open>展开</button>
+          <button class="mini-link" data-pod-refresh>刷新</button>
+          <button class="mini-link" data-pod-del>取消订阅</button>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:12px">
+          <span style="opacity:.6">默认倍速</span>
+          <select data-pod-speed style="background:transparent;border:1px solid rgba(127,127,127,.28);border-radius:6px;padding:2px 4px;color:inherit">${speedOpts}</select>
+          <span style="opacity:.6">跳过片头</span>
+          <input data-pod-skip type="number" min="0" max="300" step="5" value="${clamp(Number(feed.skipIntro) || 0, 0, 300)}" style="width:64px;background:transparent;border:1px solid rgba(127,127,127,.28);border-radius:6px;padding:2px 4px;color:inherit"> 秒
+        </div>
+        <div class="options-hint" style="margin-top:6px;word-break:break-all">${esc(feed.url)}</div>
+        <div data-pod-eps hidden style="margin-top:8px"></div>`;
+      const eps = row.querySelector('[data-pod-eps]');
+      const openBtn = row.querySelector('[data-pod-open]');
+      row.querySelector('[data-pod-speed]').onchange = e => {
+        const cur = podcastFeeds().find(f => f.url === feed.url);
+        if (!cur) return;
+        cur.speed = Number(e.target.value) || 0;
+        savePodcastFeeds(podcastFeeds());
+        toast(cur.speed ? `这个源默认 ${cur.speed}×` : '这个源恢复默认倍速');
+      };
+      row.querySelector('[data-pod-skip]').onchange = e => {
+        const cur = podcastFeeds().find(f => f.url === feed.url);
+        if (!cur) return;
+        cur.skipIntro = clamp(Number(e.target.value) || 0, 0, 300);
+        savePodcastFeeds(podcastFeeds());
+        toast(cur.skipIntro ? `这个源跳过片头 ${cur.skipIntro} 秒` : '已取消片头跳过');
+      };
+      const fill = async (force = false) => {
+        eps.hidden = false;
+        eps.textContent = '正在拉取…';
+        try {
+          const data = await podcastLoadFeed(feed, force);
+          if (data.title && data.title !== feed.title) {
+            const cur = podcastFeeds().find(f => f.url === feed.url);
+            if (cur) { cur.title = data.title; cur.image = data.image || cur.image; savePodcastFeeds(podcastFeeds()); }
+          }
+          eps.replaceChildren();
+          if (!data.episodes.length) {
+            eps.textContent = '这个源里没有找到可播放的单集（enclosure / link 都为空）';
+            return;
+          }
+          data.episodes.forEach(ep => {
+            const item = document.createElement('div');
+            item.style.cssText = 'padding:8px 0;border-top:1px solid rgba(127,127,127,.14)';
+            const pos = podcastPos(`pod-${String(ep.guid).slice(0, 110)}`);
+            item.innerHTML = `
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="mini-link" data-pod-play style="flex:0 0 auto">播放</button>
+                <button class="mini-link" data-pod-dl style="flex:0 0 auto">下载</button>
+                <span style="flex:1;min-width:110px">${esc(ep.title)}</span>
+                <span style="opacity:.6;font-size:12px;white-space:nowrap">${[ep.duration ? fmtPodTime(ep.duration) : '', pos > 10 ? `续 ${fmtPodTime(pos)}` : ''].filter(Boolean).join(' · ')}</span>
+              </div>
+              ${ep.published ? `<div style="opacity:.5;font-size:12px;margin-top:2px">${esc(ep.published)}</div>` : ''}`;
+            item.querySelector('[data-pod-play]').onclick = () => playPodcastEpisode(feed, ep);
+            item.querySelector('[data-pod-dl]').onclick = () => downloadPodcastEpisode(feed, ep);
+            eps.append(item);
+          });
+        } catch (e) {
+          eps.textContent = `拉取失败：${e.message || e}`;
+        }
+      };
+      openBtn.onclick = () => {
+        if (!eps.hidden) { eps.hidden = true; openBtn.textContent = '展开'; return; }
+        openBtn.textContent = '收起';
+        fill(false);
+      };
+      row.querySelector('[data-pod-refresh]').onclick = () => fill(true);
+      row.querySelector('[data-pod-del]').onclick = () => {
+        savePodcastFeeds(podcastFeeds().filter(f => f.url !== feed.url));
+        podcastCache.delete(feed.url);
+        renderFeeds();
+        toast('已取消订阅');
+      };
+      list.append(row);
+    });
+  };
+
+  const addFeed = async () => {
+    const url = String(addBox.value || '').trim();
+    if (!/^https?:\/\//i.test(url)) { toast('填一个 http(s) 开头的 RSS 地址', true); return; }
+    if (podcastFeeds().some(f => f.url === url)) { toast('这个源已经订阅过了'); return; }
+    addBox.value = '';
+    savePodcastFeeds([{ url, title: '', image: '', addedAt: Date.now() }, ...podcastFeeds()]);
+    renderFeeds();
+    try {
+      const data = await podcastLoadFeed({ url, title: '' }, true);
+      const cur = podcastFeeds().find(f => f.url === url);
+      if (cur) { cur.title = data.title; cur.image = data.image; }
+      savePodcastFeeds(podcastFeeds());
+      renderFeeds();
+      toast(`已订阅：${data.title}（${data.episodes.length} 集）`);
+    } catch (e) {
+      toast(`订阅失败：${e.message || e}`, true);
+    }
+  };
+  card.querySelector('[data-pod-add]').onclick = addFeed;
+  addBox.onkeydown = e => { if (e.key === 'Enter') addFeed(); };
+  renderFeeds();
+}
+
+/* ---------- 5. 听歌报告 ---------- */
+function openYearRecap(year = new Date().getFullYear()) {
+  const tracks = state.tracks || [];
+  const from = new Date(`${year}-01-01T00:00:00`).getTime();
+  const to = new Date(`${year + 1}-01-01T00:00:00`).getTime();
+  const yearTracks = tracks.filter(t => (Number(t.lastPlayed) || 0) >= from && (Number(t.lastPlayed) || 0) < to);
+  const totalPlays = tracks.reduce((n, t) => n + (Number(t.plays) || 0), 0);
+  const totalSec = tracks.reduce((n, t) => n + (Number(t.duration) || 0), 0);
+  const artistMap = new Map();
+  const albumMap = new Map();
+  const songMap = new Map();
+  for (const t of tracks) {
+    const plays = Number(t.plays) || 0;
+    if (!plays) continue;
+    const a = t.artist || '未知歌手';
+    artistMap.set(a, (artistMap.get(a) || 0) + plays);
+    const al = t.album || '未分专辑';
+    albumMap.set(al, (albumMap.get(al) || 0) + plays);
+    songMap.set(t.title || '未命名', (songMap.get(t.title || '未命名') || 0) + plays);
+  }
+  const top = (map, n) => [...map.entries()].sort((x, y) => y[1] - x[1]).slice(0, n);
+  const longest = tracks.slice().sort((a, b) => (Number(b.duration) || 0) - (Number(a.duration) || 0))[0];
+  const artists = top(artistMap, 5);
+  const albums = top(albumMap, 3);
+  const songs = top(songMap, 5);
+  const yearSec = yearTracks.reduce((n, t) => n + (Number(t.duration) || 0), 0);
+
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card';
+  const line = (rows, unit = '次') => rows.length
+    ? rows.map(([k, v], i) => `<div style="display:flex;gap:10px;padding:5px 0;border-top:1px solid rgba(127,127,127,.12)"><span style="width:20px;opacity:.5">${i + 1}</span><span style="flex:1;min-width:90px">${esc(k)}</span><span style="opacity:.65;font-size:12px">${v}${unit}</span></div>`).join('')
+    : '<div class="options-hint">还没有数据</div>';
+  card.innerHTML = `
+    <h3>听歌报告 · ${year}</h3>
+    <div class="options-hint">依据本机播放次数与最近播放时间统计，不上传任何数据。</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0">
+      <div style="border:1px solid rgba(127,127,127,.2);border-radius:10px;padding:10px"><div style="font-size:22px">${yearTracks.length}</div><div style="opacity:.6;font-size:12px">今年听过的歌</div></div>
+      <div style="border:1px solid rgba(127,127,127,.2);border-radius:10px;padding:10px"><div style="font-size:22px">${totalPlays}</div><div style="opacity:.6;font-size:12px">累计播放次数</div></div>
+      <div style="border:1px solid rgba(127,127,127,.2);border-radius:10px;padding:10px"><div style="font-size:22px">${fmtPodTime(totalSec)}</div><div style="opacity:.6;font-size:12px">曲库总时长</div></div>
+      <div style="border:1px solid rgba(127,127,127,.2);border-radius:10px;padding:10px"><div style="font-size:22px">${fmtPodTime(yearSec)}</div><div style="opacity:.6;font-size:12px">今年的曲目时长</div></div>
+    </div>
+    <div class="options-section-head"><strong>最常听的歌手</strong><em>Top 5</em></div>
+    ${line(artists)}
+    <div class="options-section-head" style="margin-top:10px"><strong>最常听的专辑</strong><em>Top 3</em></div>
+    ${line(albums)}
+    <div class="options-section-head" style="margin-top:10px"><strong>单曲循环榜</strong><em>Top 5</em></div>
+    ${line(songs)}
+    <div class="options-hint" style="margin-top:10px">${longest ? `最长一首：${esc(longest.title || '')} · ${fmtPodTime(longest.duration || 0)}` : ''}</div>
+    <div class="modal-actions">
+      <button class="btn" data-report-copy>复制文案</button>
+      <button class="btn primary" data-close>关闭</button>
+    </div>`;
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === modalEl()) close(); };
+  card.querySelector('[data-report-copy]').onclick = () => {
+    const text = `琉音 ${year} 听歌报告\n今年听过 ${yearTracks.length} 首 · 累计播放 ${totalPlays} 次\n最常听：${artists.map(([k, v]) => `${k}（${v} 次）`).join('、') || '暂无'}\n单曲循环：${songs[0] ? `${songs[0][0]}（${songs[0][1]} 次）` : '暂无'}`;
+    copyText(text, '报告文案已复制');
+  };
+}
+
+function modalEl() { return $('modal'); }
+
+/* ---------- 6. 搜索历史 + Ctrl+K 命令面板 ---------- */
+const SEARCH_HISTORY_MAX = 8;
+
+function pushSearchHistory(q) {
+  const text = String(q || '').trim();
+  if (text.length < 2) return;
+  const list = [text, ...(state.searchHistory || []).filter(v => v !== text)].slice(0, SEARCH_HISTORY_MAX);
+  state.searchHistory = list;
+  saveSetting('searchHistory', list);
+}
+
+function renderSearchHistory() {
+  const wrap = $('searchHistory');
+  const input = $('search');
+  if (!wrap || !input) return;
+  const show = document.activeElement === input && !input.value.trim() && (state.searchHistory || []).length;
+  wrap.hidden = !show;
+  if (!show) return;
+  wrap.replaceChildren();
+  for (const q of state.searchHistory || []) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = q;
+    b.onclick = () => {
+      input.value = q;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    };
+    wrap.append(b);
+  }
+}
+
+(function initSearchHistory() {
+  const input = $('search');
+  if (!input) return;
+  let box = $('searchHistory');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'searchHistory';
+    box.className = 'search-history';
+    box.hidden = true;
+    input.parentElement.append(box);
+  }
+  input.addEventListener('focus', renderSearchHistory);
+  input.addEventListener('input', () => { if (!input.value.trim()) renderSearchHistory(); else box.hidden = true; });
+  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 150));
+  const commitHistory = () => { pushSearchHistory(input.value); renderSearchHistory(); };
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') setTimeout(commitHistory, 30);
+  }, true);
+  input.addEventListener('blur', commitHistory);
+  document.addEventListener('click', e => { if (!e.target.closest('#searchHistory') && e.target !== input) box.hidden = true; });
+})();
+
+const COMMAND_LIST = () => [
+  { id: 'play', label: '播放 / 暂停', hint: '空格', run: () => togglePlay() },
+  { id: 'next', label: '下一首', hint: 'Ctrl+→', run: () => step(1) },
+  { id: 'prev', label: '上一首', hint: 'Ctrl+←', run: () => step(-1) },
+  { id: 'lib', label: '跳转 · 音乐库', run: () => { setView('library') } },
+  { id: 'fav', label: '跳转 · 我喜欢', run: () => { setView('favorites') } },
+  { id: 'recent', label: '跳转 · 最近播放', run: () => { setView('recent') } },
+  { id: 'queue', label: '跳转 · 播放队列', run: () => { setView('queue') } },
+  { id: 'online', label: '跳转 · 在线音源', run: () => { setView('online') } },
+  { id: 'opt', label: '打开选项中心', run: () => openOptionsModal() },
+  { id: 'eq', label: '打开均衡器', run: () => openEq() },
+  { id: 'pod', label: '播客 / 有声书', run: () => openPodcastModal() },
+  { id: 'recap', label: '年度听歌回顾', run: () => openYearRecap() },
+  { id: 'chap', label: '当前曲目的章节', run: () => openChaptersModal() },
+  { id: 'random', label: '随机播一首', run: () => { const list = state.tracks; if (!list.length) { toast('曲库还是空的', true); return; } const t = list[Math.floor(Math.random() * list.length)]; state.queue = [t.id]; state.qIndex = 0; loadTrack(t, true); } },
+  { id: 'import', label: '导入音乐文件夹', run: () => { const f = $('btnImport'); if (f) f.click(); } },
+  { id: 'lyrics', label: '全屏歌词', run: () => (state.overlay ? closeOverlay() : openOverlay()) }
+];
+
+let ckFiltered = [];
+function openCommandPalette() {
+  const card = $('modalCard');
+  $('modal').hidden = false;
+  card.className = 'modal-card';
+  card.innerHTML = `
+    <h3>命令面板</h3>
+    <input id="ckInput" type="text" placeholder="输入命令或视图名，回车执行" style="width:100%" autocomplete="off" spellcheck="false">
+    <div class="ck-list" id="ckList"></div>
+    <div class="modal-actions"><button class="btn" data-close>关闭</button><span>Ctrl / ⌘ + K 随时呼出</span></div>`;
+  const input = card.querySelector('#ckInput');
+  const list = card.querySelector('#ckList');
+  let active = 0;
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    ckFiltered = COMMAND_LIST().filter(c => !q || c.label.toLowerCase().includes(q) || c.id.includes(q));
+    active = Math.min(active, Math.max(0, ckFiltered.length - 1));
+    list.replaceChildren();
+    if (!ckFiltered.length) { list.innerHTML = '<div class="options-hint">没有匹配的命令</div>'; return; }
+    ckFiltered.forEach((c, i) => {
+      const btn = document.createElement('button');
+      btn.className = `ck-item${i === active ? ' active' : ''}`;
+      btn.innerHTML = `<span>${esc(c.label)}</span>${c.hint ? `<em>${esc(c.hint)}</em>` : ''}`;
+      btn.onclick = () => { close(); c.run(); };
+      list.append(btn);
+    });
+  };
+  const close = () => { $('modal').hidden = true; $('modal').onclick = null; card.className = 'modal-card'; };
+  card.querySelector('[data-close]').onclick = close;
+  $('modal').onclick = e => { if (e.target === $('modal')) close(); };
+  input.addEventListener('input', () => { active = 0; render(); });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(active + 1, ckFiltered.length - 1); render(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(active - 1, 0); render(); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const cmd = ckFiltered[active];
+      if (cmd) { close(); cmd.run(); }
+    }
+  });
+  render();
+  setTimeout(() => input.focus(), 30);
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'k') {
+    e.preventDefault();
+    e.stopPropagation();
+    openCommandPalette();
+  }
+}, true);
+
+/* 选项中心「更多设置」里的听歌报告入口 */
+const _openOptionsExt = openOptionsModal;
+openOptionsModal = function () {
+  _openOptionsExt.apply(this, arguments);
+  const card = $('modalCard');
+  const grid = card.querySelector('.options-shortcuts');
+  if (!grid || grid.querySelector('[data-year-report]')) return;
+  const btn = document.createElement('button');
+  btn.dataset.yearReport = '1';
+  btn.innerHTML = `${icon('chart') || icon('eq')}<span>年度回顾</span>`;
+  btn.onclick = () => openYearRecap();
+  grid.append(btn);
+};
